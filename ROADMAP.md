@@ -56,7 +56,14 @@ comparison in `/research` partly corrects for.
 
 ## Later
 
-K8 security master (delistings, historical sectors; depends on a free source), K14 fundamentals, K15 macro and short-sell data,
+**Stock chart like Stockbit's** (user wish, 8 Nov 2026 — to be planned later): candles + volume with stacked panes for broker
+net ("bandar") volume and net foreign, plus cumulative broker/foreign lines over price — but every line DEFINED on the page (which
+brokers, gross or net) and, where a pattern is drawn, its tested record next to it. Lesson from Stockbit's "Overlay/Underlay"
+(checked 8 Nov): their cumulative line is re-anchored to the first visible candle and rescaled onto the price axis, so the same
+flow looks "divergent" on a 10-month view and "confirming" on a 3-month view. VG must draw cumulative flow on its own axis (or
+state the anchor date), never silently rescaled onto price. Data already exists (`price_bars`,
+`broker_flows`, `nff`); intraday broker flow is NOT possible (no broker codes in the free feed). K8 security master (delistings,
+historical sectors; depends on a free source), K14 fundamentals, K15 macro and short-sell data,
 sector rotation (F6), dividend calendar (F7), insiders per stock (F8), Broker Stalker (F9), per-broker inventory chart (needs K7 and a
 two-sided broker measure), tablet and screen-reader testing (C5, D4).
 

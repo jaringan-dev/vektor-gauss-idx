@@ -46,6 +46,17 @@ bobot 0), 3b (akumulasi dipecah ke banyak broker lolos dari BPI; sebagian tertut
 Tidak diprioritaskan: order book / running trade dengan kode broker / broker per sesi (butuh data berbayar; jenis data sama
 dengan yang sedang diuji — kalau 🏦/BPI gagal, kecil kemungkinan menolong). Penyempurnaan kategori pelaku = opsional.
 
+### TEMUAN 8 Nov dari Stockbit web (stockbit.com) — BELUM diperbaiki, tunggu keputusan user
+- **BUG repo di tag insider:** `_disclosure_direction()` (`engine/__init__.py` ~280) menandai INSIDER-/SUBSTANTIAL-AKUM/DIST
+  hanya dari `shares_after` vs `shares_before`, TANPA melihat tujuan. 208 dari 3.260 baris `disclosure_holdings` (6,4%) bertujuan
+  "penempatan repo"/"pencairan repo"/"top up repo" = pembiayaan, bukan akumulasi/distribusi (contoh 6 Nov: Samuel Sekuritas di
+  NSSS/FILM/BKSL/RLCO). Parser sudah membaca kolom repo (`disclosure_pdf.py` `repurchase_agreement`) tapi kolom itu TIDAK disimpan
+  di tabel. Perbaikan: simpan flag repo + saring purpose ~ 'repo' (juga pertimbangkan "buyback program") sebelum memberi arah.
+  Tag versi lama tetap utuh (v1 dibekukan) → perbaikan masuk sebagai v2, dibandingkan dulu.
+- **HSC (High Shareholding Concentration):** Stockbit menampilkan 83 saham dengan konsentrasi kepemilikan 99%+ (MPRO, POLU, YUPI,
+  DUTI, MKNT, …). Banyak "sinyal bandar/pump" di pasar menyala di saham ini. VG belum punya daftar HSC (grep: 0). Calon: ambil
+  daftar resmi (IDX/KSEI) sebagai FILTER risiko/penanda, bukan sinyal; terkait bug FLOAT ≠ free float di audit data.
+
 ### K7 liquid-first (malam 7 Nov, SEDANG DIKERJAKAN)
 Fakta: K7 sebenarnya 375/805 hari LENGKAP untuk saham likuid-hari-itu (2024-10-23..2026-06-02); `--plan` bilang 805 karena
 commit `d5abaa1` (sticky universe 20 sesi) menambah ~220 nama/hari. Keputusan user: isi saham likuid dulu (≈ 67.8k call,
