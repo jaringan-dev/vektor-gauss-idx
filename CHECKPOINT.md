@@ -12,6 +12,28 @@ Badge (⚡ 📊 🏦), BPI 5 sesi, recorder iceberg-proxy, dan reminder Telegram
 Audit `value` mentah SELESAI (catatan 🔀 crossing). Berikutnya (pilihan user): keputusan kuota arjum (≈ 6 Des) ·
 `is_confirmed()` · Senin 9 Nov cek otomatis via Telegram.
 
+### PRA-REGISTRASI uji broker (dikunci 8 Nov dini hari, SEBELUM hasil dilihat — keputusan user: "mari kita coba")
+Jangan ubah apa pun di bawah ini sesudah hasil keluar; perubahan = uji BARU, dilaporkan terpisah dengan alasannya.
+- Data: K7 fase liquid lengkap (2023-01-02..2026-06-02) + EOD sesudahnya; scope utama = `liquid` (≥ Rp5 M/hari).
+- Sinyal 1 🏦: `is_persistent()` apa adanya — 1 broker net beli ≥ 4 dari 5 sesi, net ≥ 10% nilai transaksi, ≥ 4 sesi ber-data.
+- Sinyal 2 BPI: rata-rata `bpi5` 5 sesi di kuintil TERATAS hari itu (dibanding saham liquid lain hari yang sama);
+  cermin: kuintil TERBAWAH (harus lebih buruk kalau ceritanya benar). Kuintil dipilih agar tidak ada angka ambang yang di-tune.
+- Sinyal 3: 🏦 DAN BPI kuintil atas bersamaan. Plus tag BROKER-* yang sudah ada di engine (apa adanya).
+- Entry open t+1, return 5 hari, netral ukuran×likuiditas, biaya K13 (QTY Rp100 jt), block bootstrap 2000×, BH q-value.
+- Lulus = `strength()` di research.py: net CI bawah > 0 DAN q_net < 0,10 DAN ≥ 70% fold setengah tahun positif (n ≥ 100, ≥ 40 hari).
+- Keputusan: Kandidat → bekukan + forward-test + layak perpanjang arjum. Selain itu → badge tetap deskriptif, kuota murah (opsi E).
+
+### Kandidat uji SESUDAH uji broker Senin (disetujui user 8 Nov) — masing-masing pra-registrasi sendiri sebelum data dibuka
+1. **Jumlah pemegang saham** (jenis informasi BARU, bukan aliran broker). `ownership_monthly.holders_count` ada tapi KOSONG di
+   semua 81.562 baris (file KSEI tidak memuatnya, lihat `sources/ksei.py`). Sumber: "Laporan Bulanan Registrasi Pemegang Efek"
+   emiten di IDX via `GetAnnouncement` (jalur yang sama dengan `vg collect-disclosure`). Langkah: (a) cek format laporan +
+   seberapa jauh ke belakang tersedia, (b) collector + backfill, (c) hipotesis: holder turun + harga datar → return 5/20 hari
+   lebih baik dari saham sejenis. Sinyal bulanan/lambat → horizon 20 hari juga diuji. Gratis.
+2. **Skor keahlian broker** dari riwayat K7: pilih broker yang belinya dulu mendahului kenaikan di periode A, uji di periode B
+   SESUDAHNYA (out-of-sample, walk-forward) — versi jujur dari "Compatibility" NeoBDM. Tanpa biaya kuota.
+Tidak diprioritaskan: order book / running trade dengan kode broker / broker per sesi (butuh data berbayar; jenis data sama
+dengan yang sedang diuji — kalau 🏦/BPI gagal, kecil kemungkinan menolong). Penyempurnaan kategori pelaku = opsional.
+
 ### K7 liquid-first (malam 7 Nov, SEDANG DIKERJAKAN)
 Fakta: K7 sebenarnya 375/805 hari LENGKAP untuk saham likuid-hari-itu (2024-10-23..2026-06-02); `--plan` bilang 805 karena
 commit `d5abaa1` (sticky universe 20 sesi) menambah ~220 nama/hari. Keputusan user: isi saham likuid dulu (≈ 67.8k call,
@@ -24,7 +46,13 @@ commit `d5abaa1` (sticky universe 20 sesi) menambah ~220 nama/hari. Keputusan us
       HASIL: fetch selesai (430 → 342 hari, ≈ 13.97k call, ~35 menit), lalu proses DIHENTIKAN Claude Code karena RAM host
       menipis (saat fase `--compute`). Belum di-compute: ±88 hari yang baru terisi (≈ 2024-06..2024-10). Perlu
       `engine.compute_day` untuk hari-hari itu + `backfill_outcomes` (tanpa kuota) — tunggu perintah user.
-- [ ] c. Commit + laporkan; run malam 00:10 otomatis lanjut liquid-first
+- [x] c. Commit `e0d1b53` + `a67f6fb` (+x bit) — GitHub = WSL = Windows. Run 8 Nov 00:10: 40.355 call OK → sisa 88 hari
+      (~13,5k call) → selesai run Senin 9 Nov 00:10.
+- [x] d. SELESAI 04:09: 255 hari di-compute (1.490 dtk), outcomes 112.085 baris, cek ulang = 0 hari tertinggal.
+      Compute hari yang punya broker_flows tapi belum ada bkr_* di signal_components: 255 hari (2024-08-16..2025-09-15).
+      Jalan detached 03:44 `setsid nohup bash /home/vg/vg_compute_missing.sh run` → log `~/compute-missing-20261108.log`
+      (~6 dtk/hari → ±04:20 + backfill_outcomes). Cek ulang: `bash ~/vg_compute_missing.sh` (tanpa `run` = hanya daftar; harus 0).
+- [ ] e. Senin 9 Nov setelah K7 selesai: jalankan uji PRA-REGISTRASI di atas.
 
 ### Langkah
 - [x] 1. `src/vg/web/patterns.py`: `compression()` (price_bars) + `persistent_net_buyer()` (broker_flows), pure + `load()` read-only
