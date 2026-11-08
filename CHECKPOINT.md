@@ -22,6 +22,14 @@ Jangan ubah apa pun di bawah ini sesudah hasil keluar; perubahan = uji BARU, dil
 - Entry open t+1, return 5 hari, netral ukuran×likuiditas, biaya K13 (QTY Rp100 jt), block bootstrap 2000×, BH q-value.
 - Lulus = `strength()` di research.py: net CI bawah > 0 DAN q_net < 0,10 DAN ≥ 70% fold setengah tahun positif (n ≥ 100, ≥ 40 hari).
 - Keputusan: Kandidat → bekukan + forward-test + layak perpanjang arjum. Selain itu → badge tetap deskriptif, kuota murah (opsi E).
+- DIAGNOSTIK (bukan kriteria lulus, ditambah 8 Nov dari verifikasi audit AI lain): di laporan hasil, tampilkan sebaran
+  kuintil BPI per kelompok likuiditas — apakah "BPI tinggi" sekadar memilih saham yang lebih sepi (sedikit broker → CR tinggi).
+
+### Verifikasi audit dari model AI lain (8 Nov) — rinci di `~/.claude/plans/verifikasi-temuan-ini-*.md` (Windows)
+8 klaim: 1b, 2a, 3c, 3d KELIRU/USANG (broker kini 2023-05→sekarang; done-details sudah watchlist-only + time-box + `|| true`;
+BPI = rasio bebas skala; nego sudah ditandai CROSSING-TINGGI/🔀 + laporan >5%). Benar tapi kecil: 1a (§NeoBDM RENCANA-FASE-1
+belum bertanda revisi → SUDAH diberi `[revisi 3]`), 2b (`RETAIL_BROKERS` di kode), 3a (ambang WASH = tebakan, tapi probation
+bobot 0), 3b (akumulasi dipecah ke banyak broker lolos dari BPI; sebagian tertutup net per kategori). Tidak ada aksi lain.
 
 ### Kandidat uji SESUDAH uji broker Senin (disetujui user 8 Nov) — masing-masing pra-registrasi sendiri sebelum data dibuka
 1. **Jumlah pemegang saham** (jenis informasi BARU, bukan aliran broker). `ownership_monthly.holders_count` ada tapi KOSONG di
