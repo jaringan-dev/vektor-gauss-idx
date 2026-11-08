@@ -56,6 +56,9 @@ dengan yang sedang diuji — kalau 🏦/BPI gagal, kecil kemungkinan menolong). 
 - **HSC (High Shareholding Concentration):** Stockbit menampilkan 83 saham dengan konsentrasi kepemilikan 99%+ (MPRO, POLU, YUPI,
   DUTI, MKNT, …). Banyak "sinyal bandar/pump" di pasar menyala di saham ini. VG belum punya daftar HSC (grep: 0). Calon: ambil
   daftar resmi (IDX/KSEI) sebagai FILTER risiko/penanda, bukan sinyal; terkait bug FLOAT ≠ free float di audit data.
+- **Grup saham (konglomerasi)** — diminta user masuk roadmap: saham per grup (Danantara, Salim, Thohir, Astra, Djarum, Bakrie,
+  Prajogo, …) + nilai transaksi, jumlah naik/turun, aliran asing/broker per grup → baca rotasi antar grup. VG baru punya grup
+  BROKER (`broker_affiliation_groups`), belum grup SAHAM. Tercatat di ROADMAP.md "Later". Butuh peta grup gratis yang terawat.
 
 ### K7 liquid-first (malam 7 Nov, SEDANG DIKERJAKAN)
 Fakta: K7 sebenarnya 375/805 hari LENGKAP untuk saham likuid-hari-itu (2024-10-23..2026-06-02); `--plan` bilang 805 karena
