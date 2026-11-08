@@ -1,6 +1,6 @@
 # Vektor Gauss roadmap
 
-**As of 3 Nov 2026 (late evening).** One page that replaces reading `ARSITEKTUR-DATA-v1.md` §6, `CHECKLIST-UI-UX.md` and
+**As of 3 Nov 2026 (late evening); "Next" updated 8 Nov 2026 — see `CHECKPOINT.md` for the live state.** One page that replaces reading `ARSITEKTUR-DATA-v1.md` §6, `CHECKLIST-UI-UX.md` and
 `RENCANA-ROMBAK-UI-v3.md` side by side. Item codes (K#, F#, G#, I#) point into those documents. `CHECKLIST-UI-UX.md` is out of date:
 several of its open items (glossary A5, stock/pattern pages F3/F4, clickable tickers F10, mobile D1/D2, authentication I3) were
 finished after it was written.
@@ -46,7 +46,9 @@ comparison in `/research` partly corrects for.
 
 | Item | Why |
 |---|---|
+| **Pre-registered broker test (Mon 9 Nov 2026)** — 🏦 persistent net buyer, BPI 5-session top/bottom quintile, both together, BROKER-* tags | Rules and pass criteria were frozen in `CHECKPOINT.md` *before* the data was opened. K7 liquid phase completes on the 9 Nov 00:10 run. Result decides whether the arjum plan is worth extending (≈ 6 Dec) |
 | Re-run `/research` on 3 years of broker data | Today the broker patterns have only ~94 days; the intervals are wide. This is the real test of whether they are worth anything |
+| **Next test candidates (each pre-registered on its own, run after the 9 Nov test)** | 1. **Number of shareholders**: `ownership_monthly.holders_count` exists but is empty; source = issuers' monthly shareholder-register reports on IDX (same announcement path as `vg collect-disclosure`). New kind of information, free. 2. **Broker skill score**: brokers whose buying preceded gains in period A, tested in period B *after* it (out of sample) — the honest version of NeoBDM's "Compatibility". 3. **Underwater top buyer**: does a stock whose biggest accumulating broker is now below its average buy price (Stockbit's "Underwater" quadrant) hold up better than its peers, because the broker defends the position? Uses `brokermap` average prices; no new data |
 | K9 sector map and KSEI coverage | Lets the matched comparison also neutralise sector |
 | Beta control in `/research` | The matched edge removes size and liquidity but not beta |
 | Health home page (F2) and collector run log (G1) | A single "is everything healthy?" screen |

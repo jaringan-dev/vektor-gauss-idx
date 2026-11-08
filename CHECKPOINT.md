@@ -39,6 +39,10 @@ bobot 0), 3b (akumulasi dipecah ke banyak broker lolos dari BPI; sebagian tertut
    lebih baik dari saham sejenis. Sinyal bulanan/lambat → horizon 20 hari juga diuji. Gratis.
 2. **Skor keahlian broker** dari riwayat K7: pilih broker yang belinya dulu mendahului kenaikan di periode A, uji di periode B
    SESUDAHNYA (out-of-sample, walk-forward) — versi jujur dari "Compatibility" NeoBDM. Tanpa biaya kuota.
+3. **Pembeli terbesar sedang rugi ("underwater")** (disetujui user 8 Nov; ide dari kuadran Broker Transaction Stockbit):
+   saham yang broker akumulator terbesarnya kini di BAWAH harga rata-rata belinya — apakah return 5/20 hari lebih baik dari
+   saham sejenis karena broker "membela" posisi? Pakai harga rata-rata yang sudah ada di `brokermap`; tanpa data baru.
+   Juga tercatat di ROADMAP.md "Next".
 Tidak diprioritaskan: order book / running trade dengan kode broker / broker per sesi (butuh data berbayar; jenis data sama
 dengan yang sedang diuji — kalau 🏦/BPI gagal, kecil kemungkinan menolong). Penyempurnaan kategori pelaku = opsional.
 
