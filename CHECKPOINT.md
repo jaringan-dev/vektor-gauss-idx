@@ -81,7 +81,8 @@ VPS dengan `VG_IDX_PROXY=socks5h://127.0.0.1:1080` (hanya IDX lewat rumah; arjum
 - [x] Tes: 8 gagal tadi siang = DB VPS kosong (lolos setelah restore); 140 gagal karena tes membaca VG_WEB_PASSWORD dari .env →
       `tests/conftest.py` mengosongkannya sebelum import. 1348 lolos di rumah DAN VPS.
 - [ ] Langkah 4: skrip rumah `ssh -R` → eod.sh di VPS (masa paralel, VPS tanpa Telegram) + cron/service VPS lain. BELUM.
-- [ ] Auto-renew VPS di panel AKTIF (Rp118.900/bln) — keputusan user (uji coba).
+- [x] Auto-renew VPS DIMATIKAN 10 Nov (permintaan user). Panel: VPS akan DIHAPUS (terminated) saat masa sewa habis (±8 Des,
+      "28 days remaining" per 10 Nov) kecuali di-Renew manual. Sebelum itu: ambil data/backup kalau masih perlu.
 - [x] Domain `vektorgauss.biz.id` (bonus VPS) aktif s/d 10 Nov 2027; DNS A @ → 43.173.51.206 (TTL 300), terverifikasi via 1.1.1.1.
       WHOIS privacy OFF + transfer Unlocked (keputusan user: abaikan dulu). Belum ada Caddy/HTTPS (setelah migrasi DB).
       STATUS VPS = UJI COBA: user tetap mencari VPS yang bisa akses IDX langsung (tanpa tunnel rumah).
