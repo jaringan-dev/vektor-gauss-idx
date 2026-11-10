@@ -3,6 +3,7 @@
 # when the EOD did NOT run. Optionally pings an external dead-man's-switch so you hear about it when the whole PC is off:
 #   VG_STATUS_HEALTHCHECK_URL  healthchecks.io ping URL for this task (optional; see README "Uptime monitoring")
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/_detach.sh"   # survive the task window being closed (PR #1, 8 Nov EOD)
 VG_HOME="${VG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$VG_HOME" || { echo "VG_HOME not found: $VG_HOME"; exit 1; }
 [ -f .env ] && { set -a; . ./.env; set +a; }

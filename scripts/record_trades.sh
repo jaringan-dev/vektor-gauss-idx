@@ -4,6 +4,7 @@
 # (Task Scheduler, weekdays 08:55; see ROADMAP) and let it end by itself. Safe to start again: a duplicate trade number is dropped,
 # and a second copy would take the connection over (close 4408), so do not run two. Logs to ~/record_trades.log.
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/_detach.sh"   # survive the task window being closed (PR #1, 8 Nov EOD)
 VG_HOME="${VG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$VG_HOME" || { echo "VG_HOME not found: $VG_HOME"; exit 1; }
 [ -f .env ] && { set -a; . ./.env; set +a; }

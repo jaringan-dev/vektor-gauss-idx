@@ -111,6 +111,10 @@ flowchart LR
 GitHub Actions (`.github/workflows/eod.yml`) tinggal jalur manual: runner self-hosted tidak bisa stabil di WSL2, jadi penjadwal utamanya
 Windows Task Scheduler. `ci.yml` menjalankan tes dan lint.
 
+Keempat skrip yang dijalankan Task (`eod.sh`, `deep_backfill.sh`, `record_trades.sh`, `status.sh`) memuat `scripts/_detach.sh`
+sebagai langkah pertama: pekerjaan dijalankan ulang di sesi baru (`setsid -w`, SIGHUP diabaikan). Task berjalan "Interactive",
+jadi wsl.exe tampil sebagai jendela konsol; kalau jendela itu ditutup, pekerjaan tetap jalan sampai selesai (EOD 8 Nov mati karena ini).
+
 ## 3. Sumber data dan kolektor
 
 | Sumber | Modul | Perintah `vg` | Menulis ke |

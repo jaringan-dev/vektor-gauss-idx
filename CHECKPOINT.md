@@ -35,6 +35,11 @@ P0 ketahanan data:
       Sumber yang tak bisa dibaca tanpa sudo/admin: journal sistem WSL, log Postgres (grup adm), riwayat Task Scheduler (nonaktif).
       Calon perbaikan (belum): jalankan Task tanpa jendela / tahan-tutup (mis. `setsid` di dalam WSL, atau launcher tersembunyi —
       ingat: membuat Task baru diblokir policy 8 Nov); + PR #5 (tidak ada "done" = FAILED, kirim Telegram dari status pagi).
+- [x] 1b. PERBAIKAN PR #1 (10 Nov): `scripts/_detach.sh` di-source tepat sesudah `set -u` oleh 4 skrip Task → jalan ulang di
+      sesi baru (`setsid -w`, HUP diabaikan, stdin /dev/null, exit code diteruskan). Tidak mengubah Task Scheduler / ~/vg-eod.sh.
+      UJI 16:57: wsl.exe dibunuh 4 dtk setelah mulai → skrip biasa MATI di detak ke-4 tanpa jejak (= gejala 8 Nov, penyebab
+      kini terreproduksi); dengan _detach jalan 12/12 + DONE. Jalur asli `~/vg-eod.sh` → eod.sh → kunci flock → "skip" ke eod.log OK.
+      + `tests/test_task_scripts.py` (5 tes) + ARCHITECTURE.md. Sisa risiko: kalau Windows log off / reboot, VM WSL tetap mati.
 - [ ] 2. Backup jangan cuma dari blok Minggu EOD (ikut mati kalau EOD mati) → Task terpisah / harian + alarm umur backup > 8 hari.
 - [ ] 3. Enkripsi backup (repo PUBLIK; keputusan publik tetap milik user) + betulkan komentar "private repo" di backup.sh.
 - [ ] 4. Uji restore berkala (pg_restore ke DB sementara + hitung baris).

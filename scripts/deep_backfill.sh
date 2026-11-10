@@ -4,6 +4,7 @@
 # is left. It uses its own budget, so the 19:15 EOD (~1,000 calls) is never starved. Logs to ~/deep_backfill.log.
 #   VG_DEEP_BUDGET (default 15000)  VG_DEEP_BUDGET_WEEKEND (Sat/Sun, default = VG_DEEP_BUDGET)  VG_DEEP_WORKERS (default 1; parallel feed calls, max 8)  VG_DEEP_START (default 2023-01-02)  VG_DEEP_END (default 2026-06-02)
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/_detach.sh"   # survive the task window being closed (PR #1, 8 Nov EOD)
 VG_HOME="${VG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$VG_HOME" || { echo "VG_HOME not found: $VG_HOME"; exit 1; }
 [ -f .env ] && { set -a; . ./.env; set +a; }
