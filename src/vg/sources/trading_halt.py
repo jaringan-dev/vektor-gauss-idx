@@ -68,6 +68,7 @@ class TradingHaltFetchResult:
     source_tier: int
     rows: list[TradingHaltEvent] = field(default_factory=list)
     detail: str = ""
+    raw_bytes: bytes | None = None        # the day's merged announcement list, archived by the collector
 
 
 class IdxTradingHaltSource:
@@ -151,4 +152,5 @@ class IdxTradingHaltSource:
             source_tier=self.tier,
             rows=rows,
             detail="" if rows else "no trading-halt announcements that day",
+            raw_bytes=raw,
         )

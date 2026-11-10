@@ -11,8 +11,9 @@ YYYYMMDD). It carries NO broker code, so it complements the broker table, it doe
 (the feed says it applies the tick rule to the exchange order numbers, as `done-details` does) is documented but not yet verified here:
 compare a day against `done-details` before any signal leans on it.
 
-What is stored per (session, stock, minute): trades and lots and rupiah on each side, the biggest single trade, the price range. Raw
-trades are not stored: a full day is well over a million of them, and every question asked of them so far fits in a minute bucket.
+What is stored per (session, stock, minute): trades and lots and rupiah on each side, the biggest single trade, the price range. Since
+10 Nov 2026 every raw frame is ALSO kept, gzipped, in the artifact archive (`RawTape`, `ws_trades/<session>/`), so a question that
+does not fit a minute bucket can still be asked of the history later (user directive: data pulled from the feed is kept for research).
 
 Design:
   * `parse_trade` / `MinuteBook` are pure: validate one message, drop a repeated `tn`, add into a bucket.
@@ -299,6 +300,73 @@ def close_code(exc: BaseException) -> int | None:
     return None
 
 
+class RawTape:
+    """Every frame exactly as received, one line each ("<receive time ISO>\\t<frame>"), into a gzip file of its own per run:
+    <artifact_dir>/ws_trades/<session>/<session>-<HHMMSS>-<pid>.jsonl.gz. Added 10 Nov 2026 (user: data pulled from the feed is kept
+    for research; the feed itself keeps nothing). `sync()` pushes the compressor to disk at every flush, so a crash loses seconds, not
+    the day; `close()` records the finished file in raw_artifacts. A disk problem disables the tape, never the minute rows."""
+
+    SOURCE = "ws_trades"
+
+    def __init__(self, today: date, clock=None) -> None:
+        import gzip
+
+        self.today = today
+        self.clock = clock or (lambda: datetime.now(WIB))
+        d = CONFIG.artifact_dir / self.SOURCE / today.isoformat()
+        d.mkdir(parents=True, exist_ok=True)
+        self.path = d / f"{today.isoformat()}-{self.clock():%H%M%S}-{os.getpid()}.jsonl.gz"
+        self._fh = gzip.open(self.path, "ab")
+        self.frames = 0
+        self.error = ""
+
+    def write(self, raw: str | bytes) -> None:
+        if self._fh is None:
+            return
+        try:
+            body = raw.encode("utf-8") if isinstance(raw, str) else bytes(raw)
+            self._fh.write(self.clock().isoformat(timespec="milliseconds").encode() + b"\t" + body.replace(b"\n", b" ") + b"\n")
+            self.frames += 1
+        except Exception as exc:  # noqa: BLE001
+            self._fail(exc)
+
+    def sync(self) -> None:
+        if self._fh is None:
+            return
+        try:
+            import zlib
+
+            self._fh.flush(zlib.Z_SYNC_FLUSH)
+        except Exception as exc:  # noqa: BLE001
+            self._fail(exc)
+
+    def close(self) -> None:
+        if self._fh is None:
+            return
+        try:
+            self._fh.close()
+        except Exception as exc:  # noqa: BLE001
+            self._fail(exc)
+            return
+        self._fh = None
+        try:
+            import hashlib
+
+            from . import artifacts
+
+            blob = self.path.read_bytes()
+            with connect() as conn, conn.cursor() as cur:
+                artifacts.record(cur, self.SOURCE, self.today, self.path, hashlib.sha256(blob).hexdigest(), len(blob))
+        except Exception as exc:  # noqa: BLE001 - the file is on disk either way; only its index row is missing
+            self.error = f"tape index: {type(exc).__name__}: {exc}"[:200]
+
+    def _fail(self, exc: Exception) -> None:
+        self.error = f"tape: {type(exc).__name__}: {exc}"[:200]
+        with contextlib.suppress(Exception):
+            self._fh.close()
+        self._fh = None
+
+
 @dataclass
 class Stats:
     connections: int = 0
@@ -333,6 +401,7 @@ class Recorder:
     stall_seconds: float = STALL_SECONDS
     book: MinuteBook = None  # type: ignore[assignment]
     stats: Stats = field(default_factory=Stats)
+    tape: Any = None                             # a RawTape (every frame kept raw); None = not kept (tests, dry runs)
 
     def __post_init__(self) -> None:
         self.today = self.clock().date()
@@ -348,6 +417,8 @@ class Recorder:
     def handle(self, raw: str | bytes) -> None:
         """One frame from the server. Only `trade` frames are counted; the snapshot, top-5 and anything unknown are not."""
         self._last_msg = self.mono()
+        if self.tape is not None:
+            self.tape.write(raw)
         if self._dropped_at is not None:             # first message after a drop: that is how long we were blind
             self.stats.gaps += 1
             self.stats.blind_seconds += max(self._last_msg - self._dropped_at, 0.0)
@@ -374,6 +445,8 @@ class Recorder:
         if not force and self.mono() - self._last_flush < self.flush_seconds:
             return
         self._last_flush = self.mono()
+        if self.tape is not None:
+            self.tape.sync()
         lot_rows = self.book.drain_lots()
         if lot_rows:
             try:
@@ -484,9 +557,16 @@ class Recorder:
                f"rows written {s.rows_written:,} in {s.flushes} flushes; size-count rows {s.lot_rows_written:,}"
                + (f" ({s.lot_write_errors} failed writes)" if s.lot_write_errors else "")
                + f"; stopped: {s.stopped or 'end of run'}")
+        if self.tape is not None:
+            out += f"; raw frames kept {self.tape.frames:,}" + (f" ({self.tape.error})" if self.tape.error else "")
         return out + (f"; write errors {s.write_errors} (last: {s.last_error})" if s.write_errors else "") + \
             (f"; last connection error: {s.last_error}" if s.last_error and not s.write_errors else "") + \
             (f"; note: {s.note}" if s.note else "")
+
+
+def _is_session_day(today: date, max_seconds: float | None) -> bool:
+    """Open a tape only when the run will record (a smoke test always may): no empty files on weekends and holidays."""
+    return max_seconds is not None or (today.weekday() < 5 and today not in non_trading_days())
 
 
 def record(*, max_seconds: float | None = None, flush_seconds: float = FLUSH_SECONDS, dry_run: bool = False,
@@ -496,11 +576,18 @@ def record(*, max_seconds: float | None = None, flush_seconds: float = FLUSH_SEC
                    max_seconds=max_seconds, close_at=close_at, open_at=open_at)
     code = 2
     try:
+        if not dry_run and _is_session_day(rec.today, max_seconds):
+            try:
+                rec.tape = RawTape(rec.today)
+            except Exception as exc:  # noqa: BLE001 - no disk for the tape: record the minutes anyway, say so in the summary
+                rec.stats.note = f"raw tape off: {type(exc).__name__}: {exc}"[:200]
         code = rec.run()
     except KeyboardInterrupt:
         rec.stats.stopped = "interrupted"
         code = 130
     finally:
+        if rec.tape is not None:
+            rec.tape.close()
         line = rec.summary()
         print(f"{rec.today} {line}")
         if not dry_run:

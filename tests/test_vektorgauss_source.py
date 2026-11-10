@@ -235,3 +235,28 @@ def test_done_ticks_aggregate_by_price_with_aggressor_and_foreign():
     assert rg["ba"] == 10 and rg["sa"] == 5          # aggressor split
     assert rg["fb"] == 10 and rg["fs"] == 5          # foreign buy/sell split
     assert agg[("NG", 6200)]["qty"] == 100
+
+
+def test_done_details_keeps_every_page_raw_and_they_unpack_to_the_same_ticks(monkeypatch):
+    """User directive 10 Nov 2026: the ticks are the research record; done_by_price is only an aggregate of them."""
+    pages = {
+        1: b'{"total_pages":2,"date":"2026-11-06","data":[{"market_board":"RG","price_num":6225,"qty_num":10,"value_raw":62250,"action":"BUY"}]}',
+        2: b'{"total_pages":2,"data":[{"market_board":"RG","price_num":6200,\n"qty_num":5,"value_raw":31000,"action":"SELL"}]}',
+    }
+
+    class _Resp:
+        def __init__(self, body):
+            self.content = body
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(vektorgauss.httpx, "get", lambda url, headers=None, params=None, timeout=None: _Resp(pages[params["page"]]))
+    monkeypatch.setattr(vektorgauss.CONFIG, "feed_base_url", "http://feed.test")
+    monkeypatch.setattr(vektorgauss.CONFIG, "feed_api_key", "k")
+    res = vektorgauss.VgDoneDetailsSource().fetch("BBCA", None)
+    assert res.status == "ok" and res.pages_fetched == 2 and res.raw_ext == "jsonl.gz"
+    back = vektorgauss.unpack_pages(res.raw_bytes)
+    assert [p["data"][0]["price_num"] for p in back] == [6225, 6200] and back[1]["data"][0]["qty_num"] == 5
+    assert vektorgauss.pack_pages([pages[1]]) == vektorgauss.pack_pages([pages[1]])     # deterministic: identical pages dedupe
+    assert vektorgauss.pack_pages([]) is None

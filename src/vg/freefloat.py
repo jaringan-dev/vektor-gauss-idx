@@ -28,6 +28,8 @@ from datetime import date, datetime, timedelta
 KEYWORD = "Registrasi Pemegang Efek"
 PCT_TOLERANCE = 0.15         # the stated % may differ from shares/listed by rounding only (percentage points)
 REQUEST_DELAY = 0.3          # seconds between PDF downloads (polite; IDX is the same host the EOD uses daily)
+RAW_SOURCE = "idx_lbre"      # raw archive: the day's announcement list (<day>/...json) and every PDF (idx_lbre_pdf/<ticker>-<no>/...)
+RAW_PDF_SOURCE = "idx_lbre_pdf"
 
 _NUM = r"(-|\d{1,3}(?:\.\d{3})*|\d+)"
 _PCT = r"(-|\d{1,3}(?:,\d+)?)"
@@ -98,10 +100,25 @@ def stated_month(text: str) -> date | None:
 
 # ---- IDX + database ------------------------------------------------------------------------------------------------
 
-def _announcements(src, day: date) -> list[dict]:
-    """LBRE announcements of one day: ticker, number, time, attachment URLs, correction flag."""
+def _archive(cur, source: str, day: date, blob: bytes, *, ext: str, stem: str) -> None:
+    """Keep the raw bytes (immutable, deduped) - user directive 10 Nov 2026. Never lets a disk error stop the collector."""
+    from . import artifacts
+
+    try:
+        art = artifacts.store(source, day, blob, ext=ext, stem=stem, immutable=True)
+        with cur.connection.transaction():           # savepoint: a failed insert must not poison the day's transaction
+            artifacts.record(cur, source, day, *art)
+    except Exception:  # noqa: BLE001, S110 - the parsed figures still get stored; the gap shows in raw_artifacts
+        pass
+
+
+def _announcements(src, day: date, cur=None) -> list[dict]:
+    """LBRE announcements of one day: ticker, number, time, attachment URLs, correction flag. With `cur`, the raw list is archived."""
+    raw = src._download(day)
+    if cur is not None and raw:
+        _archive(cur, RAW_SOURCE, day, raw, ext="json", stem=day.isoformat())
     out = []
-    for r in json.loads(src._download(day)).get("Replies") or []:
+    for r in json.loads(raw).get("Replies") or []:
         p = r.get("pengumuman") or {}
         title = (p.get("JudulPengumuman") or "").strip()
         ticker, no = (p.get("Kode_Emiten") or "").strip().upper(), (p.get("NoPengumuman") or "").strip()
@@ -141,7 +158,7 @@ def collect(start: date, end: date, *, refetch: bool = False) -> dict:
             if day.weekday() < 5:
                 stats["days"] += 1
                 try:
-                    items = _announcements(src, day)
+                    items = _announcements(src, day, cur)
                 except Exception:  # noqa: BLE001 - one bad day must not stop a backfill; counted and logged
                     stats["errors"] += 1
                     items = []
@@ -153,7 +170,11 @@ def collect(start: date, end: date, *, refetch: bool = False) -> dict:
                     fig, url, month = None, None, None
                     for u in a["urls"]:
                         try:
-                            text = _pdf_text(src.fetch_pdf(u))
+                            blob = src.fetch_pdf(u)
+                            if blob:
+                                stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{a['ticker']}-{a['no']}")[:120]
+                                _archive(cur, RAW_PDF_SOURCE, day, blob, ext="pdf", stem=stem)
+                            text = _pdf_text(blob)
                         except Exception:  # noqa: BLE001 - a truncated/non-PDF attachment: try the next one, count it
                             stats["errors"] += 1
                             continue

@@ -81,8 +81,8 @@ def test_complete_means_bought_and_sold_agree_within_one_percent():
 class Src:
     """A stand-in for VgFullBrokerSource.fetch."""
 
-    def __init__(self, status="ok", rows=(), detail=""):
-        self.res = SimpleNamespace(status=status, rows=list(rows), detail=detail)
+    def __init__(self, status="ok", rows=(), detail="", raw=None):
+        self.res = SimpleNamespace(status=status, rows=list(rows), detail=detail, source="vektorgauss_full", raw_bytes=raw)
 
     def __call__(self):
         return self
@@ -127,8 +127,28 @@ def test_a_complete_table_is_stored_in_the_new_table_only(monkeypatch, db):
     assert (out.status, out.rows, out.detail) == ("ok", 2, "BBCA")
     table, cols, rows, kw = db[0]
     assert table == "broker_flows_full" and cols[:4] == ("session_date", "ticker", "broker_code", "side_flag")
-    assert rows[0] == (D1, "BBCA", "YU", "F", Decimal(100), Decimal(40), Decimal(1), Decimal("0.4")) and kw["conflict"] == ("ticker", "session_date", "broker_code")
+    assert rows[0] == (D1, "BBCA", "YU", "F", Decimal(100), Decimal(40), Decimal(1), Decimal("0.4"), None) and kw["conflict"] == ("ticker", "session_date", "broker_code")
     assert src.asked == (D1, "BBCA", False)
+
+
+def test_every_raw_response_is_archived_even_an_incomplete_one(monkeypatch, db, tmp_path):
+    """User directive 10 Nov 2026: the bytes pulled from the feed are kept for research, whether or not the rows are stored."""
+    from vg import artifacts
+
+    monkeypatch.setattr(artifacts.CONFIG, "artifact_dir", tmp_path)
+    recorded = []
+    monkeypatch.setattr(artifacts, "record", lambda cur, *a: recorded.append(a))
+    monkeypatch.setattr(brokerfull, "VgFullBrokerSource", Src(rows=[row("YU", 100, 40), row("AA", 60, 120)], raw=b'{"brokers":1}'))
+    out = brokerfull.collect_one(D1, "BBCA", use_date=False)
+    assert out.status == "ok"
+    sha = db[0][2][0][-1]
+    assert sha and recorded and recorded[0][0] == "vektorgauss_full" and recorded[0][3] == sha
+    assert (tmp_path / "vektorgauss_full" / "BBCA" / f"{sha[:16]}.json").read_bytes() == b'{"brokers":1}'
+
+    db.clear()
+    monkeypatch.setattr(brokerfull, "VgFullBrokerSource", Src(rows=[row("YU", 100, 40)], raw=b'{"partial":1}'))
+    assert brokerfull.collect_one(D1, "BBCA", use_date=False).status == "no_data" and db == []
+    assert len(recorded) == 2                    # not stored as rows, still kept as bytes
 
 
 def test_an_incomplete_table_is_not_stored(monkeypatch, db):

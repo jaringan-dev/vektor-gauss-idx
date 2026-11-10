@@ -716,6 +716,7 @@ CREATE TABLE IF NOT EXISTS broker_flows_full (
     fetched_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (ticker, session_date, broker_code)
 );
+ALTER TABLE broker_flows_full ADD COLUMN IF NOT EXISTS raw_sha TEXT;   -- lineage: the archived response (raw_artifacts.sha256), 10 Nov 2026
 CREATE INDEX IF NOT EXISTS broker_flows_full_broker ON broker_flows_full (broker_code, session_date);
 CREATE INDEX IF NOT EXISTS broker_flows_full_day ON broker_flows_full (session_date);
 

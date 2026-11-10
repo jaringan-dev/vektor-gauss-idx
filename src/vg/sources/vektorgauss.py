@@ -25,6 +25,7 @@ httpx directly and needs no curl_cffi / residential IP.
 
 from __future__ import annotations
 
+import gzip
 import json
 import time
 from datetime import date
@@ -460,6 +461,18 @@ def _agg_done_ticks(ticks: list[dict], agg: dict) -> None:
             a["fs"] += qty
 
 
+def pack_pages(pages: list[bytes]) -> bytes | None:
+    """Page bodies -> one gzipped JSON-lines blob (one body per line; JSON bodies carry no raw newline). None when nothing was fetched.
+    `unpack_pages` reverses it. mtime=0 so identical pages give identical bytes (and dedupe in the archive)."""
+    if not pages:
+        return None
+    return gzip.compress(b"\n".join(p.replace(b"\n", b" ") for p in pages), mtime=0)
+
+
+def unpack_pages(blob: bytes) -> list[dict]:
+    return [json.loads(line) for line in gzip.decompress(blob).split(b"\n") if line.strip()]
+
+
 class VgDoneDetailsSource:
     """Done-details (tick order-flow) for one ticker+day, aggregated LOCALLY into
     a compact per-price-level map. The endpoint is paginated (per_page=100) and a
@@ -482,13 +495,20 @@ class VgDoneDetailsSource:
             params=params, timeout=CONFIG.http_timeout,
         )
         resp.raise_for_status()
-        return resp.json()
+        self._pages.append(resp.content)              # the exact body: kept for the raw archive (the ticks; rows are only an aggregate)
+        return json.loads(resp.content)
 
     def fetch(self, ticker: str, session_date, max_pages: int = _DONE_MAX_PAGES) -> DoneByPriceResult:
         ticker = ticker.upper()
         if not CONFIG.feed_base_url or not CONFIG.feed_api_key:
             return DoneByPriceResult("error", ticker, session_date, self.name, self.tier,
                                      detail="VG_FEED_BASE_URL / VG_FEED_API_KEY not set")
+        res = self._fetch(ticker, session_date, max_pages)
+        res.raw_bytes = pack_pages(self._pages)
+        return res
+
+    def _fetch(self, ticker: str, session_date, max_pages: int) -> DoneByPriceResult:
+        self._pages: list[bytes] = []
         agg: dict = {}
         got = 0
         total_pages = 0

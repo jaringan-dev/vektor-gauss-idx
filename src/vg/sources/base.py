@@ -324,6 +324,8 @@ class DoneByPriceResult:
     pages_fetched: int = 0
     total_pages: int = 0
     detail: str = ""
+    raw_bytes: bytes | None = None        # every fetched page body, one per line, gzipped (the ticks themselves; rows are an aggregate)
+    raw_ext: str = "jsonl.gz"
 
 
 @dataclass(slots=True)

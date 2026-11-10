@@ -7,6 +7,20 @@ Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: 
 
 ## 2026-11-10 (Selasa)
 
+### ▶ SESI MALAM 10 Nov — rencana disetujui: `~/.claude/plans/pasted-content-id-1a1e-penambahan-label-shiny-hammock.md` (Windows)
+Urutan: **P (jaga data mentah API, arahan user)** → 0a autocomplete search → 0b Top Movers + tape di `/` → A label HSC (daftar
+resmi BEI `Peng-HSC-…`, 83 saham per 6 Nov; badge risiko saja) → B dokumen `ANALISIS-STOCKBIT.md`.
+P temuan: BELUM arsip mentah = brokerfull (`vektorgauss_full`), done-details (tick!), freefloat LBRE, trading halts, recorder WS.
+Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
+- [x] P1 arsip mentah: brokerfull (`vektorgauss_full/<ticker>/<sha>.json` + kolom `broker_flows_full.raw_sha`, sudah di DB),
+      done-details (semua halaman tick → `vektorgauss_done/<ticker>/<sha>.jsonl.gz`, `unpack_pages`), trading halts
+      (`idx_trading_halt/<tgl>/`), free float (`idx_lbre/` daftar harian + `idx_lbre_pdf/` tiap PDF), recorder WS (`RawTape` →
+      `ws_trades/<tgl>/<tgl>-HHMMSS-pid.jsonl.gz`, sync tiap flush). Uji live 10 Nov 22:1x: BBCA 71 + TLKM 58 baris, raw_sha penuh,
+      ±25 KB/respons. 1353 tes lolos. CATATAN: tes recorder sempat menulis 2 file kosong ke arsip asli → sudah dihapus + tes diperbaiki.
+- [ ] P2 backup lepas dari EOD + alarm umur  - [ ] P3 enkripsi  - [ ] P4 uji restore  - [ ] P5 `vg reparse`  - [ ] P6 tes+docs
+- [ ] 0a autocomplete  - [ ] 0b movers tape  - [ ] A HSC  - [ ] B analisa Stockbit
+
+
 ### ▶ Mulai dari sini — UJI PRA-REGISTRASI broker SEDANG DIKERJAKAN
 K7 fase liquid LENGKAP (805/805 hari, ~161 saham/hari 2023-24); fase full sisa 628 hari (~86k call, ~2-3 malam).
 - [x] a. `src/vg/broker_research.py` + tabel `broker_test_events` (sudah di DB via init-db) + `vg research-broker` + 6 tes +

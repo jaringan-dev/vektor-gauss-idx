@@ -800,8 +800,11 @@ def _collect_trading_halts(res: TradingHaltFetchResult) -> CollectOutcome:
     if res.status not in ("ok", "no_data"):
         _log_error(sd, RuntimeError(res.detail or res.status), "collect_trading_halts")
         return CollectOutcome(sd, res.status, 0, res.detail)
+    art = _store_raw(res.source, sd, res.raw_bytes, stem=sd.isoformat())
     try:
         with connect() as conn, conn.cursor() as cur:
+            if art:
+                artifacts.record(cur, res.source, sd, *art)
             n = 0
             skipped = 0
             if res.status == "ok":
@@ -1589,6 +1592,19 @@ _DONE_UPDATE = tuple(
 )
 
 
+def _store_raw(source: str, logical_date: date | None, raw: bytes | None, *, ext: str = "json",
+               stem: str | None = None) -> tuple | None:
+    """Archive raw response bytes (immutable, deduped by sha256) -> (path, sha256, bytes), or None when there is nothing to keep.
+    A disk error is logged and swallowed: losing the archive copy must never also lose the parsed rows."""
+    if not raw:
+        return None
+    try:
+        return artifacts.store(source, logical_date, raw, ext=ext, stem=stem, immutable=True)
+    except Exception as exc:  # noqa: BLE001
+        _log_error(logical_date or date.today(), exc, f"archive_{source}")  # noqa: DTZ011
+        return None
+
+
 def _persist_done_by_price(
     cur: psycopg.Cursor, res: DoneByPriceResult, notes: list[str] | None = None
 ) -> int:
@@ -1626,8 +1642,11 @@ def collect_done_details_ticker(
         return CollectOutcome(target or date.today(), "error", 0, f"{ticker}: {exc}")
     sd = res.session_date or target or date.today()
     res.session_date = sd
+    art = _store_raw(res.source, sd, res.raw_bytes, ext=res.raw_ext, stem=ticker)
     try:
         with connect() as conn, conn.cursor() as cur:
+            if art:
+                artifacts.record(cur, res.source, sd, *art)
             notes: list[str] = []
             rows = _persist_done_by_price(cur, res, notes) if res.status == "ok" else 0
             _log(cur, sd, res.status, rows, _join(res.detail or ticker, notes), "collect_done_details")

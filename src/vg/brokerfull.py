@@ -6,8 +6,9 @@ under them. The feed's `all_data=true` returns every broker for the same 1 call 
 module stores that in a separate table that only the broker stalker and inventory pages read. Nothing computed from `broker_flows` reads it.
 
 A table is stored only when it is COMPLETE: bought and sold value agree within 1% (every trade has two sides). Anything else is reported as
-`no_data` and left out, so a partial table can never pass for a full one. Raw responses are not archived (they are ~4x the size of the
-default ones; the parsed rows are what the pages need).
+`no_data` and left out, so a partial table can never pass for a full one. Every raw response (complete or not) is archived under
+`vektorgauss_full/<ticker>/<sha>.json` and each row carries its `raw_sha` (user directive 10 Nov 2026: data pulled from an API is kept for
+research; the feed's quota shrinks ≈ 6 Dec 2026, so a response not kept then cannot be fetched again).
 
 Quota: one call per stock-day, the same universe as `collect-broker-summary --full` (watchlist, holdings, every liquid name and the radar
 extras: about 165 calls for a day, measured 6 Nov 2026).
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from . import artifacts
 from .collect import (
     CollectOutcome,
     _feed_loop,
@@ -32,7 +34,22 @@ from .sources.vektorgauss import VgFullBrokerSource
 PHASE = "collect_broker_full"
 TABLE = "broker_flows_full"
 TOLERANCE = 0.01                      # bought vs sold value, relative
-_COLS = ("session_date", "ticker", "broker_code", "side_flag", "buy_val", "sell_val", "buy_vol", "sell_vol")
+_COLS = ("session_date", "ticker", "broker_code", "side_flag", "buy_val", "sell_val", "buy_vol", "sell_vol", "raw_sha")
+
+
+def archive(source: str, session_date: date, ticker: str, raw: bytes | None) -> str | None:
+    """Keep the exact response bytes (immutable, deduped by sha256) and record them in raw_artifacts; returns the sha256 for row lineage.
+    A failure to archive is logged but never stops the parsed rows from being stored."""
+    if not raw:
+        return None
+    try:
+        path, sha, n = artifacts.store(source, session_date, raw, stem=ticker, immutable=True)
+        with connect() as conn, conn.cursor() as cur:
+            artifacts.record(cur, source, session_date, path, sha, n)
+        return sha
+    except Exception as exc:  # noqa: BLE001
+        _log_error(session_date, exc, f"{PHASE}_archive")
+        return None
 
 
 def complete(rows) -> tuple[bool, float, float]:
@@ -49,16 +66,17 @@ def collect_one(session_date: date, ticker: str, *, use_date: bool) -> CollectOu
     except Exception as exc:  # noqa: BLE001
         _log_error(session_date, exc, PHASE)
         return CollectOutcome(session_date, "error", 0, f"{ticker}: {exc}")
+    sha = archive(res.source, session_date, ticker, res.raw_bytes)   # every response, incomplete ones too: the bytes are the research record
     if res.status != "ok":
         return CollectOutcome(session_date, res.status, 0, f"{ticker}: {res.detail}" if res.detail else ticker)
     ok, buy, sell = complete(res.rows)
     if not ok:
         return CollectOutcome(session_date, "no_data", 0, f"{ticker}: incomplete table (bought {buy:,.0f} vs sold {sell:,.0f}) - not stored")
-    rows = [(session_date, ticker, r.broker_code, r.side_flag, r.buy_val, r.sell_val, r.buy_vol, r.sell_vol) for r in res.rows]
+    rows = [(session_date, ticker, r.broker_code, r.side_flag, r.buy_val, r.sell_val, r.buy_vol, r.sell_vol, sha) for r in res.rows]
     try:
         with connect() as conn, conn.cursor() as cur:
             n = upsert_many(cur, TABLE, _COLS, rows, conflict=("ticker", "session_date", "broker_code"),
-                            update=("side_flag", "buy_val", "sell_val", "buy_vol", "sell_vol"))
+                            update=("side_flag", "buy_val", "sell_val", "buy_vol", "sell_vol", "raw_sha"))
     except Exception as exc:  # noqa: BLE001
         _log_error(session_date, exc, PHASE)
         return CollectOutcome(session_date, "error", 0, f"{ticker}: {exc}")

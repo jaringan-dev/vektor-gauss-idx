@@ -520,6 +520,7 @@ def test_the_command_logs_one_run_and_a_dry_run_logs_nothing(monkeypatch, capsys
             self.book = MinuteBook(FRI)
             self.book.counts.accepted = 42
             self.stats = tradeflow.Stats(stopped="market_closed")
+            self.tape = None
 
         def run(self):
             return 0
@@ -527,12 +528,43 @@ def test_the_command_logs_one_run_and_a_dry_run_logs_nothing(monkeypatch, capsys
         def summary(self):
             return "trades 42"
 
+    tapes = []
+
+    class Tape:
+        def __init__(self, today):
+            self.today, self.closed = today, False
+            tapes.append(self)
+
+        def close(self):
+            self.closed = True
+
     monkeypatch.setattr(tradeflow, "Recorder", Fake)
+    monkeypatch.setattr(tradeflow, "RawTape", Tape)
     monkeypatch.setattr(tradeflow, "log_run", lambda *a: logged.append(a))
     assert tradeflow.record() == 0
     assert logged == [(FRI, "ok", 42, "trades 42")] and "trades 42" in capsys.readouterr().out
+    assert len(tapes) == 1 and tapes[0].today == FRI and tapes[0].closed          # a session day keeps the raw frames, and closes them
     logged.clear()
-    assert tradeflow.record(dry_run=True) == 0 and logged == []
+    assert tradeflow.record(dry_run=True) == 0 and logged == [] and len(tapes) == 1   # a dry run keeps nothing
+
+
+def test_the_raw_tape_keeps_every_frame_and_is_readable_before_close(monkeypatch, tmp_path):
+    import gzip
+    import zlib
+
+    monkeypatch.setattr(tradeflow.CONFIG, "artifact_dir", tmp_path)
+    monkeypatch.setattr(tradeflow, "connect", lambda: (_ for _ in ()).throw(RuntimeError("no db")))   # index row fails: file stays
+    tape = tradeflow.RawTape(FRI, clock=lambda: datetime(2026, 11, 6, 9, 0, 1, tzinfo=WIB))
+    tape.write('{"type":"trade","data":{"t":"BBCA"}}')
+    tape.write(b'{"type":"snapshot",\n"recent":[]}')
+    tape.sync()
+    partial = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(tape.path.read_bytes())   # a crash right here keeps both frames
+    assert partial.count(b"\n") == 2
+    tape.close()
+    lines = gzip.decompress(tape.path.read_bytes()).decode().splitlines()
+    assert [ln.split("\t", 1)[1] for ln in lines] == ['{"type":"trade","data":{"t":"BBCA"}}', '{"type":"snapshot", "recent":[]}']
+    assert lines[0].startswith("2026-11-06T09:00:01") and tape.frames == 2 and "tape index" in tape.error
+    assert tape.path.parent == tmp_path / "ws_trades" / "2026-11-06"
 
 
 def test_the_cli_knows_the_command(monkeypatch):
