@@ -105,7 +105,7 @@ Data dari helipod.io, `/vps-murah`, dan `/pricing` per 10 Nov 2026. Ini harga pr
 
 | Tanggal | Provider / region | IP / ASN / org | IDX `curl` | `check_idx_access.sh` | Catatan |
 |---|---|---|---|---|---|
-| — | Helipod / Jakarta | — | — | — | belum dites |
+| 10 Nov 19:48 WIB | Helipod / Jakarta (2 vCPU, 3,6 GiB, 59 GB, KVM, Ubuntu 24.04.4; zona waktu bawaan CST) | 43.173.51.206 / **AS132203 Tencent Cloud** (Helipod = reseller Tencent) | **403** "Sorry, you have been blocked" (Cloudflare WAF) | **403** curl_cffi chrome/chrome124/safari, halaman + API GetStockSummary ("Just a moment" challenge) | **GAGAL** — pola sama dengan AWS/Oracle. Sumber lain: arjum 200, GitHub API 200, Telegram 302 (bisa dijangkau), web.ksei.co.id 500 (halaman depan; belum dites unduhan file) |
 
 **Jadwal yang diusulkan (10 Nov):**
 1. Minggu ini: tes §1 di VPS S.
