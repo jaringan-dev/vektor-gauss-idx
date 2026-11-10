@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from .. import engine, research, risk, risk_eval
@@ -31,6 +31,7 @@ from .auth import AuthMiddleware
 from . import status as gate
 from . import pattern as patternmod
 from . import stock as stockmod
+from . import suggest as suggestmod
 from . import today as todaymod
 from .cache import TTLCache
 
@@ -819,6 +820,23 @@ def _ticker_exists(ticker: str) -> bool:
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT 1 FROM price_bars WHERE ticker = %s LIMIT 1", (ticker,))
         return cur.fetchone() is not None
+
+
+_SUGGEST_CACHE = TTLCache(ttl_seconds=600)
+
+
+@app.get("/api/suggest")
+def api_suggest(q: str = "") -> JSONResponse:
+    """Search-as-you-type for the top search box. The stock list is cached (10 min), so typing never queries the database per key.
+    A database failure still answers (patterns and terms only) with `error` set, never a 500 the box would have to handle."""
+    error = None
+    try:
+        stocks, _wall, _hit = _SUGGEST_CACHE.get_or_compute("stocks", suggestmod.load_stocks)
+    except Exception as exc:  # noqa: BLE001
+        stocks, error = [], f"{type(exc).__name__}"
+    items = suggestmod.suggest(q, stocks, glossary.TAGS.values(), glossary.TERMS.values())
+    return JSONResponse({"q": q.strip()[:suggestmod.MAX_Q], "items": items, "error": error},
+                        headers={"Cache-Control": "private, max-age=60"})
 
 
 @app.get("/search", response_class=HTMLResponse)

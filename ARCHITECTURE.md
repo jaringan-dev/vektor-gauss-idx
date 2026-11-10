@@ -215,6 +215,7 @@ membandingkannya dengan baris DB yang berasal dari byte itu (`raw_sha`) — hany
 | Stop dan target | `/risk-test` | `risk_eval.py` |
 | Apakah edge nyata | `/research` | `research.py` |
 | Halaman pola | `/pattern/{tag}` | `pattern.py` |
+| Cari saat mengetik (kotak cari atas) | `/api/suggest` (JSON) | `suggest.py`: saham (kode persis → awalan kode → awal kata nama, harga + %chg terakhir), lalu pola dan istilah; daftar saham di-cache 10 menit (`tickers` + `price_bars`); JS combobox di `base.html` |
 | Halaman saham | `/stock/{ticker}`, `/search` | `stock.py`, `charts.py` (+ `bpi_bars`: BPI harian sejajar candlestick), `narrative.py` (`broker_summary` = Executive summary, membaca verdict `research` snapshot), `brokermap.py` (Broker map: % F/R/L, top 5 net, clean buyer/seller, tektokan — dari `broker_flows_full` yang lengkap) |
 | Balance position | `/balance` | `balance.py`; `ownership_monthly` |
 | Seasonality | `/seasonality` | `seasonal.py`, `season.py` |

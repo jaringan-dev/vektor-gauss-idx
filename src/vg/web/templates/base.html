@@ -293,8 +293,22 @@
     #gl-card .lbl { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; display:block; }
     #gl-card a.more { color:var(--fg); font-size:12px; }
     .topsearch { padding:10px 20px 0; display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
-    .topsearch form { display:flex; gap:8px; max-width:520px; flex:1; }
+    .topsearch form { display:flex; gap:8px; max-width:520px; flex:1; position:relative; }
     #theme-btn { white-space:nowrap; }
+    /* Search-as-you-type dropdown (/api/suggest). */
+    .sug { position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:60; margin:0; padding:6px; list-style:none;
+           background:var(--panel); border:1px solid var(--glass-edge); border-radius:var(--r-sm); box-shadow:var(--shadow);
+           max-height:min(70vh, 460px); overflow-y:auto; }
+    .sug[hidden] { display:none; }
+    .sug li { display:flex; align-items:baseline; gap:10px; padding:7px 10px; border-radius:8px; cursor:pointer; }
+    .sug li[aria-selected="true"], .sug li:hover { background:var(--accent-soft); }
+    .sug .k { font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); min-width:52px; }
+    .sug .l { font-weight:600; white-space:nowrap; }
+    .sug .s { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0; }
+    .sug .p { font-variant-numeric:tabular-nums; font-size:12px; white-space:nowrap; }
+    .sug .pos { color:var(--pos); } .sug .neg { color:var(--neg); }
+    .sug .sep { cursor:default; padding:4px 10px 2px; font-size:11px; color:var(--muted); }
+    .sug .sep:hover { background:none; }
     .topsearch input { flex:1; min-width:0; padding:9px 16px; border:1px solid var(--glass-edge); border-radius:999px;
                        background:var(--panel); color:var(--fg); font-size:14px; }
     .topsearch button { padding:8px 16px; border:1px solid var(--glass-edge); border-radius:999px; background:var(--panel);
@@ -477,7 +491,9 @@
       <div class="topsearch" role="search">
         <form action="/search" method="get">
           <label class="sr-only" for="q-global">Search a stock or term</label>
-          <input id="q-global" name="q" type="search" autocomplete="off" placeholder="Search a stock (e.g. BBCA) or a term (e.g. CR3)">
+          <input id="q-global" name="q" type="search" autocomplete="off" placeholder="Search a stock (e.g. BBCA) or a term (e.g. CR3)"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-sug">
+          <ul id="q-sug" class="sug" role="listbox" aria-label="Suggestions" hidden></ul>
           <button type="submit">Search</button>
         </form>
         <button type="button" id="theme-btn" class="menu-btn" aria-label="Colour theme: Auto. Press to change.">◐ Auto</button>
@@ -558,6 +574,60 @@
     })();
   </script>
   {% endif %}
+  <script>
+    /* Search-as-you-type: /api/suggest after a short pause; arrows move, Enter opens the highlighted item, Escape closes.
+       Enter with nothing highlighted submits the form as before (/search), so the box works without this script too. */
+    (function () {
+      var input = document.getElementById("q-global"), list = document.getElementById("q-sug");
+      if (!input || !list || !window.fetch) return;
+      var items = [], active = -1, timer = null, seq = 0;
+      var KIND = { stock: "Stock", pattern: "Pattern", term: "Term" };
+      function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+      function close() { list.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); active = -1; }
+      function mark(i) {
+        var opts = list.querySelectorAll("[role=option]");
+        Array.prototype.forEach.call(opts, function (o, j) { o.setAttribute("aria-selected", j === i ? "true" : "false"); });
+        active = i;
+        if (i >= 0 && opts[i]) { input.setAttribute("aria-activedescendant", opts[i].id); opts[i].scrollIntoView({ block: "nearest" }); }
+        else input.removeAttribute("aria-activedescendant");
+      }
+      function render(data) {
+        items = data.items || [];
+        if (!items.length) { list.innerHTML = '<li class="sep" role="presentation">No match — press Enter to search everything</li>'; }
+        else {
+          list.innerHTML = items.map(function (it, i) {
+            var price = it.kind === "stock" && (it.close || it.chg)
+              ? '<span class="p">' + esc(it.close || "") + (it.chg ? ' <span class="' + esc(it.dir || "") + '">' + esc(it.chg) + "</span>" : "") + "</span>" : "";
+            return '<li role="option" id="q-opt-' + i + '" aria-selected="false" data-i="' + i + '"><span class="k">' + KIND[it.kind] +
+              '</span><span class="l">' + esc(it.label) + '</span><span class="s">' + esc(it.sub) + "</span>" + price + "</li>";
+          }).join("");
+        }
+        list.hidden = false; input.setAttribute("aria-expanded", "true"); active = -1;
+      }
+      function ask() {
+        var q = input.value.trim(), mine = ++seq;
+        if (!q) { close(); return; }
+        fetch("/api/suggest?q=" + encodeURIComponent(q), { headers: { accept: "application/json" }, credentials: "same-origin" })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) { if (d && mine === seq && input.value.trim()) render(d); })
+          .catch(function () {});
+      }
+      function go(i) { if (items[i]) window.location.href = items[i].href; }
+      input.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(ask, 150); });
+      input.addEventListener("keydown", function (e) {
+        if (list.hidden) { if (e.key === "ArrowDown" && input.value.trim()) { ask(); e.preventDefault(); } return; }
+        if (e.key === "ArrowDown") { mark(Math.min(active + 1, items.length - 1)); e.preventDefault(); }
+        else if (e.key === "ArrowUp") { mark(Math.max(active - 1, -1)); e.preventDefault(); }
+        else if (e.key === "Enter" && active >= 0) { e.preventDefault(); go(active); }
+        else if (e.key === "Escape") { close(); e.preventDefault(); }
+      });
+      list.addEventListener("mousedown", function (e) {
+        var li = e.target.closest ? e.target.closest("[role=option]") : null;
+        if (li) { e.preventDefault(); go(+li.getAttribute("data-i")); }
+      });
+      input.addEventListener("blur", function () { setTimeout(close, 120); });
+    })();
+  </script>
   <script>
     /* Theme button: Auto -> Light -> Dark -> Auto. */
     (function () {
