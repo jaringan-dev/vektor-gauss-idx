@@ -62,7 +62,9 @@
         <li><b>Raw edge:</b> pattern 5-day return minus the average of all stocks that day (the number on the Track record page).</li>
         <li><b>Matched edge:</b> minus the average of the stocks in the <i>same size and liquidity bucket</i> that day (25 buckets) that do <i>not</i> carry the same pattern.
           If a pattern's raw edge shrinks here, it was mostly a small-stock effect. (Since 11 Nov 2026 the flagged stocks are left out of their own comparison group; before, a pattern that
-          fills half its bucket was partly compared with itself, which made every matched edge look smaller.)</li>
+          fills half its bucket was partly compared with itself, which made every matched edge look smaller.)
+          Extreme moves are clipped: each day, every stock's 5-day return is held between that day's {{ '%g' % ((params.winsor or 0.01) * 100) }}th and {{ '%g' % (100 - (params.winsor or 0.01) * 100) }}th percentile
+          before the matched and after-cost edges are formed, so a few illiquid jumps cannot carry a pattern. The raw edge is left unclipped (it is the Track record number).</li>
         <li><b>q matched / Folds + matched:</b> is the matched edge more than luck once {{ n_patterns }} patterns are tested at once (bold = below 0.10), and in what share of half-years was it positive.
           This answers “is there anything at all?” before the cost question.</li>
         <li><b>After costs:</b> the matched edge minus a cost estimated per signal: commission, levy and sales tax {{ '%.1f' % (params.fee * 100) }}% for the round trip, one tick of spread, and market impact for an

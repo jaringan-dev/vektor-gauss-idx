@@ -42,6 +42,7 @@ PRICE_CONDITIONED = frozenset({
     "TIKET-BESAR-AKUM", "TIKET-KECIL-MARKUP", "BROKER-ASING-AKUM", "BROKER-ASING-DIST", "BROKER2-ASING-AKUM", "BROKER2-ASING-DIST",
 })
 Q_MAX = 0.10              # false-discovery line for both q-values
+WINSOR = 0.01             # daily cross-sectional clip of 5-day returns for the matched / after-cost edges (1st and 99th percentile)
 KAPPA = 0.5               # market-impact coefficient (square-root law); an assumption, stated on the page
 QTY_IDR = 100_000_000     # assumed order size per signal
 COST_CAP = 0.20
@@ -292,13 +293,24 @@ def _sql(source: str | None = None) -> str:
     # same tag that day. Before, the bucket average included the flagged stocks themselves (on average 55% of FOREIGN-INST's
     # bucket carried FOREIGN-INST), which pulled every matched edge toward zero. A bucket-day where every stock carries the tag
     # has nothing to compare with and is left out of the whole row (raw, matched and cost alike, so the three stay comparable).
+    # WINSORIZED (11 Nov 2026): every traded stock's 5-day return is clipped, day by day, to that day's WINSOR / 1-WINSOR
+    # percentiles of all traded stocks, before the matched edge and the after-cost edge are formed (the signal AND its comparison
+    # group alike). Before, a mean edge could rest on a handful of illiquid jumps (BROKER-ASING-DIST: mean +5.2%, median +1.0%,
+    # one +142%). The raw edge stays unclipped: it is the Track record page's number.
     return f"""
-WITH bk AS (
-  SELECT r.session_date, r.ticker, r.r5,
-         ntile(5) OVER (PARTITION BY r.session_date ORDER BY p.close * p.listed_shares) AS sz,
-         ntile(5) OVER (PARTITION BY r.session_date ORDER BY p.value) AS lq
+WITH base AS (
+  SELECT r.session_date, r.ticker, r.r5, p.close * p.listed_shares AS mcap, p.value
   FROM ret2_daily r JOIN price_bars p USING (session_date, ticker)
   WHERE r.r5 IS NOT NULL AND p.value > 0 AND p.listed_shares > 0
+), pc AS (
+  SELECT session_date, percentile_cont(%(wlo)s) WITHIN GROUP (ORDER BY r5) AS lo,
+         percentile_cont(%(whi)s) WITHIN GROUP (ORDER BY r5) AS hi
+  FROM base GROUP BY 1
+), bk AS (
+  SELECT b.session_date, b.ticker, LEAST(GREATEST(b.r5, pc.lo), pc.hi) AS r5,
+         ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.mcap) AS sz,
+         ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.value) AS lq
+  FROM base b JOIN pc USING (session_date)
 ), bm AS (
   SELECT session_date, sz, lq, sum(r5) AS s5, count(*) AS n5 FROM bk GROUP BY 1, 2, 3
 ), sig AS (
@@ -333,7 +345,8 @@ def load_series(source: str | None = None):
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT session_date FROM market_breadth2 ORDER BY session_date")
         calendar = [r[0] for r in cur.fetchall()]
-        cur.execute(_sql(source), {"liq": LIQUID_VALUE_IDR, "cap": COST_CAP, "fee": FEE, "kappa": KAPPA, "qty": QTY_IDR})
+        cur.execute(_sql(source), {"liq": LIQUID_VALUE_IDR, "cap": COST_CAP, "fee": FEE, "kappa": KAPPA, "qty": QTY_IDR,
+                                   "wlo": WINSOR, "whi": 1 - WINSOR})
         rows = [(t, d, bool(l), int(n), float(a), float(b), float(c)) for t, d, l, n, a, b, c in cur.fetchall()]
         cur.execute("SELECT session_date, close FROM index_bars WHERE index_code = 'COMPOSITE' ORDER BY session_date")
         index_close = {d: float(c) for d, c in cur.fetchall() if c}
@@ -362,7 +375,8 @@ def run(forward_since: date | None, *, reps: int = REPS, source: str | None = No
     result: dict = {"window": [calendar[0].isoformat(), calendar[-1].isoformat()] if calendar else None,
                     "forward_since": forward_since.isoformat() if forward_since else None,
                     "params": {"block": BLOCK, "reps": reps, "embargo": EMBARGO, "fold": "half-year", "regime_window": REGIME_WINDOW,
-                               "regime_band": REGIME_BAND, "fee": FEE, "kappa": KAPPA, "qty_idr": QTY_IDR, "alpha": ALPHA},
+                               "regime_band": REGIME_BAND, "fee": FEE, "kappa": KAPPA, "qty_idr": QTY_IDR, "alpha": ALPHA,
+                               "winsor": WINSOR},
                     "results": {}}
     for scope in ("all", "liquid"):
         for window, since in (("full", None), ("forward", forward_since)):

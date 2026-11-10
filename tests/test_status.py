@@ -139,6 +139,7 @@ def test_gather_never_raises_and_turns_failures_into_warnings(monkeypatch):
 
     monkeypatch.setattr(freshness, "load_inputs", boom)
     monkeypatch.setattr(watch, "load", boom)
+    monkeypatch.setattr(st, "_disk_fact", lambda: (50.0, 100.0, "C:"))     # the machine's real disk must not decide this test
     f = st.gather(NOW)
     assert any("could not check run log" in e for e in f["errors"]) and any("could not check backups" in e for e in f["errors"])
     assert any("could not check collector runs" in e for e in f["errors"]) and any("could not check feed allowance" in e for e in f["errors"])

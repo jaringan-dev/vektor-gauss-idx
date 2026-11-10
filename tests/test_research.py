@@ -169,6 +169,14 @@ def test_the_matched_edge_leaves_the_flagged_stocks_out_of_their_own_bucket():
     assert "avg(r5) AS m5" not in sql                                               # the old self-including bucket mean is gone
 
 
+def test_returns_are_clipped_each_day_before_the_matched_edge_but_the_raw_edge_is_not():
+    sql = rs._sql()
+    assert "percentile_cont(%(wlo)s)" in sql and "percentile_cont(%(whi)s)" in sql
+    assert "LEAST(GREATEST(b.r5, pc.lo), pc.hi) AS r5" in sql                     # the bucket rows AND the signal's own bk.r5
+    assert "sum(s.ret2_h5 - mb.ret2_h5_all) AS s_raw" in sql                       # raw: the unclipped Track record number
+    assert 0 < rs.WINSOR <= 0.05
+
+
 def _tag(rng, mean_edge, cost, days=700, per_day=6, noise=0.02):
     n = [float(per_day)] * days
     raw = [per_day * (mean_edge + rng.gauss(0, noise / 3)) for _ in range(days)]
