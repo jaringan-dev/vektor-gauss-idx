@@ -104,6 +104,9 @@ class Settings(BaseSettings):
     # No new ticker is started once it is spent. 0 = no cap.
     done_budget_minutes: float = Field(15.0, ge=0)
     idx_base_url: str = "https://www.idx.co.id"
+    # Proxy for www.idx.co.id ONLY (hybrid VPS: IDX's Cloudflare blocks datacenter IPs, so the VPS sends IDX requests out through
+    # the home PC, e.g. socks5h://127.0.0.1:1080 opened by `ssh -R 1080`). Blank = direct. Every other source stays direct.
+    idx_proxy: str = ""
     # VG data feed (Phase 1.5, Tier 3): broker summary + Cloudflare-free price history.
     # Endpoint + key live in .env only, never in source.
     feed_base_url: str = ""
@@ -164,6 +167,17 @@ class Settings(BaseSettings):
     @classmethod
     def _check_idx_base_url(cls, v: str) -> str:
         return _http_url(v, field="idx_base_url", allow_blank=False)
+
+    @field_validator("idx_proxy")
+    @classmethod
+    def _check_idx_proxy(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            return ""
+        scheme, sep, _ = v.partition("://")
+        if not sep or scheme.lower() not in ("socks5", "socks5h", "http", "https"):
+            raise ValueError("must be blank or a socks5h:// / socks5:// / http(s):// proxy URL")
+        return v
 
     @field_validator("feed_base_url", "healthcheck_url")
     @classmethod

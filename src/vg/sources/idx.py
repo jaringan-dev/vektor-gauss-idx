@@ -135,11 +135,17 @@ _cffi_session = None
 _cffi_warm = False
 
 
+def _proxies() -> dict[str, str] | None:
+    """VG_IDX_PROXY for both schemes, or None (direct). Read at session creation, so tests can monkeypatch CONFIG."""
+    p = CONFIG.idx_proxy
+    return {"http": p, "https": p} if p else None
+
+
 def _fetch_curl_cffi(warmup_url: str, api_url: str, params: dict[str, str],
                      api_headers: dict[str, str], *, warm: bool) -> tuple[int, str, bytes]:
     global _cffi_session, _cffi_warm
     if _cffi_session is None:
-        _cffi_session = curl_requests.Session(impersonate=_IMPERSONATE, timeout=CONFIG.http_timeout)
+        _cffi_session = curl_requests.Session(impersonate=_IMPERSONATE, timeout=CONFIG.http_timeout, proxies=_proxies())
     if warm or not _cffi_warm:
         with contextlib.suppress(Exception):  # warmup is best-effort
             _cffi_session.get(warmup_url, headers=_PAGE_HEADERS)
@@ -151,7 +157,7 @@ def _fetch_curl_cffi(warmup_url: str, api_url: str, params: dict[str, str],
 
 def _fetch_httpx(warmup_url: str, api_url: str, params: dict[str, str],
                  api_headers: dict[str, str], *, warm: bool) -> tuple[int, str, bytes]:
-    with httpx.Client(timeout=CONFIG.http_timeout, follow_redirects=True) as client:
+    with httpx.Client(timeout=CONFIG.http_timeout, follow_redirects=True, proxy=CONFIG.idx_proxy or None) as client:
         with contextlib.suppress(httpx.TransportError):
             client.get(warmup_url, headers=_PAGE_HEADERS)
         time.sleep(1.0 + random.uniform(0, 0.5))
@@ -191,6 +197,8 @@ def _idx_get(base_url: str, path: str, params: dict[str, str], *, max_retries: i
         "IDX's Cloudflare hard-blocks datacenter/VPS IPs; run from an Indonesian "
         "residential connection."
     )
+    if CONFIG.idx_proxy:
+        hint += f" VG_IDX_PROXY={CONFIG.idx_proxy} is set: is the tunnel from the home PC up (ssh -R)?"
     if curl_requests is None:
         hint += " Also: curl_cffi is not installed (pip install 'vektor-gauss[cffi]')."
     raise IdxAccessBlocked(f"IDX {path} unreachable after {max_retries} attempts: {last_detail}. {hint}")

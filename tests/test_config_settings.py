@@ -12,7 +12,7 @@ _ALL = (
     "VG_DATABASE_URL", "VG_HTTP_TIMEOUT", "VG_REQUEST_DELAY_SECONDS", "VG_FEED_DELAY_SECONDS", "VG_IDX_BASE_URL",
     "VG_FEED_BASE_URL", "VG_FEED_API_KEY", "VG_HEALTHCHECK_URL", "VG_ACCOUNT_BALANCE", "VG_RISK_PCT",
     "VG_FEE_PCT", "VG_ATR_SL_MULT", "VG_TARGET_R", "VG_WEB_USER", "VG_WEB_PASSWORD", "VG_DIGEST_TRADE_CALLS",
-    "VG_HARVEST_TICKERS", "VG_RADAR_TAGS", "VG_FORWARD_SINCE", "VG_WATCHLIST", "VG_HOLDINGS",
+    "VG_HARVEST_TICKERS", "VG_RADAR_TAGS", "VG_FORWARD_SINCE", "VG_WATCHLIST", "VG_HOLDINGS", "VG_IDX_PROXY",
 )
 
 
@@ -99,3 +99,12 @@ def test_attributes_stay_assignable_for_test_monkeypatching(monkeypatch):
     c = _fresh(monkeypatch)
     monkeypatch.setattr(c, "feed_delay_seconds", 0.25)
     assert c.feed_delay_seconds == 0.25
+
+
+def test_idx_proxy_is_blank_by_default_and_must_be_a_proxy_url(monkeypatch):
+    assert _fresh(monkeypatch).idx_proxy == ""
+    assert _fresh(monkeypatch, VG_IDX_PROXY=" ").idx_proxy == ""
+    assert _fresh(monkeypatch, VG_IDX_PROXY="socks5h://127.0.0.1:1080").idx_proxy == "socks5h://127.0.0.1:1080"
+    for bad in ("127.0.0.1:1080", "ftp://x:21"):
+        with pytest.raises(ConfigError, match="VG_IDX_PROXY"):
+            _fresh(monkeypatch, VG_IDX_PROXY=bad)

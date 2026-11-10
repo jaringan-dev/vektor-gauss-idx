@@ -57,7 +57,14 @@ VPS (10 Nov): kandidat 1 = Helipod VPS B Jakarta (2 vCPU / 4 GB / 60 GB, Rp95.12
 TES 19:48 WIB: **GAGAL**. IP 43.173.51.206 = AS132203 Tencent Cloud. IDX 403 (Cloudflare "you have been blocked"); curl_cffi
 chrome/safari juga 403 challenge. arjum/GitHub/Telegram OK. Hasil dicatat di tabel `RENCANA-MIGRASI-VPS.md` §1. Tidak ada yang
 dipasang di VPS (pemasangan SSH key ditolak pengaman; tes pakai password, hanya baca, file sementara di /tmp dihapus).
-Keputusan user: skema hibrida (VPS = otak, PC rumah = jalur keluar IDX) / batalkan & coba provider ISP lain / tetap di WSL.
+KEPUTUSAN USER 10 Nov: **SKEMA HIBRIDA** (sudah bayar 1 bulan). Rancangan: Task EOD rumah 19:15 → `ssh -R 1080 vps` → eod.sh di
+VPS dengan `VG_IDX_PROXY=socks5h://127.0.0.1:1080` (hanya IDX lewat rumah; arjum/KSEI/Telegram langsung). Tanpa tunnel permanen.
+- [x] Langkah 2: `VG_IDX_PROXY` (config.py + idx.py, kedua jalur fetch; hint di pesan error) + .env.example + 2 tes; 1348 lolos.
+- [ ] Key `~/.ssh/vg_helipod` (WSL) → user menempel pubkey lewat panel Helipod (pemasangan oleh Claude ditolak pengaman).
+- [ ] Langkah 1: siapkan VPS (TZ Asia/Jakarta, swap 4 GB, postgres-16, python venv, clone repo publik).
+- [ ] Uji proxy sungguhan: `ssh -R 1080` + `vg` IDX 1 hari dari VPS.
+- [ ] Langkah 3: pg_dump rumah (= backup tertunda) → restore VPS (= uji restore PR #4) + rsync data/ — butuh jendela waktu dari user.
+- [ ] Langkah 4-5: paralel 3-5 hari bursa (VPS tanpa Telegram) → cutover `~/vg-eod.sh`. K7 tetap di rumah sampai selesai.
 Riset lanjut (sudah disetujui 8 Nov): jumlah pemegang saham · skor keahlian broker · pembeli terbesar underwater.
 
 Penyimpangan tercatat: entry = VWAP t+1 (outcome v2), BUKAN open t+1 — kolom `open` kosong 92-96% sebelum 2025 (keputusan 7 Nov).

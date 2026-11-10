@@ -84,3 +84,14 @@ def test_all_price_columns_map_to_a_field():
 def test_fixture_is_valid_json(raw):
     payload = json.loads(raw)
     assert payload["recordsTotal"] == len(payload["data"])
+
+
+def test_idx_session_uses_vg_idx_proxy_and_only_when_set(monkeypatch):
+    """Hybrid VPS: IDX requests leave through the home PC's tunnel; blank = direct (the home PC itself)."""
+    from vg.config import CONFIG
+    from vg.sources import idx as idx_mod
+
+    monkeypatch.setattr(CONFIG, "idx_proxy", "")
+    assert idx_mod._proxies() is None
+    monkeypatch.setattr(CONFIG, "idx_proxy", "socks5h://127.0.0.1:1080")
+    assert idx_mod._proxies() == {"http": "socks5h://127.0.0.1:1080", "https": "socks5h://127.0.0.1:1080"}
