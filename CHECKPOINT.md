@@ -20,6 +20,36 @@ K7 fase liquid LENGKAP (805/805 hari, ~161 saham/hari 2023-24); fase full sisa 6
       terbukti. Kolom "brokers" = 20 di semua sel karena feed hanya simpan top-10 beli + top-10 jual (batas data).
       Keputusan pra-registrasi → badge tetap deskriptif, kuota arjum murah (opsi E). Tooltip 🏦 di `web/patterns.py` TESTED
       diperbarui; 1341 tes lolos. BELUM di-commit.
+- [x] c. Commit `dd5ff63` (lokal WSL, BELUM push). Backup manual dijalankan 10 Nov → `~/backup-manual-20261110.log`.
+
+### PR dari verifikasi audit eksternal (10 Nov) — urut prioritas, belum ada yang dikerjakan
+P0 ketahanan data:
+- [x] 1. DIAGNOSIS EOD 8 Nov (hanya baca): pohon proses EOD mati SEKALIGUS antara ±19:20:30 dan 19:22:24 WIB saat
+      `backfill-outcomes` jalan (compute pass 2 selesai 19:19:55; backfill_outcomes tak pernah masuk run_log; `ps` sesi Claude
+      19:22:24 tak menemukan proses EOD). BUKAN OOM (RAM WSL tersedia 2,7 GB pada 19:22; tidak ada baris "Killed" di eod.log
+      padahal stderr ikut ke log), BUKAN batas 3 jam, BUKAN restart VM/distro (init + Postgres hidup sejak 6 Nov), tidak ada
+      event logoff/reboot Windows. Relay WSL macet (PID 180832, sejak 7 Nov 17:16) = tidak terkait.
+      Penyebab PALING MUNGKIN (tidak terbukti): Task `LogonType=Interactive`, `Hidden=False` → wsl.exe tampil sebagai jendela
+      konsol; user kembali ke PC tepat 19:21 (pesan pertama ke Claude 19:21:06 setelah idle sejak 16:47) → jendela tertutup →
+      EOD mati tanpa jejak. Semua 4 Task (EOD, DeepBackfill, Status, TradeRecorder) Interactive = risiko sama.
+      Sumber yang tak bisa dibaca tanpa sudo/admin: journal sistem WSL, log Postgres (grup adm), riwayat Task Scheduler (nonaktif).
+      Calon perbaikan (belum): jalankan Task tanpa jendela / tahan-tutup (mis. `setsid` di dalam WSL, atau launcher tersembunyi —
+      ingat: membuat Task baru diblokir policy 8 Nov); + PR #5 (tidak ada "done" = FAILED, kirim Telegram dari status pagi).
+- [ ] 2. Backup jangan cuma dari blok Minggu EOD (ikut mati kalau EOD mati) → Task terpisah / harian + alarm umur backup > 8 hari.
+- [ ] 3. Enkripsi backup (repo PUBLIK; keputusan publik tetap milik user) + betulkan komentar "private repo" di backup.sh.
+- [ ] 4. Uji restore berkala (pg_restore ke DB sementara + hitung baris).
+P1 keandalan pipeline:
+- [ ] 5. Status akhir EOD SUCCESS/DEGRADED/BLOCKED/FAILED (pakai run_log) di Telegram; "tidak ada baris done" = FAILED.
+- [ ] 6. Sensitivitas biaya 0,8/1,2/1,7/2,5% di `research` (FEE/KAPPA sudah parameter).
+- [ ] 7. README + PRINSIP-DATA diselaraskan dengan ARCHITECTURE.md (Tier 3 dipakai sebagai data sekunder, bukan dasar keputusan).
+P2 kualitas data/riset:
+- [ ] 8. Provenance `trade_flow_1m` / `trade_lots_daily` / `broker_flows_full` (source, source_tier, parser_version).
+- [ ] 9. Docstring broker_bounds "top-20 net buyers" vs data (≈16% baris net negatif) — cek arti sebenarnya.
+- [ ] 10. Mapping broker asing bertanggal (valid_from) — rendah, karena uji broker tidak menemukan edge.
+- [ ] 11. Validasi bentuk respons IDX (bukan cuma HTTP 200) — cek dulu apa yang sudah dilakukan quality gate.
+Tidak dikerjakan: TimescaleDB (tanpa masalah performa terukur).
+Riset lanjut (sudah disetujui 8 Nov): jumlah pemegang saham · skor keahlian broker · pembeli terbesar underwater.
+
 Penyimpangan tercatat: entry = VWAP t+1 (outcome v2), BUKAN open t+1 — kolom `open` kosong 92-96% sebelum 2025 (keputusan 7 Nov).
 
 ## 2026-11-07 (Sabtu)
