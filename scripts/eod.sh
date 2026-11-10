@@ -102,8 +102,8 @@ if [ "$(date +%u)" -eq 1 ]; then
 fi
 
 if [ "$(date +%u)" -eq 7 ]; then
-  echo "-- Sunday: backup (pg_dump + artifacts -> GitHub Releases) --"
-  bash "$VG_HOME/scripts/backup.sh" || true
+  echo "-- Sunday: backup if due (encrypted pg_dump + new raw files -> GitHub Releases; also tried every morning by status.sh) --"
+  bash "$VG_HOME/scripts/backup.sh" --if-due || true
   echo "-- Sunday: refresh the stop/target test shown at /risk-test (~3 min, best-effort) --"
   vg risk-eval --save > /dev/null || true
   echo "-- Sunday: refresh the edge analysis shown at /research (~3 min, best-effort) --"

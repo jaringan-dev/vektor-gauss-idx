@@ -24,7 +24,7 @@ _MARK = {OK: "✓", WARN: "⚠", BAD: "✖"}
 DEEP_BUDGET = 15000
 DEEP_START, DEEP_END = date(2023, 1, 2), date(2026, 6, 2)
 DEEP_WARN_HOURS, DEEP_BAD_HOURS = 30, 60
-BACKUP_WARN_DAYS, BACKUP_BAD_DAYS = 9, 16
+BACKUP_WARN_DAYS, BACKUP_BAD_DAYS = 8, 16   # backup.sh is due every 6 days (tried each morning): 8 = two mornings missed
 DISK_WARN_PCT, DISK_BAD_PCT = 15.0, 7.0
 SNAPSHOT_WARN_DAYS = 10
 FAILED_RUNS_WARN = 5
@@ -230,7 +230,8 @@ def _run_log_facts(now: datetime) -> dict:
 def _backup_fact(now: datetime, repo: str) -> dict | None:
     import subprocess
 
-    p = subprocess.run(["gh", "release", "list", "--repo", repo, "--limit", "20", "--json", "tagName,createdAt"],
+    # artifacts-* releases (incremental raw archive) are never pruned: look far enough back to still see the backup-* ones
+    p = subprocess.run(["gh", "release", "list", "--repo", repo, "--limit", "200", "--json", "tagName,createdAt"],
                        capture_output=True, text=True, timeout=25)
     if p.returncode != 0:
         raise RuntimeError(p.stderr.strip()[:80] or "gh failed")

@@ -17,7 +17,16 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
       (`idx_trading_halt/<tgl>/`), free float (`idx_lbre/` daftar harian + `idx_lbre_pdf/` tiap PDF), recorder WS (`RawTape` →
       `ws_trades/<tgl>/<tgl>-HHMMSS-pid.jsonl.gz`, sync tiap flush). Uji live 10 Nov 22:1x: BBCA 71 + TLKM 58 baris, raw_sha penuh,
       ±25 KB/respons. 1353 tes lolos. CATATAN: tes recorder sempat menulis 2 file kosong ke arsip asli → sudah dihapus + tes diperbaiki.
-- [ ] P2 backup lepas dari EOD + alarm umur  - [ ] P3 enkripsi  - [ ] P4 uji restore  - [ ] P5 `vg reparse`  - [ ] P6 tes+docs
+- [x] P2+P3+P4 (kode): `backup.sh` baru = dump terenkripsi gpg AES256 (kunci `~/.config/vg/backup.key`, dibuat otomatis; USER
+      HARUS SIMPAN SALINAN di luar PC), arsip mentah INKREMENTAL (manifest `~/.local/state/vg/`, rilis `artifacts-*` tak pernah
+      dihapus), `--if-due` (6 hari) dipanggil tiap pagi oleh `status.sh` + Minggu EOD, flock. `restore_check.sh` bulanan.
+      Status: peringatan backup kini > 8 hari.
+      ⚠ INSIDEN 10 Nov ±22:15: uji restore pertama memenuhi drive C: (vhdx WSL tumbuh di C:, sisa 0 MB) → WSL + Postgres mati.
+      User mengosongkan C:; Postgres pulih normal (price_bars 1.400.516, bff 10 Nov utuh); DB scratch di-drop. Kedua skrip kini
+      cek ruang kosong DRIVE HOST (`/mnt/c`), bukan `df /` di WSL: restore butuh 2×ukuran DB + 8 GB (sekarang 16 GB → DILEWATI,
+      exit 3, run_log 'skipped'); backup butuh ≥ 8 GB dan men-stream lewat gpg (tanpa file plaintext sementara).
+      Belum: vhdx 28 GB belum dipadatkan (butuh `wsl --shutdown` + izin user).
+- [ ] P5 `vg reparse`  - [ ] P6 tes+docs
 - [ ] 0a autocomplete  - [ ] 0b movers tape  - [ ] A HSC  - [ ] B analisa Stockbit
 
 

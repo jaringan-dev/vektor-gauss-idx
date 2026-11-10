@@ -13,4 +13,9 @@ rc=$?
 if [ -n "${VG_STATUS_HEALTHCHECK_URL:-}" ]; then
   curl -fsS -m 10 --retry 2 "$VG_STATUS_HEALTHCHECK_URL" >/dev/null 2>&1 || true
 fi
+# Weekly encrypted backup, independent of the EOD (10 Nov 2026: the 8 Nov EOD died before its Sunday block, so no backup that week).
+# --if-due makes it a no-op on most mornings; after the status message so a long upload never delays it. Never changes the exit code.
+if [ "${1:-morning}" = "morning" ]; then
+  bash "$VG_HOME/scripts/backup.sh" --if-due >> "$VG_HOME/backup.log" 2>&1 || true
+fi
 exit $rc
