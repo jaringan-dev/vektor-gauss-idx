@@ -10,7 +10,13 @@
 {%- endmacro %}
 
 {% macro ticker(code, wl=false, held=false) -%}
-{% if wl %}<span title="On your watchlist" aria-label="watchlist">★</span> {% endif %}<a class="tk" href="/stock/{{ code }}"><b>{{ code }}</b></a>{% if held %} <span title="Currently held" aria-label="held">📌</span>{% endif %}
+{% if wl %}<span title="On your watchlist" aria-label="watchlist">★</span> {% endif %}<a class="tk" href="/stock/{{ code }}"><b>{{ code }}</b></a>{% if held %} <span title="Currently held" aria-label="held">📌</span>{% endif %}{{ hsc_badge(code) }}
+{%- endmacro %}
+
+{#- Official HSC list (IDX + KSEI): a risk marker only, it changes no tag or score. Empty when the stock is not on the list. -#}
+{% macro hsc_badge(code) -%}
+{%- set h = hsc_info(code) -%}
+{%- if h %} <span class="hscb" title="High Shareholding Concentration: on the official IDX/KSEI list since {{ h.since_text }}. A few holders own nearly all shares, so the price moves on little trading and broker / flow readings mean less. Excluded from the IHSG index. A risk marker, not a signal." aria-label="HSC: high shareholding concentration, official list since {{ h.since_text }}">HSC</span>{% endif -%}
 {%- endmacro %}
 
 {% macro tag_chip(code) -%}

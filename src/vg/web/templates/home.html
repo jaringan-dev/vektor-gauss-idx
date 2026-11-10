@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import term, ticker, tag_chips, db_error, disclaimer %}
+{% from "_macros.html" import term, ticker, tag_chips, db_error, disclaimer, hsc_badge %}
 {% block title %}Screener — Vektor Gauss{% endblock %}
 {% block subtitle %}Screener{% endblock %}
 
@@ -135,7 +135,7 @@
         <div class="mv-h"><span>{{ b.icon }} {{ b.label }}</span><a href="{{ b.href }}" aria-label="All {{ b.label|lower }}">all ›</a></div>
         <ol>
           {%- for it in b.entries[:tape.preview] %}
-          <li><a href="/stock/{{ it.ticker }}">{{ it.ticker }}</a><span class="{{ it.chg.c }}">{{ it.chg.t }}</span>{% if b.key not in ('gainer', 'loser') %}<span class="m">{{ it.metric }}</span>{% endif %}</li>
+          <li><a href="/stock/{{ it.ticker }}">{{ it.ticker }}</a>{{ hsc_badge(it.ticker) }}<span class="{{ it.chg.c }}">{{ it.chg.t }}</span>{% if b.key not in ('gainer', 'loser') %}<span class="m">{{ it.metric }}</span>{% endif %}</li>
           {%- endfor %}
         </ol>
         <div class="mv-rule">{{ b.rule }}</div>

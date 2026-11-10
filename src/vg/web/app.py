@@ -37,6 +37,9 @@ from .cache import TTLCache
 
 _TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 glossary.install(_TEMPLATES.env)
+from .. import hsc as _hsc  # noqa: E402
+
+_TEMPLATES.env.globals["hsc_info"] = _hsc.info   # the HSC risk badge next to every ticker link (cached official list)
 # Popover data for the explain-in-place cards; `</` is escaped so it can never close the <script> tag early.
 _GLOSSARY_JSON = json.dumps(glossary.popover_data(), ensure_ascii=False).replace("</", "<\\/")
 
@@ -841,7 +844,7 @@ def api_suggest(q: str = "") -> JSONResponse:
         stocks, _wall, _hit = _SUGGEST_CACHE.get_or_compute("stocks", suggestmod.load_stocks)
     except Exception as exc:  # noqa: BLE001
         stocks, error = [], f"{type(exc).__name__}"
-    items = suggestmod.suggest(q, stocks, glossary.TAGS.values(), glossary.TERMS.values())
+    items = suggestmod.suggest(q, stocks, glossary.TAGS.values(), glossary.TERMS.values(), hsc=set(_hsc.current()))
     return JSONResponse({"q": q.strip()[:suggestmod.MAX_Q], "items": items, "error": error},
                         headers={"Cache-Control": "private, max-age=60"})
 

@@ -135,6 +135,7 @@ mengumpulkan data sendiri (IDX memblokir IP datacenter; jalur `ssh -R` + `VG_IDX
 | KSEI kepemilikan bulanan | `sources/ksei.py` | `collect-ownership` (`--pending` tiap hari), `ownership` | `ownership_monthly` |
 | Free float riil (LBRE bulanan emiten) | `freefloat.py` (pengumuman BEI "Registrasi Pemegang Efek", PDF templat BEI) | `collect-free-float` (`--recent` tiap hari, `--backfill`) | `free_float_monthly` (dipakai `FLOAT2-ASING-PADAT`) |
 | KSEI jadwal aksi korporasi | `sources/ksei.py` | `collect-corpactions`, `detect-ca` | `corp_actions` |
+| Daftar resmi HSC (kepemilikan terkonsentrasi tinggi, BEI + KSEI, sejak 2 Apr 2026) | `sources/hsc.py` (halaman BEI, state Nuxt dibaca tanpa menjalankan JS), `hsc.py` | `collect-hsc` (tiap EOD; seluruh riwayat dalam 1 panggilan) | `hsc_events` (ADD/REMOVE per pengumuman → daftar di tanggal mana pun). HANYA penanda risiko: badge `HSC` di setiap tautan ticker (`_macros.html` `ticker`/`hsc_badge`, global Jinja `hsc_info`, cache 10 menit), dropdown cari, kartu movers, judul halaman saham. Tidak ada tag/sinyal/forward-test yang membacanya. 10 Nov: 89 baris → 83 saham (= angka resmi; GetAnnouncement melewatkan TCPI) |
 | Feed: riwayat harga (cadangan) | `sources/vektorgauss.py` | `collect-price-history` | `price_bars` (tidak menimpa IDX) |
 | Feed: broker summary (top-20 net beli) | `sources/vektorgauss.py`, `collect.py` | `collect-broker-summary`, `broker-deep` | `broker_flows`, `broker_levels` |
 | Feed: broker summary lengkap (`all_data=true`) | `brokerfull.py` | `collect-broker-full` | `broker_flows_full` |
@@ -187,7 +188,7 @@ flowchart LR
 |---|---|
 | Kalender dan daftar | `trading_calendar`, `tickers` |
 | Pasar | `price_bars`, `index_bars`, `adj_factor`, `price_adj`, `market_breadth`, `market_breadth2`, `ret2_daily` |
-| Kepemilikan dan filing | `ownership_monthly`, `free_float_monthly`, `corp_actions`, `disclosure_filings`, `disclosure_holdings`, `trading_halts` |
+| Kepemilikan dan filing | `ownership_monthly`, `free_float_monthly`, `corp_actions`, `disclosure_filings`, `disclosure_holdings`, `trading_halts`, `hsc_events` |
 | Broker | `broker_flows`, `broker_levels`, `broker_flows_full`, `broker_inventory`, `done_by_price`, `broker_affiliation_groups` |
 | Aliran trade | `trade_flow_1m`, `trade_lots_daily` |
 | Sinyal | `signal_components`, `signal_log`, `signal_snapshot`, `signal_flags`, `paper_trades` |

@@ -720,3 +720,19 @@ ALTER TABLE broker_flows_full ADD COLUMN IF NOT EXISTS raw_sha TEXT;   -- lineag
 CREATE INDEX IF NOT EXISTS broker_flows_full_broker ON broker_flows_full (broker_code, session_date);
 CREATE INDEX IF NOT EXISTS broker_flows_full_day ON broker_flows_full (session_date);
 
+-- Official HSC list (Kepemilikan Saham Terkonsentrasi Tinggi, IDX + KSEI, since 2 Apr 2026): one row per add / remove announcement,
+-- so the list on ANY day can be rebuilt (no look-ahead). From the exchange's own page (`vg collect-hsc`, sources/hsc.py). A risk
+-- marker on the dashboard only: no tag, signal or forward test reads it.
+CREATE TABLE IF NOT EXISTS hsc_events (
+    ticker        TEXT NOT NULL,
+    action        TEXT NOT NULL CHECK (action IN ('ADD', 'REMOVE')),
+    event_at      TIMESTAMP NOT NULL,       -- the exchange's date (WIB)
+    description   TEXT,
+    pdf_url       TEXT,
+    source        TEXT NOT NULL,
+    source_tier   SMALLINT NOT NULL,
+    raw_sha       TEXT,                     -- the archived page it was read from
+    first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (ticker, action, event_at)
+);
+

@@ -76,6 +76,9 @@ def build_parser() -> argparse.ArgumentParser:
     gd.add_argument("--latest", action="store_true", help="the latest confirmed trading day")
     gd.add_argument("--backfill", nargs=2, metavar=("START", "END"), help="inclusive range")
 
+    sub.add_parser("collect-hsc",
+                   help="official HSC list (high shareholding concentration, IDX page, whole history) -> hsc_events; dashboard risk badge only")
+
     bf = sub.add_parser(
         "collect-broker-full",
         help="COMPLETE broker tables (every broker that traded, feed all_data=true) -> broker_flows_full; feeds the stalker / inventory pages only",
@@ -403,6 +406,13 @@ def main(argv: list[str] | None = None) -> int:
             ok = sum(1 for o in outs if o.status == "ok")
             print(f"done: {ok}/{len(outs)} days with filings")
         return 0
+
+    if args.cmd == "collect-hsc":
+        from . import hsc as _hsc
+
+        status, n, detail = _hsc.collect()
+        print(f"collect-hsc: {status} - {n} events stored; {detail}")
+        return 0 if status in ("ok", "no_data") else 1
 
     if args.cmd == "collect-broker-full":
         from . import brokerfull

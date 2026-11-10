@@ -54,8 +54,9 @@ def _stock_rank(s: Stock, q: str) -> int | None:
     return None
 
 
-def suggest(q: str, stocks: Iterable[Stock], tags: Iterable, terms: Iterable) -> list[dict]:
-    """At most MAX_STOCKS + MAX_TAGS + MAX_TERMS items: {kind, label, sub, href, close?, chg?, dir?}."""
+def suggest(q: str, stocks: Iterable[Stock], tags: Iterable, terms: Iterable, hsc: frozenset | set = frozenset()) -> list[dict]:
+    """At most MAX_STOCKS + MAX_TAGS + MAX_TERMS items: {kind, label, sub, href, close?, chg?, dir?, hsc?}. `hsc`: tickers on the
+    official high-shareholding-concentration list today (marked in the dropdown as a risk note)."""
     q = (q or "").strip()[:MAX_Q]
     if not q:
         return []
@@ -68,6 +69,8 @@ def suggest(q: str, stocks: Iterable[Stock], tags: Iterable, terms: Iterable) ->
         if s.chg is not None:
             item["chg"] = fmt.pct(s.chg, 2)            # signed text (+1.27% / -0.94%): never colour alone
             item["dir"] = "pos" if s.chg > 0 else "neg" if s.chg < 0 else ""
+        if s.ticker in hsc:
+            item["hsc"] = True
         out.append(item)
     ql = q.lower()
     if len(ql) >= 2:

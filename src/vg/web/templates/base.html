@@ -295,6 +295,9 @@
     .topsearch { padding:10px 20px 0; display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
     .topsearch form { display:flex; gap:8px; max-width:520px; flex:1; position:relative; }
     #theme-btn { white-space:nowrap; }
+    /* HSC risk marker (official high-shareholding-concentration list) next to a ticker: amber, text always present (not colour alone). */
+    .hscb { display:inline-block; margin-left:4px; padding:0 5px; border-radius:6px; font-size:10px; font-weight:700; letter-spacing:.04em;
+            line-height:1.6; vertical-align:1px; background:var(--warn-bg); color:var(--warn-fg); cursor:help; }
     /* Search-as-you-type dropdown (/api/suggest). */
     .sug { position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:60; margin:0; padding:6px; list-style:none;
            background:var(--panel); border:1px solid var(--glass-edge); border-radius:var(--r-sm); box-shadow:var(--shadow);
@@ -599,7 +602,9 @@
             var price = it.kind === "stock" && (it.close || it.chg)
               ? '<span class="p">' + esc(it.close || "") + (it.chg ? ' <span class="' + esc(it.dir || "") + '">' + esc(it.chg) + "</span>" : "") + "</span>" : "";
             return '<li role="option" id="q-opt-' + i + '" aria-selected="false" data-i="' + i + '"><span class="k">' + KIND[it.kind] +
-              '</span><span class="l">' + esc(it.label) + '</span><span class="s">' + esc(it.sub) + "</span>" + price + "</li>";
+              '</span><span class="l">' + esc(it.label) + "</span>" +
+              (it.hsc ? '<span class="hscb" title="On the official high-shareholding-concentration (HSC) list: a risk marker">HSC</span>' : "") +
+              '<span class="s">' + esc(it.sub) + "</span>" + price + "</li>";
           }).join("");
         }
         list.hidden = false; input.setAttribute("aria-expanded", "true"); active = -1;

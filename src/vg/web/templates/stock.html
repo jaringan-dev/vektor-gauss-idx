@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import term, th, tag_chip, verdict, chart, range_key, db_error, disclaimer %}
+{% from "_macros.html" import term, th, tag_chip, verdict, chart, range_key, db_error, disclaimer, hsc_badge %}
 {% block title %}{{ ticker }} — Vektor Gauss{% endblock %}
 
 {% block head_extra %}
@@ -29,7 +29,7 @@
   @media (prefers-reduced-motion: reduce) { details.panel.fold > summary::before { transition:none; } }
 </style>
 {% endblock %}
-{% block subtitle %}{{ ticker }}{% if v and v.name %} <span style="font-weight:400;color:var(--muted);font-size:15px">· {{ v.name }}{% if v.sector %} · {{ v.sector }}{% endif %}</span>{% endif %}{% endblock %}
+{% block subtitle %}{{ ticker }}{{ hsc_badge(ticker) }}{% if v and v.name %} <span style="font-weight:400;color:var(--muted);font-size:15px">· {{ v.name }}{% if v.sector %} · {{ v.sector }}{% endif %}</span>{% endif %}{% endblock %}
 
 {% block content %}
   {% if error %}

@@ -39,7 +39,11 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
 - [x] 0a autocomplete `/api/suggest` + combobox (`699bf27`)  - [x] 0b pita movers + 5 kartu di `/` (`dde9619`); dicek di Chrome
       (preview 127.0.0.1:8788 tanpa sandi, sudah dimatikan): dropdown, ↓/Enter → /stock/BBHI, "cr3" → istilah, lebar 390px tanpa
       scroll samping. Dashboard :8787 dijalankan ulang (setsid) — mati saat WSL restart.
-- [ ] A HSC  - [ ] B analisa Stockbit
+- [x] A HSC: sumber = halaman BEI `kepemilikan-saham-terkonsentrasi-tinggi` (state Nuxt, seluruh riwayat; GetAnnouncement
+      "Terkonsentrasi" melewatkan TCPI). `vg collect-hsc` (di EOD) → `hsc_events` 89 baris → 83 saham = daftar CNBC 7 Nov PERSIS.
+      Badge `HSC` (kuning, tooltip) di makro `ticker` (semua halaman), judul `/stock`, kartu movers, dropdown cari. Penanda risiko
+      saja. Dashboard :8787 di-restart, BREN tampil badge, BBCA tidak. 1378 tes lolos.
+- [ ] B analisa Stockbit (dokumen `ANALISIS-STOCKBIT.md`, buka Stockbit di Chrome)
 
 
 ### ▶ Mulai dari sini — UJI PRA-REGISTRASI broker SEDANG DIKERJAKAN
