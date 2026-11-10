@@ -263,6 +263,13 @@ def home(q: str = "", view: str = "", liquid: str = "0", wl: str = "0", sort: st
                        pg_next=homemod.query(p, page=pg["page"] + 1) if pg["has_next"] else None)
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
+    # Top movers tape + cards: its own try, same cache as /movers. A failure here only hides the tape, never the screener.
+    ctx["tape"], ctx["tape_error"] = None, None
+    try:
+        mraw, _w, _h = _MOVERS_CACHE.get_or_compute(("movers", None), lambda: moversmod.load(None))
+        ctx["tape"] = moversmod.tape(mraw)
+    except Exception as exc:  # noqa: BLE001
+        ctx["tape_error"] = type(exc).__name__
     return _render("home.html", ctx)
 
 

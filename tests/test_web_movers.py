@@ -268,3 +268,40 @@ def test_no_data_and_a_database_failure_are_shown_not_hidden(client, monkeypatch
     monkeypatch.setattr(movers, "load", boom)
     r = client.get("/movers")
     assert r.status_code == 200 and "Cannot read the data" in r.text and "connection refused" in r.text
+
+
+# ---- the home-page tape -----------------------------------------------------------------------------------------------------------
+
+def test_the_tape_uses_liquid_for_gainers_losers_and_the_regular_board_for_the_rest():
+    market = [*MARKET, row("TINY", close=65, prev=50, value=1e8, volume=1e6, freq=20),                 # +30% on Rp0.1B: not liquid
+              row("BLOCK", value=900e9, nv=899e9, volume=2e6, freq=10, nvol=1e6, nf=1)]                # one block deal, Rp1B regular
+    t = movers.tape({"session_date": SD, "rows": market})
+    boards = {b["key"]: b for b in t["boards"]}
+    assert [b["key"] for b in t["boards"]] == ["gainer", "loser", "value", "volume", "freq"]
+    assert "TINY" not in [i["ticker"] for i in boards["gainer"]["entries"]] and boards["gainer"]["rule"] == "liquid"
+    assert boards["value"]["entries"][0]["ticker"] == "FLAT" and boards["value"]["rule"] == "regular board"
+    assert "BLOCK" not in [i["ticker"] for i in boards["value"]["entries"][:2]]
+    assert boards["gainer"]["entries"][0]["metric"] == "+30.00%" and boards["value"]["entries"][0]["metric"].startswith("Rp")
+    assert boards["gainer"]["href"] == "/movers?board=gainer&liquid=1" and boards["value"]["href"] == "/movers?board=value&reg=1"
+    assert t["session_date"] == SD and t["preview"] == movers.PREVIEW
+
+
+def test_a_day_without_data_gives_an_empty_tape():
+    assert movers.tape({"session_date": None, "rows": []})["boards"] == []
+
+
+def test_the_home_page_shows_the_tape_and_cards_and_survives_a_movers_failure(page, monkeypatch):
+    t = page.get("/").text
+    assert 'class="tape"' in t and "not live" in t and 'class="tape-pause"' in t and 'aria-pressed="false"' in t
+    assert t.count('class="mv-card"') == 5 and 'href="/stock/UPA"' in t
+    assert 'class="tape-run tape-copy" aria-hidden="true"' in t                 # the duplicate run for the seamless loop is hidden from AT
+    copy = re.search(r'class="tape-run tape-copy".*?</ul>', t, re.DOTALL).group(0)
+    assert 'tabindex="-1"' in copy and copy.count("<a ") == copy.count('tabindex="-1"')
+    webapp._MOVERS_CACHE.clear()
+
+    def boom(want=None):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(movers, "load", boom)
+    r = page.get("/")
+    assert r.status_code == 200 and 'class="tape"' not in r.text and "Top movers could not be loaded" in r.text

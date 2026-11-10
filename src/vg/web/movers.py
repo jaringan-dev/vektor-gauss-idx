@@ -144,6 +144,41 @@ def _href(board: str, liquid: bool, regular: bool, session: date | None, latest:
     return "/movers?" + "&".join(q)
 
 
+# Home-page tape (`tape()`): each board with the switch that keeps one odd stock off it, printed next to the board's name.
+# Gainers/losers: liquid only (a Rp50 stock that moved 30% on a few trades is not news). Value/volume/frequency: regular board only
+# (one negotiated block deal is not "the most traded").
+TAPE_RULES = {"gainer": (True, False, "liquid"), "loser": (True, False, "liquid"),
+              "value": (False, True, "regular board"), "volume": (False, True, "regular board"), "freq": (False, True, "regular board")}
+TAPE_ICONS = {"gainer": "▲", "loser": "▼", "value": "Rp", "volume": "▤", "freq": "⇄"}
+TAPE_PER_BOARD = 10
+
+
+def _tape_metric(board: str, r: dict) -> str:
+    return {"gainer": r["chg"]["t"], "loser": r["chg"]["t"], "value": f"Rp{r['value']}", "volume": f"{r['lots']} lot",
+            "freq": f"{r['freq']}×"}[board]
+
+
+def tape(raw: dict, per_board: int = TAPE_PER_BOARD) -> dict:
+    """The home page's moving ticker tape and its five small cards, from the same stored end-of-day summary as /movers.
+    Empty `boards` when there is no session yet. Every item links to its stock page; the change is always printed with its sign."""
+    session = raw.get("session_date")
+    rows = raw.get("rows") or []
+    boards = []
+    for key, label, note in BOARDS:
+        liquid, regular, rule = TAPE_RULES[key]
+        top = rank(rows, key, liquid=liquid, regular=regular, limit=per_board)
+        if not top:
+            continue
+        boards.append({
+            "key": key, "label": label, "note": note, "rule": rule, "icon": TAPE_ICONS[key],
+            "href": _href(key, liquid, regular, None, None),
+            # "entries", not "items": in a template `b.items` would be the dict's own .items method
+            "entries": [{"ticker": r["ticker"], "chg": r["chg"], "metric": _tape_metric(key, r), "price": r["price"]} for r in top],
+        })
+    n = sum(len(b["entries"]) + 1 for b in boards)            # tape length in items (+1 per board label): sets the scroll speed
+    return {"session_date": session, "boards": boards, "preview": PREVIEW, "seconds": max(30, round(n * 2.4))}
+
+
 def build_view(raw: dict, board: str = DEFAULT_BOARD, *, liquid: bool = False, regular: bool = False) -> dict:
     """Everything the template needs: the pills, the summary strip (leaders of every board), the table of the chosen board."""
     board = board if board in BOARD_KEYS else DEFAULT_BOARD

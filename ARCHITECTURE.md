@@ -208,7 +208,7 @@ membandingkannya dengan baris DB yang berasal dari byte itu (`raw_sha`) — hany
 |---|---|---|
 | Screener | `/`, `/screener` | `home.py`, `listing.py`, `live_scores.py`, `bpi_window.py` (BPI 5 sesi dari ladder `broker_levels` yang dijumlahkan, read-only, bukan tag), `patterns.py` (badge), `evidence.py` (kolom Evidence + klaster "Most agreement"/"Warnings": tanda akumulasi yang sepakat + peringatan, deskriptif, bukan sinyal); sinyal dan harga |
 | Today | `/today`, `/watchlist/add`, `/watchlist/remove` | `today.py`, `watchlist.py`; `user_watchlist` |
-| Top movers | `/movers` | `movers.py`; `price_bars` |
+| Top movers | `/movers` | `movers.py`; `price_bars`. Juga di halaman depan `/`: pita berjalan + 5 kartu top-3 (`movers.tape()`; gainer/loser hanya likuid, value/volume/freq hanya pasar reguler; EOD, bisa dijeda, diam untuk reduced-motion; cache sama dengan `/movers`, gagal = hanya pita yang hilang) |
 | Top rankings | `/ranking` | `listing.py` |
 | Sector rotation | `/rotation` | `rotation.py` |
 | Track record | `/track-record`, `/eval` | `edge.py`, `status.py`; `signal_log` |

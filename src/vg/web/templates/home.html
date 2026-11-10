@@ -21,6 +21,41 @@
     [data-density="compact"] .kpi .v { text-align:left; }
   }
 
+  /* Top movers: a moving tape (pauses on hover, on keyboard focus and with its button; still for reduced motion) + five small cards. */
+  .tape { background:var(--glass); border:1px solid var(--glass-edge); border-radius:var(--r-sm); margin:0 0 8px; overflow:hidden; }
+  .tape-head { display:flex; align-items:center; gap:10px; padding:4px 10px 0; font-size:12px; }
+  .tape-head .note { margin:0; font-size:11px; }
+  .tape-pause { margin-left:auto; padding:1px 8px; font-size:11px; border:1px solid var(--glass-edge); border-radius:999px;
+                background:var(--panel); color:var(--fg); cursor:pointer; }
+  .tape-viewport { overflow:hidden; padding:4px 0 6px; }
+  .tape-track { display:flex; width:max-content; animation:tape-scroll var(--dur, 60s) linear infinite; }
+  .tape:hover .tape-track, .tape:focus-within .tape-track, .tape.paused .tape-track { animation-play-state:paused; }
+  .tape-run { display:flex; gap:18px; margin:0; padding:0 18px 0 0; list-style:none; white-space:nowrap; font-size:13px; }
+  .tape-run a { color:var(--fg); text-decoration:none; font-variant-numeric:tabular-nums; }
+  .tape-run a:hover b { text-decoration:underline; }
+  .tape-run .m { color:var(--muted); font-size:12px; }
+  .tape-board a { font-weight:700; color:var(--accent-text); padding-left:6px; border-left:2px solid var(--accent-text); }
+  @keyframes tape-scroll { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) {
+    .tape-track { animation:none; }
+    .tape-viewport { overflow-x:auto; }
+    .tape-copy { display:none; }
+    .tape-pause { display:none; }
+  }
+  .mv-cards { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:0 0 10px; }
+  .mv-card { background:var(--glass); border:1px solid var(--glass-edge); border-radius:var(--r-sm); padding:6px 10px; font-size:12px; min-width:0; }
+  .mv-h { display:flex; justify-content:space-between; gap:6px; font-weight:600; margin-bottom:2px; }
+  .mv-h a { font-weight:400; font-size:11px; }
+  .mv-card ol { margin:0; padding:0; list-style:none; }
+  .mv-card li { display:flex; gap:6px; align-items:baseline; font-variant-numeric:tabular-nums; }
+  .mv-card li a { font-weight:600; min-width:44px; }
+  .mv-card li .m { color:var(--muted); margin-left:auto; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mv-rule { color:var(--muted); font-size:10px; margin-top:2px; }
+  @media (max-width:900px) {   /* one swipeable row inside its own box: the cards never push the screener down, the page never scrolls sideways */
+    .mv-cards { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:4px; }
+    .mv-card { flex:0 0 min(78%, 260px); scroll-snap-align:start; }
+  }
+
   .pagehead h1 { font-size:17px; margin:0 0 8px; }
   .home-panel { padding:10px 12px; margin-bottom:12px; }
   .home-panel h2 { font-size:14px; margin:0 0 6px; }
@@ -37,7 +72,7 @@
   .table-scroll { overflow-x:auto; }
   @media (min-width:641px) {
     /* 65% of the window, but never so tall that the header, tiles and toolbar above push the table's end off the screen */
-    .table-scroll { max-height:max(320px, min(65vh, calc(100vh - 360px))); overflow:auto; }
+    .table-scroll { max-height:max(320px, min(65vh, calc(100vh - 500px))); overflow:auto; }   /* 500: header + movers tape/cards + tiles + toolbar */
     #screener th, #screener td { padding:3px 8px; font-size:13px; white-space:nowrap; }
     #screener .badge, #screener .chip { padding:0 6px; line-height:20px; font-size:11px; margin-top:0; margin-bottom:0; }   /* the 24px tap-target height stays */
     /* Signals wrap inside their cell (each chip stays whole) so the table fits its box instead of scrolling sideways. */
@@ -60,6 +95,56 @@
 {%- endmacro %}
 
 {% block content %}
+  {% if tape and tape.boards %}
+    
+    <section class="tape" aria-label="Top movers, end of day {{ tape.session_date }}" style="--dur:{{ tape.seconds }}s">
+      <div class="tape-head">
+        <b>Top movers</b><span class="note">EOD {{ tape.session_date }} · not live</span>
+        <button type="button" class="tape-pause" aria-pressed="false" aria-label="Pause the moving ticker tape">❚❚ Pause</button>
+      </div>
+      <div class="tape-viewport">
+        <div class="tape-track">
+          {%- for copy in [0, 1] %}
+          <ul class="tape-run{{ ' tape-copy' if copy else '' }}"{% if copy %} aria-hidden="true"{% endif %}>
+            {%- for b in tape.boards %}
+            <li class="tape-board"><a href="{{ b.href }}"{% if copy %} tabindex="-1"{% endif %} title="{{ b.note }} ({{ b.rule }})">{{ b.icon }} {{ b.label }}</a></li>
+            {%- for it in b.entries %}
+            <li><a href="/stock/{{ it.ticker }}"{% if copy %} tabindex="-1"{% endif %}><b>{{ it.ticker }}</b> <span class="{{ it.chg.c }}">{{ it.chg.t }}</span>{% if b.key not in ('gainer', 'loser') %} <span class="m">{{ it.metric }}</span>{% endif %}</a></li>
+            {%- endfor %}
+            {%- endfor %}
+          </ul>
+          {%- endfor %}
+        </div>
+      </div>
+    </section>
+    <script>
+      (function () {   /* WCAG 2.2.2: anything that moves for more than 5 s can be paused */
+        var tape = document.querySelector(".tape"), btn = tape && tape.querySelector(".tape-pause");
+        if (!btn) return;
+        btn.addEventListener("click", function () {
+          var paused = tape.classList.toggle("paused");
+          btn.setAttribute("aria-pressed", paused ? "true" : "false");
+          btn.textContent = paused ? "▶ Play" : "❚❚ Pause";
+          btn.setAttribute("aria-label", paused ? "Resume the moving ticker tape" : "Pause the moving ticker tape");
+        });
+      })();
+    </script>
+    <section class="mv-cards" aria-label="Top movers by board, end of day {{ tape.session_date }}">
+      {%- for b in tape.boards %}
+      <div class="mv-card">
+        <div class="mv-h"><span>{{ b.icon }} {{ b.label }}</span><a href="{{ b.href }}" aria-label="All {{ b.label|lower }}">all ›</a></div>
+        <ol>
+          {%- for it in b.entries[:tape.preview] %}
+          <li><a href="/stock/{{ it.ticker }}">{{ it.ticker }}</a><span class="{{ it.chg.c }}">{{ it.chg.t }}</span>{% if b.key not in ('gainer', 'loser') %}<span class="m">{{ it.metric }}</span>{% endif %}</li>
+          {%- endfor %}
+        </ol>
+        <div class="mv-rule">{{ b.rule }}</div>
+      </div>
+      {%- endfor %}
+    </section>
+  {% elif tape_error %}
+    <p class="note">Top movers could not be loaded ({{ tape_error }}); see <a href="/movers">Top movers</a>.</p>
+  {% endif %}
   {% if error %}
     {{ db_error(error) }}
   {% elif not session_date %}
