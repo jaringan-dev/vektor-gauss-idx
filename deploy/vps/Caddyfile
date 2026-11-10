@@ -1,0 +1,9 @@
+# /etc/caddy/Caddyfile on the hybrid VPS. Caddy gets and renews the HTTPS certificate by itself (Let's Encrypt), so the DNS A record
+# must already point here and ports 80 + 443 must be open in the provider firewall (Helipod opens only 22 + 80 by default).
+# The dashboard listens on 127.0.0.1 only; Caddy is the one thing facing the internet. Its X-Forwarded-For is trusted by uvicorn
+# (default forwarded_allow_ips=127.0.0.1), so the dashboard's login throttle counts the real visitor, not Caddy.
+vektorgauss.biz.id {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:8787
+}

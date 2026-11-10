@@ -115,6 +115,11 @@ Keempat skrip yang dijalankan Task (`eod.sh`, `deep_backfill.sh`, `record_trades
 sebagai langkah pertama: pekerjaan dijalankan ulang di sesi baru (`setsid -w`, SIGHUP diabaikan). Task berjalan "Interactive",
 jadi wsl.exe tampil sebagai jendela konsol; kalau jendela itu ditutup, pekerjaan tetap jalan sampai selesai (EOD 8 Nov mati karena ini).
 
+**VPS hibrida (uji coba sejak 10 Nov 2026, `RENCANA-MIGRASI-VPS.md`):** salinan penuh di VPS (Postgres + kode + `data/`). IDX
+memblokir IP datacenter, jadi VPS mengambil data IDX lewat PC rumah: `ssh -R 127.0.0.1:1080` dari rumah + `VG_IDX_PROXY` di VPS
+(hanya permintaan IDX; sumber lain langsung). Dashboard publik di `https://vektorgauss.biz.id` lewat Caddy (`deploy/vps/Caddyfile`)
+→ `vg serve` di 127.0.0.1 (`deploy/vps/vg-web.service`, wajib `VG_WEB_PASSWORD`).
+
 ## 3. Sumber data dan kolektor
 
 | Sumber | Modul | Perintah `vg` | Menulis ke |

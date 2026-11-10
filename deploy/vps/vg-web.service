@@ -1,0 +1,18 @@
+# /etc/systemd/system/vg-web.service on the hybrid VPS: the dashboard behind Caddy (deploy/vps/Caddyfile).
+# It listens on 127.0.0.1, where `vg serve` would happily run WITHOUT a password - but Caddy makes it public. So this unit refuses to
+# start unless .env has a VG_WEB_PASSWORD of at least 12 characters (the same minimum as vg.web.auth).
+[Unit]
+Description=Vektor Gauss dashboard (behind Caddy)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/vektor-gauss
+ExecStartPre=/bin/sh -c 'grep -Eq "^VG_WEB_PASSWORD=.{12,}$" .env || { echo "VG_WEB_PASSWORD missing or shorter than 12: refusing to serve a public dashboard"; exit 1; }'
+ExecStart=/bin/bash /home/ubuntu/vektor-gauss/scripts/serve.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

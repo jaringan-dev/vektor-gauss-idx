@@ -68,7 +68,25 @@ VPS dengan `VG_IDX_PROXY=socks5h://127.0.0.1:1080` (hanya IDX lewat rumah; arjum
 - [x] UJI PROXY: `ssh -R 127.0.0.1:1080` → VPS lewat tunnel tampil sebagai AS55701 (IP rumah). curl_cffi **0.16.3 → 200**
       (halaman + API GetStockSummary, data 945 saham); **0.17.0 → 403** challenge (diulang 2×, IP sama). → `pyproject` dikunci
       `curl-cffi>=0.7,<0.17` (`473e71e`). SKEMA HIBRIDA TERBUKTI BISA.
-- [ ] Uji `vg` sungguhan via tunnel (butuh DB di VPS → setelah langkah 3).
+- [x] Uji `vg` sungguhan via tunnel (10 Nov 21:0x): `vg collect-index` 46 baris + `vg collect-price` 945 saham (2026-11-10) dari
+      VPS lewat `ssh -R`; TANPA tunnel → "Failed to connect ... over proxy 127.0.0.1" (proxy benar-benar dipakai).
+- [x] Langkah 3 MIGRASI: rsync data/ 3,2 GB (45 mnt, upload rumah ±1,2 MB/s). EOD 10 Nov selesai 20:34:45 (`done`, 80 mnt, hari
+      ramai free float; backfill-outcomes lolos = PR #1 terbukti di produksi). pg_dump 20:34→20:40 **965 MB** (`~/vg_migrate_2026-11-10.dump`
+      di WSL = backup lokal valid pertama sejak 3 Nov, BELUM diunggah) → scp 15 mnt → pg_restore rc=0 20:57. Jumlah baris IDENTIK
+      (39 tabel; price_bars 1.400.516, broker_levels 10.167.926, signal_log 2.077.281, ret2_daily 1.221.955...) = uji restore PR #4 lolos.
+- [x] HTTPS: Caddy 2.6.2 (apt) + `deploy/vps/Caddyfile` + `deploy/vps/vg-web.service` (systemd, menolak start tanpa
+      VG_WEB_PASSWORD ≥ 12). Firewall Helipod: TCP 443 dibuka (default hanya 22/80). Let's Encrypt s/d 8 Feb 2027 (auto-renew).
+      https://vektorgauss.biz.id → 401 tanpa password, 200 dengan password (/, /today, /screener); http → 308 https; HSTS.
+      Password acak 20 karakter di `.env` VPS (user `vg`).
+- [x] Tes: 8 gagal tadi siang = DB VPS kosong (lolos setelah restore); 140 gagal karena tes membaca VG_WEB_PASSWORD dari .env →
+      `tests/conftest.py` mengosongkannya sebelum import. 1348 lolos di rumah DAN VPS.
+- [ ] Langkah 4: skrip rumah `ssh -R` → eod.sh di VPS (masa paralel, VPS tanpa Telegram) + cron/service VPS lain. BELUM.
+- [ ] Auto-renew VPS di panel AKTIF (Rp118.900/bln) — keputusan user (uji coba).
+- [x] Domain `vektorgauss.biz.id` (bonus VPS) aktif s/d 10 Nov 2027; DNS A @ → 43.173.51.206 (TTL 300), terverifikasi via 1.1.1.1.
+      WHOIS privacy OFF + transfer Unlocked (keputusan user: abaikan dulu). Belum ada Caddy/HTTPS (setelah migrasi DB).
+      STATUS VPS = UJI COBA: user tetap mencari VPS yang bisa akses IDX langsung (tanpa tunnel rumah).
+- [x] VPS: `.env` dibuat (DB lokal, VG_IDX_PROXY, Telegram/healthcheck KOSONG selama paralel); DB `vektorgauss` + role `vg`
+      (password di `~/.vg_dbpass` VPS); skrip sekali pakai `~/vg_migrate.sh` (WSL), log `~/vg_migrate.log`.
 - [ ] Langkah 3: pg_dump rumah (= backup tertunda) → restore VPS (= uji restore PR #4) + rsync data/ — butuh jendela waktu dari user.
 - [ ] Langkah 4-5: paralel 3-5 hari bursa (VPS tanpa Telegram) → cutover `~/vg-eod.sh`. K7 tetap di rumah sampai selesai.
 Riset lanjut (sudah disetujui 8 Nov): jumlah pemegang saham · skor keahlian broker · pembeli terbesar underwater.
