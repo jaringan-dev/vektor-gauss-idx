@@ -139,6 +139,7 @@ mengumpulkan data sendiri (IDX memblokir IP datacenter; jalur `ssh -R` + `VG_IDX
 | Feed: riwayat harga (cadangan) | `sources/vektorgauss.py` | `collect-price-history` | `price_bars` (tidak menimpa IDX) |
 | Feed: broker summary (top-20 net beli) | `sources/vektorgauss.py`, `collect.py` | `collect-broker-summary`, `broker-deep` | `broker_flows`, `broker_levels` |
 | Feed: broker summary lengkap (`all_data=true`) | `brokerfull.py` | `collect-broker-full` | `broker_flows_full` |
+| Feed: riwayat broker saham TIDAK likuid (yang tak pernah diambil K7; > Rp0,1 M per hari, sejak 2023) | `brokerfull.py` (`plan_illiquid`, `backfill_illiquid`) | `broker-illiquid` (dijalankan `deep_backfill.sh` dengan sisa budget K7; berhenti sendiri bila drive host < 10 GB) | `broker_flows_full` (tabel lengkap + arsip mentah). Keputusan user 10 Nov sebelum kuota feed turun ≈ 6 Des: ±260k panggilan. Tidak dibaca engine/sinyal |
 | Feed: inventori broker | `collect.py` | `collect-broker-inventory` | `broker_inventory` |
 | Feed: done details (HAKA/HAKI) | `collect.py` | `collect-done-details` | `done_by_price` |
 | Feed: running trade (WebSocket) | `tradeflow.py` | `record-trades` | `trade_flow_1m`, `trade_lots_daily` (hitungan fill ≥ 50 lot per harga/ukuran/sisi untuk proxy iceberg; forward-only sejak 2026-11-07) |

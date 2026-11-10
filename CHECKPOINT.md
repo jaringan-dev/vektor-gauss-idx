@@ -47,6 +47,12 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
       intraday per broker + Sankey pembeli→penjual TIDAK bisa jujur dengan data gratis. Bonus: Number of Shareholders sudah ada di
       `free_float_monthly.holders_sid`. Prioritas P0–P2 di §3 — MENUNGGU PILIHAN USER. Keputusan kuota §5: sisa K7 pakai all_data?
 ▶ SEMUA LANGKAH RENCANA 10 NOV SELESAI. Belum di-push (semua commit lokal WSL).
+- [x] K7 saham TIDAK likuid (pertanyaan user 23:3x): K7 hanya ambil likuid/sticky/radar → 533k saham-hari tanpa broker (2023: 0%
+      saham tak likuid). KEPUTUSAN USER: ambil yang > Rp0,1 M/hari (±260.350 panggilan), format all_data → `broker_flows_full`.
+      `vg broker-illiquid` (`brokerfull.backfill_illiquid`, hari terbaru dulu, hari utuh dalam budget, penjaga drive host < 10 GB)
+      dipanggil `deep_backfill.sh` SESUDAH K7 dengan sisa budget malam itu (`VG_ILLIQUID=0` mematikan). Uji live CITA+MCAS 10 Nov:
+      17/19 broker, beli = jual, arsip ±6 KB. Perkiraan: sisa K7 98.767 + 260k ≈ 9–10 malam @37,5k → selesai ±20 Nov.
+      CEK tiap pagi: `~/deep_backfill.log` + ruang C: (`df -h /mnt/c`).
 
 
 ### ▶ Mulai dari sini — UJI PRA-REGISTRASI broker SEDANG DIKERJAKAN

@@ -268,6 +268,14 @@ def build_parser() -> argparse.ArgumentParser:
     rc2.add_argument("--force", action="store_true", help="send again even if already sent for this session")
     rc2.add_argument("--dry-run", action="store_true", help="print the message, send nothing, write nothing")
 
+    bi = sub.add_parser("broker-illiquid",
+                        help="complete broker tables (all_data) for traded stock-days K7 never fetched (> Rp0.1B), newest first, inside a budget")
+    bi.add_argument("--start", type=date.fromisoformat, default=date(2023, 1, 2))
+    bi.add_argument("--end", type=date.fromisoformat, default=None)
+    bi.add_argument("--budget", type=int, default=15000, help="max feed calls this run")
+    bi.add_argument("--min-value", type=float, default=100_000_000, help="only stock-days that traded more than this (rupiah)")
+    bi.add_argument("--plan", action="store_true", help="only say what is left (no feed calls)")
+
     bd = sub.add_parser("broker-deep", help="K7: fill broker history newest->oldest inside a feed-call budget (resumable; run nightly)")
     bd.add_argument("--start", type=date.fromisoformat, default=date(2023, 1, 2))
     bd.add_argument("--end", type=date.fromisoformat, default=date(2026, 6, 2))
@@ -957,6 +965,21 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"TELEGRAM SEND FAILED: {type(exc).__name__}: {exc}")
                 return 2
         return 1 if level == _status.BAD else 0
+
+    if args.cmd == "broker-illiquid":
+        from . import brokerfull as _bf
+
+        res = _bf.backfill_illiquid(args.start, args.end, budget=args.budget, min_value=args.min_value, plan_only=args.plan)
+        free = _bf.host_free_gb()
+        print(f"illiquid broker history (> Rp{args.min_value / 1e9:g}B): {res['pending_days']} days, ~{res['pending_calls']:,} calls left"
+              + (f"; host drive {free:.1f} GB free" if free is not None else ""))
+        if args.plan:
+            return 0
+        print(f"this run: {res['calls']:,} calls, {res['stored']:,} complete tables stored, {len(res['filled'])} days"
+              + (f"; stopped: {res['stopped']}" if res["stopped"] else ""))
+        for o in res["outcomes"][:20]:
+            print(f"  {o.session_date} {o.status}: {o.detail}")
+        return 1 if res["stopped"] not in (None, "budget") else 0
 
     if args.cmd == "broker-deep":
         res = collect.backfill_broker_deep(args.start, args.end, budget=args.budget, plan_only=args.plan,

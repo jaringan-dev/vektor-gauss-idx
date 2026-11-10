@@ -52,6 +52,88 @@ def archive(source: str, session_date: date, ticker: str, raw: bytes | None) -> 
         return None
 
 
+# ---- Illiquid history before the feed quota shrinks (user decision 10 Nov 2026) ------------------------------------------------
+# K7 (`vg broker-deep`) only ever fetched liquid / sticky / radar names, so ~533k traded stock-days since 2023 have no broker table at
+# all (2023: 0% of illiquid names). The feed's quota drops to 1k/day around 6 Dec 2026, after which they could not be fetched in any
+# useful time. User chose: stock-days that traded more than Rp0.1B (~260k calls), as COMPLETE tables (all_data) into this table.
+# Every response is archived raw (see `archive`). Runs after K7 in the nightly task, inside the same call budget, newest day first.
+ILLIQUID_PHASE = "broker_illiquid"
+ILLIQUID_MIN_VALUE = 100_000_000          # Rp0.1B traded that day
+ILLIQUID_START = date(2023, 1, 2)
+HOST_MIN_FREE_GB = 10                     # stop when the Windows drive that holds WSL's disk gets this low (10 Nov: C: filled up once)
+
+
+def host_free_gb(path: str | None = None) -> float | None:
+    """Free space of the HOST drive (WSL's virtual disk grows there; `df /` inside WSL says nothing). None where there is no such
+    mount (e.g. the VPS), in which case no guard applies."""
+    import os
+    import shutil
+
+    p = path or os.environ.get("VG_HOST_DRIVE", "/mnt/c")
+    if not os.path.isdir(p):
+        return None
+    return shutil.disk_usage(p).free / 1024**3
+
+
+def plan_illiquid(start: date = ILLIQUID_START, end: date | None = None, *, min_value: float = ILLIQUID_MIN_VALUE) -> list[tuple[date, list[str]]]:
+    """(day, tickers) newest day first: stock-days that traded more than `min_value` and have NO broker data yet: not in broker_flows,
+    not in broker_flows_full, and no archived all_data response (an incomplete table is archived but not stored: never ask twice)."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT p.session_date, array_agg(p.ticker ORDER BY p.value DESC)
+            FROM price_bars p
+            WHERE p.session_date BETWEEN %(s)s AND coalesce(%(e)s, p.session_date) AND p.value > %(v)s
+              AND NOT EXISTS (SELECT 1 FROM broker_flows b WHERE b.session_date = p.session_date AND b.ticker = p.ticker)
+              AND NOT EXISTS (SELECT 1 FROM {TABLE} f WHERE f.session_date = p.session_date AND f.ticker = p.ticker)
+              AND NOT EXISTS (SELECT 1 FROM raw_artifacts r WHERE r.source = %(src)s AND r.logical_date = p.session_date
+                              AND r.path LIKE '%%/' || %(src)s || '/' || p.ticker || '/%%')
+            GROUP BY p.session_date ORDER BY p.session_date DESC
+            """,
+            {"s": start, "e": end, "v": min_value, "src": VgFullBrokerSource.name},
+        )
+        return [(d, list(t)) for d, t in cur.fetchall()]
+
+
+def backfill_illiquid(start: date = ILLIQUID_START, end: date | None = None, *, budget: int, delay: float | None = None,
+                      min_value: float = ILLIQUID_MIN_VALUE, min_free_gb: float = HOST_MIN_FREE_GB, plan_only: bool = False,
+                      free_gb=host_free_gb) -> dict:
+    """Fill the illiquid stock-days inside a call budget, newest day first; a day is started only when it fits the budget left and the
+    host drive has room. Stops at a day that fails outright (quota / ban). Resumable: what is stored or archived is never asked again."""
+    plan = plan_illiquid(start, end, min_value=min_value)
+    out = {"pending_days": len(plan), "pending_calls": sum(len(t) for _d, t in plan), "calls": 0, "filled": [], "stored": 0,
+           "outcomes": [], "stopped": None}
+    if plan_only or not plan:
+        return out
+    pause = CONFIG.feed_delay_seconds if delay is None else delay
+    for d, todo in plan:
+        if out["calls"] + len(todo) > budget:
+            out["stopped"] = "budget"
+            break
+        free = free_gb()
+        if free is not None and free < min_free_gb:
+            out["stopped"] = f"host drive has {free:.1f} GB free (< {min_free_gb} GB): free space, then it carries on"
+            break
+        run = _feed_loop(todo, lambda t, d=d: collect_one(d, t, use_date=True), pause)
+        out["calls"] += run.ok + run.no_data + run.errors
+        out["stored"] += run.ok
+        out["outcomes"].extend(run.failures)
+        if run.aborted:
+            out["stopped"] = _with_feed_notes(run, f"feed failed on {d}")
+            break
+        out["filled"].append(d)
+    left = [(d, t) for d, t in plan if d not in set(out["filled"])]
+    out["pending_days"], out["pending_calls"] = len(left), sum(len(t) for _d, t in left)
+    try:
+        with connect() as conn, conn.cursor() as cur:
+            _log(cur, out["filled"][0] if out["filled"] else date.today(), "error" if out["stopped"] not in (None, "budget") else "ok",  # noqa: DTZ011
+                 out["stored"], f"{out['calls']} calls, {len(out['filled'])} days; {out['pending_calls']:,} calls left"
+                 + (f"; stopped: {out['stopped']}" if out["stopped"] else ""), ILLIQUID_PHASE)
+    except Exception:  # noqa: BLE001, S110 - a failed log line must not hide the run
+        pass
+    return out
+
+
 def complete(rows) -> tuple[bool, float, float]:
     """(is the table complete, total bought, total sold). Complete = something was traded and bought and sold agree within TOLERANCE."""
     buy = float(sum((r.buy_val or 0) for r in rows))

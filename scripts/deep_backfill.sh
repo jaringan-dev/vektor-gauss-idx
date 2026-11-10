@@ -20,8 +20,19 @@ if [ "$DOW" -ge 6 ]; then BUDGET="${VG_DEEP_BUDGET_WEEKEND:-${VG_DEEP_BUDGET:-15
   echo "===== deep backfill $(date -Is) (day $DOW, budget $BUDGET, workers $VG_FEED_WORKERS) ====="
   # --liquid-first: liquid-on-the-day names for EVERY day before the sticky/radar extras (longer history first, for the
   # liquid-scope backtests); once those are done the same command moves on to the extras by itself.
-  vg broker-deep --start "${VG_DEEP_START:-2023-01-02}" --end "${VG_DEEP_END:-2026-06-02}" --budget "$BUDGET" --compute --liquid-first
-  echo "rc=$?  $(date -Is)"
+  DEEP_OUT="$(mktemp)"
+  vg broker-deep --start "${VG_DEEP_START:-2023-01-02}" --end "${VG_DEEP_END:-2026-06-02}" --budget "$BUDGET" --compute --liquid-first | tee "$DEEP_OUT"
+  echo "rc=${PIPESTATUS[0]}  $(date -Is)"
   vg broker-deep --start "${VG_DEEP_START:-2023-01-02}" --end "${VG_DEEP_END:-2026-06-02}" --plan --liquid-first
+  # Then the illiquid stock-days K7 never fetched (> Rp0.1B, complete all_data tables; user decision 10 Nov 2026, before the feed
+  # quota drops ~6 Dec). Only with what K7 left of tonight's budget; it stops by itself when the Windows drive gets low on space.
+  USED="$(grep -oE 'this run: [0-9,]+ calls' "$DEEP_OUT" | grep -oE '[0-9,]+' | tr -d , | tail -1)"
+  rm -f "$DEEP_OUT"
+  LEFT=$(( BUDGET - ${USED:-$BUDGET} ))
+  if [ "${VG_ILLIQUID:-1}" = "1" ] && [ "$LEFT" -gt 500 ]; then
+    echo "-- illiquid broker history: $LEFT calls left of the budget ($(date -Is)) --"
+    vg broker-illiquid --budget "$LEFT"
+    echo "rc=$?  $(date -Is)"
+  fi
   vg status --telegram --kind backfill   # progress after every night; loud only when something is wrong
 } >> "$LOG" 2>&1
