@@ -46,6 +46,14 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
 - [x] B `ANALISIS-STOCKBIT.md` (dilihat di Chrome: Broker Activity XL + Stock Activity BBCA). Intinya: 5 dari 7 fitur datanya sudah ada;
       intraday per broker + Sankey pembeli→penjual TIDAK bisa jujur dengan data gratis. Bonus: Number of Shareholders sudah ada di
       `free_float_monthly.holders_sid`. Prioritas P0–P2 di §3 — MENUNGGU PILIHAN USER. Keputusan kuota §5: sisa K7 pakai all_data?
+### 11 Nov 00:xx — fitur pilihan user dari ANALISIS-STOCKBIT §3: "P0 + P1 kecil" (SELESAI, belum push)
+- [x] P0 bug repo insider → tag v2 `INSIDER2-AKUM/DIST`, `SUBSTANTIAL2-AKUM/DIST` (V2_TAGS, jam forward baru; v1 utuh).
+      Aturan `src/vg/disclosure_rules.py` (repo/gadai, eksekusi, hibah, transfer grup, opsi; buyback TETAP dihitung).
+      Data nyata: v2 membuang 188 tag-hari v1 (I-AKUM 63, I-DIST 67, S-AKUM 27, S-DIST 31), menambah 39 (arah baris ≠ header).
+      Tabel filing `/stock`: kolom Purpose + badge "not a market trade". Riwayat in-sample v2 BELUM diisi (`vg backfill-tags-v2`, opsional).
+- [x] P1 jumlah pemegang saham (`free_float_monthly.holders_sid`) + P1 local vs asing 12 bulan dengan tanda lompatan scripless
+      (`stock.holders_view` / `holding_view`, `_own_panel.html`); kalimat "number of shareholders is not in our data" dihapus.
+- [x] Bug status: cek Disk dulu mengukur `/` WSL (93% bebas) → kini drive host "C: 8% free (16.3 GB)" (WARN). 1409 tes lolos.
 ▶ SEMUA LANGKAH RENCANA 10 NOV SELESAI. DI-PUSH 10 Nov ±23:55 (`80d932f..a7967ed`, diff dipindai: tanpa rahasia); clone Windows di-ff.
 - [x] K7 saham TIDAK likuid (pertanyaan user 23:3x): K7 hanya ambil likuid/sticky/radar → 533k saham-hari tanpa broker (2023: 0%
       saham tak likuid). KEPUTUSAN USER: ambil yang > Rp0,1 M/hari (±260.350 panggilan), format all_data → `broker_flows_full`.

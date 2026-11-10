@@ -11,6 +11,7 @@ import re
 from datetime import date, timedelta
 
 from .. import broker_bounds, risk
+from ..disclosure_rules import non_market_reason
 from ..engine import BPI_HIGH, WASH_OVERLAP_MIN
 from ..engine.scoring import SCORING_COLUMNS
 from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS
@@ -127,9 +128,13 @@ def load(ticker: str) -> dict | None:
             "SELECT month_end, detail FROM ownership_monthly WHERE ticker = %s AND detail IS NOT NULL "
             "ORDER BY month_end DESC LIMIT %s", (ticker, OWNERSHIP_MONTHS))
         own_series = cur.fetchall()[::-1]
+        cur.execute("SELECT month_end, holders_sid FROM free_float_monthly WHERE ticker = %s AND holders_sid IS NOT NULL "
+                    "ORDER BY month_end DESC LIMIT %s", (ticker, HOLDERS_MONTHS + 2))
+        holders = cur.fetchall()
         cur.execute(
             "SELECT h.filed_date, h.reporter_name, h.is_insider, h.is_controller, h.position, h.direction, h.transaction_type, "
-            "h.shares_qty, h.price, h.transaction_date, h.shares_after, h.voting_rights_before, h.voting_rights_after, f.pdf_url "
+            "h.shares_qty, h.price, h.transaction_date, h.shares_after, h.voting_rights_before, h.voting_rights_after, f.pdf_url, "
+            "h.purpose "
             "FROM disclosure_holdings h JOIN disclosure_filings f USING (no_pengumuman) WHERE h.ticker = %s "
             "ORDER BY h.filed_date DESC, h.no_pengumuman DESC, h.row_seq LIMIT %s", (ticker, DISCLOSURE_ROWS))
         disc_rows = cur.fetchall()
@@ -148,7 +153,8 @@ def load(ticker: str) -> dict | None:
             "bmap_day": bmap_day, "bmap_rows": bmap_rows,
             "ticker": ticker, "meta": meta, "bars": bars, "comps": comps, "tags": tags, "levels": levels,
             "levels_day": lvl_day, "ownership": own, "corp": corp, "latest": latest, "scoring": scoring, "scoring_live": scoring_live, "edge": edge_rows,
-            "own_series": own_series, "disclosures": {"rows": disc_rows, "total": disc_total, "filings": disc_filings}}
+            "own_series": own_series, "holders": holders,
+            "disclosures": {"rows": disc_rows, "total": disc_total, "filings": disc_filings}}
 
 
 def research_verdicts(tags: list[str]) -> dict[str, str] | None:
@@ -361,6 +367,54 @@ def ownership_view(rows) -> dict | None:
             "scripless": fmt.pct_plain(last["scripless"], 1) if last.get("scripless") is not None else None}
 
 
+HOLDING_MONTHS = 12
+HOLDERS_MONTHS = 12
+
+
+def holding_view(rows, months: int = HOLDING_MONTHS) -> dict | None:
+    """Local vs foreign share of the KSEI-held (scripless) shares, month by month (Stockbit's "Holding Composition"). A month where
+    the scripless share of all shares jumped by engine.SCRIPLESS_JUMP or more is flagged: old certificates were deposited into KSEI,
+    so the local/foreign split moved without anyone trading (the artefact found 7 Nov 2026). Pure. None without data."""
+    from ..engine import SCRIPLESS_JUMP
+
+    series = ownership_series(rows)
+    out, prev_scr = [], None
+    for m in series:
+        loc, fgn = sum(v or 0 for v in m["local"].values()), sum(v or 0 for v in m["foreign"].values())
+        tot = loc + fgn
+        scr = m.get("scripless")
+        jump = prev_scr is not None and scr is not None and abs(scr - prev_scr) >= SCRIPLESS_JUMP
+        prev_scr = scr if scr is not None else prev_scr
+        if tot <= 0:
+            continue
+        out.append({"month": m["d"].strftime("%b %Y"), "local_pct": round(100 * loc / tot, 1), "foreign_pct": round(100 * fgn / tot, 1),
+                    "local": fmt.pct_plain(loc / tot, 1), "foreign": fmt.pct_plain(fgn / tot, 1), "jump": jump,
+                    "scripless": fmt.pct_plain(scr, 1) if scr is not None else None})
+    out = out[-months:]
+    if not out:
+        return None
+    first, last = out[0], out[-1]
+    pts = round(last["foreign_pct"] - first["foreign_pct"], 1) + 0.0
+    return {"months": out, "latest": last, "foreign_change": f"{pts:+.1f} pts" if len(out) > 1 else None,
+            "foreign_change_c": "" if pts == 0 else fmt.signcls(pts), "since": first["month"], "any_jump": any(m["jump"] for m in out)}
+
+
+def holders_view(rows, today: date | None = None, months: int = HOLDERS_MONTHS) -> dict | None:
+    """Number of shareholders (SID holders) per month from the issuer's own monthly registry report (LBRE, free_float_monthly),
+    newest first, with the change against the month before. rows: [(month_end, holders_sid)] in any order. A month dated in the
+    future (a misread report month) is left out. Pure. None without data."""
+    today = today or date.today()  # noqa: DTZ011
+    pts = sorted(((d, int(h)) for d, h in rows or [] if h is not None and d <= today), key=lambda r: r[0])
+    out = []
+    for i, (d, h) in enumerate(pts):
+        prev = pts[i - 1][1] if i else None
+        chg = None if prev is None else h - prev
+        out.append({"month": d.strftime("%b %Y"), "holders": f"{h:,}", "change": None if chg is None else f"{chg:+,}",
+                    "change_pct": None if not prev else fmt.pct(chg / prev, 1), "change_c": "" if not chg else fmt.signcls(chg)})
+    out = out[::-1][:months]
+    return {"rows": out, "latest": out[0]} if out else None
+
+
 def _vr(x) -> str:
     """Voting-right fraction as a percentage; small holdings keep four decimals so 0.0346% does not become 0.03%."""
     x = _f(x)
@@ -388,9 +442,13 @@ def disclosure_view(d: dict | None) -> dict:
     rows, filings, total = d.get("rows") or [], d.get("filings") or [], d.get("total") or 0
     if rows:
         out = []
-        for (filed, who, insider, controller, position, direction, ttype, qty, price, tdate, after, vr_b, vr_a, pdf) in rows:
+        for row in rows:
+            (filed, who, insider, controller, position, direction, ttype, qty, price, tdate, after, vr_b, vr_a, pdf) = row[:14]
+            purpose = (row[14] if len(row) > 14 else None) or ""
             word, cls = _DIRECTION.get(direction or "", ("Other", ""))
+            not_market = non_market_reason(purpose, ttype)
             out.append({
+                "purpose": purpose.strip(), "not_market": not_market or "",
                 "filed": filed.isoformat(), "who": who or "—",
                 "role": _role(insider, position), "controller": bool(controller),
                 "action": word, "action_c": cls, "raw_type": ttype or "",
@@ -630,5 +688,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "matrix": overlap_matrix(raw["levels"], raw["levels_day"]),
         "edge": edge_card(raw.get("edge"), tags_today_view),
         "own_chart": ownership_view(raw.get("own_series")),
+        "holding": holding_view(raw.get("own_series")),
+        "holders": holders_view(raw.get("holders")),
         "disclosures": disclosure_view(raw.get("disclosures")),
     }

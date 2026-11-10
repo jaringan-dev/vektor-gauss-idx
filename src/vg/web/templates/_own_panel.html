@@ -22,5 +22,41 @@
           </table>
         </div>
       </div>
-      <p class="wide-note">Total held: {{ oc.total_lots }} lots{% if oc.scripless %}, of which {{ oc.scripless }} is held scripless (electronic){% endif %}. The number of individual shareholders is not in our data, so it is not shown. A change in these shares describes who holds the stock; it is not a prediction.</p>
+      <p class="wide-note">Total held: {{ oc.total_lots }} lots{% if oc.scripless %}, of which {{ oc.scripless }} is held scripless (electronic){% endif %}. A change in these shares describes who holds the stock; it is not a prediction.</p>
+      {% endif %}
+
+      {% if v.holding %}
+      {% set hd = v.holding %}
+      <h3 style="font-size:14px;margin:16px 0 4px">Local vs foreign, last {{ hd.months|length }} months (scripless shares)</h3>
+      <p class="note">Share of the electronically held (KSEI) shares owned by local and by foreign holders, month by month.
+        Latest {{ hd.latest.month }}: local {{ hd.latest.local }}, foreign {{ hd.latest.foreign }}{% if hd.foreign_change %}; foreign
+        <span class="{{ hd.foreign_change_c }}">{{ hd.foreign_change }}</span> since {{ hd.since }}{% endif %}.
+        {% if hd.any_jump %}Months marked <b>⚠</b> had a jump in the scripless share (old certificates deposited into KSEI): the split
+        moved there without anyone trading, so do not read that month as buying or selling.{% endif %}</p>
+      <div class="hold-bars" role="img" aria-label="Local versus foreign share, {{ hd.since }} to {{ hd.latest.month }}: see the table below">
+        {% for m in hd.months %}<div class="hb" title="{{ m.month }}: local {{ m.local }}, foreign {{ m.foreign }}{% if m.jump %} (scripless jump){% endif %}">
+          <div class="hb-col"><span class="hb-f" style="height:{{ m.foreign_pct }}%"></span><span class="hb-l" style="height:{{ m.local_pct }}%"></span></div>
+          <span class="hb-m">{{ m.month[:3] }}{% if m.jump %} ⚠{% endif %}</span></div>{% endfor %}
+      </div>
+      <p class="note"><span class="hb-key hb-l"></span> Local <span class="hb-key hb-f"></span> Foreign</p>
+      <details><summary class="note">Table</summary>
+        <table aria-label="Local versus foreign share by month">
+          <thead><tr><th scope="col" style="text-align:left">Month</th><th scope="col">Local</th><th scope="col">Foreign</th><th scope="col">Scripless share</th></tr></thead>
+          <tbody>{% for m in hd.months|reverse %}<tr><td style="text-align:left">{{ m.month }}{% if m.jump %} ⚠ <span class="note">scripless jump</span>{% endif %}</td>
+            <td>{{ m.local }}</td><td>{{ m.foreign }}</td><td>{{ m.scripless or '—' }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </details>
+      {% endif %}
+
+      {% if v.holders %}
+      {% set hs = v.holders %}
+      <h3 style="font-size:14px;margin:16px 0 4px">Number of shareholders</h3>
+      <p class="note">Holders with an investor ID (SID), from the company's own monthly registry report to the exchange. Latest {{ hs.latest.month }}:
+        <b>{{ hs.latest.holders }}</b>{% if hs.latest.change %} (<span class="{{ hs.latest.change_c }}">{{ hs.latest.change }}, {{ hs.latest.change_pct }}</span> on the month before){% endif %}.
+        Fewer holders can mean shares gathering in fewer hands; it describes, it does not predict.</p>
+      <table aria-label="Number of shareholders by month">
+        <thead><tr><th scope="col" style="text-align:left">Month</th><th scope="col">Shareholders</th><th scope="col">Change</th></tr></thead>
+        <tbody>{% for r in hs.rows %}<tr><td style="text-align:left">{{ r.month }}</td><td>{{ r.holders }}</td>
+          <td class="{{ r.change_c }}">{% if r.change %}{{ r.change }} ({{ r.change_pct }}){% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
+      </table>
       {% endif %}

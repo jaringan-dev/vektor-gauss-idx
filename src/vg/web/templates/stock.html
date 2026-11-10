@@ -421,14 +421,18 @@
       <summary><h2>Ownership filings: 5%+ holders and insiders</h2></summary>
       {% if dc.state == 'parsed' %}
       <p class="note">What holders and insiders reported to the exchange (via KSEI), newest first. Showing {{ dc.shown }}{% if dc.total > dc.shown %} of {{ dc.total }}{% endif %} reported transactions.
-        This is only what was filed: it is not a full list of this stock's shareholders, and a filing can arrive days after the trade.</p>
+        This is only what was filed: it is not a full list of this stock's shareholders, and a filing can arrive days after the trade.
+        Rows marked <span class="pbadge">not a market trade</span> (repo / financing, an executed pledge, a gift, a transfer inside the group,
+        options exercised) changed the holding without buying or selling in the market; the v2 insider patterns do not count them.</p>
       <table aria-label="Ownership filings" class="sticky">
         <thead><tr><th scope="col" style="text-align:left">Filed</th><th scope="col" style="text-align:left">Reporter</th><th scope="col" style="text-align:left">Action</th>
+          <th scope="col" style="text-align:left">Purpose</th>
           <th scope="col">Shares</th><th scope="col">Price</th><th scope="col">Holding before → after</th><th scope="col">Filing</th></tr></thead>
         <tbody>{% for r in dc.rows %}
           <tr><td style="text-align:left">{{ r.filed }}</td>
             <td class="wrap"><b>{{ r.who }}</b><br><span class="note">{{ r.role }}{% if r.controller %} · controller{% endif %}</span></td>
             <td style="text-align:left" class="{{ r.action_c }}">{{ r.action }}{% if r.raw_type %}<br><span class="note">{{ r.raw_type }}{% if r.tdate != '—' %} · {{ r.tdate }}{% endif %}</span>{% endif %}</td>
+            <td class="wrap" style="text-align:left">{{ r.purpose or '—' }}{% if r.not_market %}<br><span class="pbadge" title="Not counted by the v2 insider patterns">not a market trade: {{ r.not_market }}</span>{% endif %}</td>
             <td>{{ r.qty }}</td><td>{{ r.price }}</td>
             <td>{{ r.holding }}{% if r.after_shares %}<br><span class="note">{{ r.after_shares }} shares</span>{% endif %}</td>
             <td>{% if r.pdf %}<a href="{{ r.pdf }}" rel="noopener noreferrer" target="_blank">PDF<span class="sr-only"> of the filing from {{ r.filed }}</span></a>{% else %}—{% endif %}</td></tr>

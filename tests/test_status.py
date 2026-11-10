@@ -82,6 +82,17 @@ def test_dashboard_disk_snapshots_and_collection_errors_become_visible_checks():
     assert _by(st.build_checks(_facts(disk_free_pct=3.0)))["Disk"].level == st.BAD
 
 
+def test_the_disk_check_names_the_host_drive_and_its_gigabytes(monkeypatch, tmp_path):
+    """11 Nov 2026: `/` inside WSL said 93% free while C: (where WSL's disk grows) had 8% after filling up the night before."""
+    disk = _by(st.build_checks(_facts(disk_free_pct=8.0, disk_free_gb=16.3, disk_where="C:")))["Disk"]
+    assert disk.level == st.WARN and disk.text == "C: 8% free (16.3 GB)"
+    monkeypatch.setenv("VG_HOST_DRIVE", str(tmp_path))
+    pct, gb, where = st._disk_fact()
+    assert where == str(tmp_path) and 0 < pct <= 100 and gb > 0
+    monkeypatch.setenv("VG_HOST_DRIVE", str(tmp_path / "missing"))
+    assert st._disk_fact()[2] == ""                                   # no host mount (the VPS): measure `/`
+
+
 def test_headline_counts_problems_and_warnings():
     cs = [st.Check(st.BAD, "a", "x"), st.Check(st.WARN, "b", "y"), st.Check(st.WARN, "c", "z")]
     assert st.headline(cs) == (st.BAD, "1 problem, 2 warnings")

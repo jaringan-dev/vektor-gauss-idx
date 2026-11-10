@@ -298,6 +298,14 @@
     /* HSC risk marker (official high-shareholding-concentration list) next to a ticker: amber, text always present (not colour alone). */
     .hscb { display:inline-block; margin-left:4px; padding:0 5px; border-radius:6px; font-size:10px; font-weight:700; letter-spacing:.04em;
             line-height:1.6; vertical-align:1px; background:var(--warn-bg); color:var(--warn-fg); cursor:help; }
+    /* Local vs foreign monthly bars (_own_panel.html). Colour is never the only carrier: the table holds the numbers. */
+    .hold-bars { display:flex; gap:4px; align-items:flex-end; height:120px; margin:6px 0 2px; overflow-x:auto; }
+    .hb { flex:1 0 22px; display:flex; flex-direction:column; align-items:center; gap:2px; height:100%; }
+    .hb-col { flex:1; width:100%; max-width:34px; display:flex; flex-direction:column; border-radius:4px; overflow:hidden; background:var(--prob-bg); }
+    .hb-f { display:block; background:var(--neg); opacity:.75; }
+    .hb-l { display:block; background:var(--link); opacity:.85; }
+    .hb-m { font-size:10px; color:var(--muted); white-space:nowrap; }
+    .hb-key { display:inline-block; width:10px; height:10px; border-radius:2px; vertical-align:-1px; margin-left:6px; }
     /* Search-as-you-type dropdown (/api/suggest). */
     .sug { position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:60; margin:0; padding:6px; list-style:none;
            background:var(--panel); border:1px solid var(--glass-edge); border-radius:var(--r-sm); box-shadow:var(--shadow);

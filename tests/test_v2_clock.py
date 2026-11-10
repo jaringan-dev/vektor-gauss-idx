@@ -87,7 +87,7 @@ def test_backfill_refuses_the_forward_window(monkeypatch):
 def test_v2_tags_are_exactly_the_new_tags_the_engine_emits():
     src = (ROOT / "src" / "vg" / "engine" / "__init__.py").read_text(encoding="utf-8")
     emitted = set(re.findall(r'tags\.append\("([A-Z0-9-]+)"\)', src))
-    new = {t for t in emitted if re.match(r"(KSEI2|FLOAT2|FOREIGN-INST2|DOM-RETAIL2|BROKER2-DOMISILI)", t)}
+    new = {t for t in emitted if re.match(r"(KSEI2|FLOAT2|FOREIGN-INST2|DOM-RETAIL2|BROKER2-DOMISILI|INSIDER2|SUBSTANTIAL2)", t)}
     assert new == set(engine.V2_TAGS)
 
 

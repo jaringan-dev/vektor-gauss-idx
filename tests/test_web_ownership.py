@@ -187,7 +187,7 @@ def test_stock_page_shows_the_balance_position_chart_with_its_tables(client, mon
     t = _page(client, monkeypatch, own_series=_rows(14))
     for needle in ("Ownership (KSEI, monthly)", "KSEI balance position by holder type", 'aria-label="Holder types, latest month"',
                    'aria-label="Change in the three big holder groups"', "now vs Feb 2025", "Total held:",
-                   "number of individual shareholders is not in our data"):
+                   "Local vs foreign, last 12 months"):                                   # the 12-month holding bars (11 Nov 2026)
         assert needle in t, needle
     assert t.count('class="chart-wide"') >= 1 and 'id="own-m-t"' in t and 'id="own-t"' in t        # wide and phone variants
     assert "not a prediction" in t

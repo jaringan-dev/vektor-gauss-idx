@@ -131,7 +131,9 @@ def build_checks(f: dict) -> list[Check]:
 
     d = f.get("disk_free_pct")
     if d is not None:
-        out.append(Check(BAD if d < DISK_BAD_PCT else WARN if d < DISK_WARN_PCT else OK, "Disk", f"{d:.0f}% free"))
+        gb, where = f.get("disk_free_gb"), f.get("disk_where")
+        text = (f"{where} " if where else "") + f"{d:.0f}% free" + (f" ({gb:.1f} GB)" if gb is not None else "")
+        out.append(Check(BAD if d < DISK_BAD_PCT else WARN if d < DISK_WARN_PCT else OK, "Disk", text))
 
     for name, label in (("risk_eval_v1", "Stop/target test"), ("research_v1", "Edge analysis")):
         iso = (f.get("snapshots") or {}).get(name)
@@ -227,6 +229,18 @@ def _run_log_facts(now: datetime) -> dict:
     return {"failed_24h": failed, "blocked_24h": blocked, "last_deep": last_deep, "recent_runs": recent, "snapshots": snaps}
 
 
+def _disk_fact() -> tuple[float, float, str]:
+    """(free %, free GB, label) of the disk that can actually fill up. Under WSL that is the HOST drive (VG_HOST_DRIVE, /mnt/c): the
+    distro's virtual disk grows there, and `/` inside WSL reports hundreds of GB free even when C: is full (11 Nov 2026: `/` said 93%
+    free while C: had 8%, the night after C: filled up and took WSL and Postgres down). Elsewhere (the VPS) it is `/`."""
+    import os
+
+    host = os.environ.get("VG_HOST_DRIVE", "/mnt/c")
+    path, label = (host, "C:" if host == "/mnt/c" else host) if os.path.isdir(host) else ("/", "")
+    u = shutil.disk_usage(path)
+    return 100.0 * u.free / u.total, u.free / 1024**3, label
+
+
 def _backup_fact(now: datetime, repo: str) -> dict | None:
     import subprocess
 
@@ -314,7 +328,9 @@ def gather(now: datetime | None = None, *, full: bool = True) -> dict:
         f["quota"] = saved.get("quota")
     watch_facts = _try(errors, "collector runs", lambda: watch.load(now))
     f["watch"] = [list(t) for t in watch.checks(watch_facts, f["quota"])] if (watch_facts is not None or f["quota"]) else []
-    f["disk_free_pct"] = _try(errors, "disk", lambda: 100.0 * shutil.disk_usage("/").free / shutil.disk_usage("/").total)
+    disk = _try(errors, "disk", _disk_fact)
+    if disk:
+        f["disk_free_pct"], f["disk_free_gb"], f["disk_where"] = disk
     return f
 
 

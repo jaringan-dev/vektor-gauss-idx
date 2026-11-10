@@ -55,7 +55,8 @@ FREEZE_SINCE = date(2026, 11, 9)
 # nightly recompute of the days before cannot slip them into the forward window with data that arrived later. Their history
 # before VG_FORWARD_SINCE comes only from `vg backfill-tags-v2` (in-sample); the sessions in between stay empty on purpose.
 V2_TAGS = frozenset({"KSEI2-INST-AKUM", "KSEI2-RITEL-EXIT", "KSEI2-KONFIRM", "KSEI2-DIVERGEN", "FOREIGN-INST2", "DOM-RETAIL2",
-                     "BROKER2-DOMISILI-KONFIRM", "BROKER2-DOMISILI-DIVERGEN", "FLOAT2-ASING-PADAT"})
+                     "BROKER2-DOMISILI-KONFIRM", "BROKER2-DOMISILI-DIVERGEN", "FLOAT2-ASING-PADAT",
+                     "INSIDER2-AKUM", "INSIDER2-DIST", "SUBSTANTIAL2-AKUM", "SUBSTANTIAL2-DIST"})
 V2_TAGS_SINCE = FREEZE_SINCE
 # The rows every evaluation reads (eval_tags, tag_monthly_edge, the pattern page, the expectancy panel): one definition, so
 # the numbers cannot disagree. Columns: session_date, ticker, tag, ret2_h1/h3/h5/h10 (outcome v2), ret_h5 (v1, comparison).
@@ -207,6 +208,12 @@ class Components:
     insider_dist: bool | None = None
     substantial_akum: bool | None = None
     substantial_dist: bool | None = None
+    # v2 (8/10 Nov 2026): the same four, but rows that are not a market buy/sell (repo, pledge, gift, group transfer, options;
+    # vg.disclosure_rules) are skipped. Transient like the v1 four.
+    insider2_akum: bool | None = None
+    insider2_dist: bool | None = None
+    substantial2_akum: bool | None = None
+    substantial2_dist: bool | None = None
     ksei_foreign_trend_3m: str = "nodata"
     ksei_retail_trend_3m: str = "nodata"
     ksei_foreign_pct: float | None = None      # level, transient (not persisted)
@@ -301,6 +308,40 @@ def _disclosure_direction(cur: psycopg.Cursor, session_date: date) -> dict[str, 
         d[f"{key}_akum"] = bool(akum)
         d[f"{key}_dist"] = bool(dist)
     return out
+
+
+def direction2_from_rows(rows) -> dict[str, dict[str, bool]]:
+    """v2 direction from today's filing rows (ticker, is_insider, direction, shares_before, shares_after, purpose, transaction_type):
+    rows that are not a market buy/sell are skipped (vg.disclosure_rules). Pure."""
+    from ..disclosure_rules import non_market_reason, row_direction
+
+    out: dict[str, dict[str, bool]] = {}
+    for ticker, is_insider, direction, before, after, purpose, ttype in rows:
+        if non_market_reason(purpose, ttype):
+            continue
+        side = row_direction(direction, before, after)
+        if side is None:
+            continue
+        key = "insider2" if is_insider else "substantial2"
+        d = out.setdefault(ticker, {})
+        d[f"{key}_{side}"] = True
+    return out
+
+
+def _disclosure_direction2(cur: psycopg.Cursor, session_date: date) -> dict[str, dict[str, bool]]:
+    cur.execute(
+        "SELECT ticker, is_insider, direction, shares_before, shares_after, purpose, transaction_type "
+        "FROM disclosure_holdings WHERE filed_date = %s",
+        (session_date,),
+    )
+    return direction2_from_rows(cur.fetchall())
+
+
+def _apply_direction2(c, flags: dict) -> None:
+    c.insider2_akum = flags.get("insider2_akum")
+    c.insider2_dist = flags.get("insider2_dist")
+    c.substantial2_akum = flags.get("substantial2_akum")
+    c.substantial2_dist = flags.get("substantial2_dist")
 
 
 def _tickers_on(cur: psycopg.Cursor, session_date: date) -> list[str]:
@@ -757,6 +798,15 @@ def _classify(c: Components) -> list[str]:
         tags.append("SUBSTANTIAL-AKUM")
     if c.substantial_dist:
         tags.append("SUBSTANTIAL-DIST")
+    # v2: market buys/sells only (repo, pledge, gift, group transfer, options skipped; vg.disclosure_rules). New forward clock.
+    if c.insider2_akum:
+        tags.append("INSIDER2-AKUM")
+    if c.insider2_dist:
+        tags.append("INSIDER2-DIST")
+    if c.substantial2_akum:
+        tags.append("SUBSTANTIAL2-AKUM")
+    if c.substantial2_dist:
+        tags.append("SUBSTANTIAL2-DIST")
 
     # Bandar Power Index, wash filter: the buy side looks concentrated, but two or more of the top-3 buyers are also
     # top-3 sellers - the same houses on both sides - so it is NOT read as pure accumulation. Descriptive, probation.
@@ -962,6 +1012,7 @@ def compute_day(session_date: date) -> ComputeSummary:
         ihsg = _ihsg_series(cur, cal)
         disc = _disclosure_counts(cur, session_date, cal)
         dirn = _disclosure_direction(cur, session_date)
+        dirn2 = _disclosure_direction2(cur, session_date)
         tickers = _tickers_on(cur, session_date)
 
         comp_rows: list[tuple] = []
@@ -1004,6 +1055,7 @@ def compute_day(session_date: date) -> ComputeSummary:
             c.insider_dist = dflags.get("insider_dist")
             c.substantial_akum = dflags.get("substantial_akum")
             c.substantial_dist = dflags.get("substantial_dist")
+            _apply_direction2(c, dirn2.get(t, {}))
             tags = _classify(c)
             if session_date < V2_TAGS_SINCE:          # new clock: no v2 tag for a session computed (or recomputed) before it
                 tags = [tg for tg in tags if tg not in V2_TAGS]
@@ -1153,6 +1205,7 @@ def backfill_tags_v2(start: date | None = None, end: date | None = None, *, dry_
             )
             comp_rows = cur.fetchall()
             fns5 = _fns5_by_ticker(cur, d) if ff_first is not None and ff_first < d else {}
+            dirn2 = _disclosure_direction2(cur, d)
             hits = []
             for row in comp_rows:
                 kw = {c: (float(v) if isinstance(v, Decimal) else v) for c, v in zip(cols, row[:-1], strict=True)}
@@ -1164,6 +1217,7 @@ def backfill_tags_v2(start: date | None = None, end: date | None = None, *, dry_
                     c.foreign_net_shares_5d = fns5[c.ticker]
                     ffs = _free_float(cur, c.ticker, d)
                     c.foreign_float2_5d = None if ffs is None else c.foreign_net_shares_5d / ffs
+                _apply_direction2(c, dirn2.get(c.ticker, {}))
                 for tag in _classify(c):
                     if tag in V2_TAGS:
                         hits.append((d, c.ticker, tag, "probation", c.close))
