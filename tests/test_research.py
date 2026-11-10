@@ -142,6 +142,31 @@ def test_strength_ladder():
     assert rs.strength(_res(edge_neut={"lo": 0.001}, edge_net={"lo": 0.001}, q_net=0.03, folds_pos=0.8)).startswith("Candidate")
     assert rs.strength(_res(edge_neut={"lo": 0.001}, edge_net={"lo": 0.001}, q_net=0.03, folds_pos=0.5)) == "Real but too small to pay the costs"
     assert rs.strength(_res(edge_neut={"lo": 0.001}, edge_net={"lo": 0.001}, q_net=0.5, folds_pos=0.9)) == "Real but too small to pay the costs"
+    # 11 Nov 2026: "real" must also survive testing many patterns on the matched edge itself
+    assert rs.strength(_res(edge_neut={"lo": 0.001}, q_neut=0.04)) == "Real but too small to pay the costs"
+    assert rs.strength(_res(edge_neut={"lo": 0.001}, q_neut=0.30)) == "Weak: may be luck among many patterns"
+
+
+def test_fee_includes_the_sales_tax_and_price_based_patterns_are_listed():
+    assert rs.FEE == pytest.approx(0.004)
+    assert {"MARKUP", "AKUM-ASING", "TIKET-BESAR-AKUM", "BROKER2-ASING-AKUM", "KSEI-KONFIRM"} <= rs.PRICE_CONDITIONED
+    assert not {"FOREIGN-INST", "BROKER-DOMISILI-KONFIRM", "KSEI-INST-AKUM", "CROSSING-TINGGI"} & rs.PRICE_CONDITIONED
+
+
+def test_analyze_reports_both_q_values_and_the_matched_folds():
+    rng = random.Random(5)
+    days = _days(700)
+    per = {"REAL": _tag(rng, 0.03, 0.05), "NOISE": _tag(rng, 0.0, 0.005), "MARKUP": _tag(rng, 0.0, 0.005)}
+    out = rs.analyze(days, per, {}, reps=300)
+    assert out["REAL"]["q_neut"] < 0.05 and out["REAL"]["q_net"] > 0.5            # real before costs, eaten by a 5% cost
+    assert out["REAL"]["strength"] == "Real but too small to pay the costs" and out["REAL"]["folds_pos_neut"] == 1.0
+    assert out["MARKUP"]["price_conditioned"] and not out["REAL"]["price_conditioned"]
+
+
+def test_the_matched_edge_leaves_the_flagged_stocks_out_of_their_own_bucket():
+    sql = rs._sql()
+    assert "(bm.s5 - fl.fs) / (bm.n5 - fl.fn)" in sql and "WHERE bm.n5 > fl.fn" in sql
+    assert "avg(r5) AS m5" not in sql                                               # the old self-including bucket mean is gone
 
 
 def _tag(rng, mean_edge, cost, days=700, per_day=6, noise=0.02):

@@ -6,10 +6,12 @@ day. That number hides four problems, and this module measures each one:
   K10  Signals on the same day (and overlapping 5-day windows on neighbouring days) are not independent, so `n` overstates the
        evidence. A circular BLOCK BOOTSTRAP over trading days gives confidence intervals that respect that dependence, and
        Benjamini-Hochberg turns the p-values of ~26 patterns into false-discovery-controlled q-values (test 26 patterns and
-       a couple will look good by luck).
+       a couple will look good by luck). Two q-values: on the matched edge (is the pattern more than luck at all?) and on the
+       after-cost edge (does it pay?).
   K11  A pattern can "work" only because it flags small or illiquid stocks that move more. Each signal is compared with the
-       average 5-day return of stocks in the SAME size x liquidity bucket on the same day (25 buckets), not with the whole
-       universe. (Beta and sector are not neutralised: sectors need the K9 map.)
+       average 5-day return of the stocks in the SAME size x liquidity bucket on the same day (25 buckets) that do NOT carry the
+       same tag (leave-out, 11 Nov 2026), not with the whole universe. (Beta, sector and past returns are not neutralised:
+       sectors need the K9 map; PRICE_CONDITIONED lists the patterns whose rule itself depends on the 5-day price move.)
   K12  Walk-forward view: the edge in consecutive half-year folds (the last 10 trading days of every fold are purged so
        neighbouring folds do not share overlapping return windows), and by market regime (COMPOSITE 60-day trend up/flat/down).
   K13  Costs are not one flat number: each signal pays the commission, the tick-size spread, and a square-root market-impact
@@ -32,7 +34,14 @@ FOLD_MONTHS = 6
 REGIME_WINDOW = 60        # trading days of COMPOSITE trend that define the market regime
 REGIME_BAND = 0.03
 MIN_FOLD_N = 30
-FEE = 0.003               # round-trip commission + levy
+FEE = 0.004               # round-trip commission + levy + 0.1% sales tax (retail ~0.15% buy + ~0.25% sell; was 0.003 until 11 Nov 2026)
+# Patterns whose rule itself conditions on the 5-day price direction (engine._classify: up / flat / down). Their edge can be plain
+# short-term momentum or reversal: only size and liquidity are neutralised here, not past returns. The page says so per row.
+PRICE_CONDITIONED = frozenset({
+    "AKUM-ASING", "DISTRIBUSI-ASING", "MARKUP", "MARKDOWN", "KSEI-KONFIRM", "KSEI-DIVERGEN", "KSEI2-KONFIRM", "KSEI2-DIVERGEN",
+    "TIKET-BESAR-AKUM", "TIKET-KECIL-MARKUP", "BROKER-ASING-AKUM", "BROKER-ASING-DIST", "BROKER2-ASING-AKUM", "BROKER2-ASING-DIST",
+})
+Q_MAX = 0.10              # false-discovery line for both q-values
 KAPPA = 0.5               # market-impact coefficient (square-root law); an assumption, stated on the page
 QTY_IDR = 100_000_000     # assumed order size per signal
 COST_CAP = 0.20
@@ -213,9 +222,12 @@ def strength(r: dict) -> str:
         return "Too little data"
     net, neut, raw = r["edge_net"], r["edge_neut"], r["edge_raw"]
     q, pos = r.get("q_net"), r.get("folds_pos")
-    if net["lo"] is not None and net["lo"] > 0 and q is not None and q < 0.10 and (pos or 0) >= 0.7:
+    if net["lo"] is not None and net["lo"] > 0 and q is not None and q < Q_MAX and (pos or 0) >= 0.7:
         return "Candidate: survives costs, factors and time"
     if neut["lo"] is not None and neut["lo"] > 0:
+        qn = r.get("q_neut")
+        if qn is not None and qn >= Q_MAX:              # (11 Nov 2026) before this, "real" was never corrected for testing many patterns
+            return "Weak: may be luck among many patterns"
         return "Real but too small to pay the costs"
     if raw["lo"] is not None and raw["lo"] > 0:
         return "Mostly a size or liquidity effect"
@@ -242,12 +254,20 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
             "regimes": regime_edges(reg, net, n),
         }
         r["p_net"] = r["edge_net"]["p"]
+        r["p_neut"] = r["edge_neut"]["p"]
+        r["price_conditioned"] = tag in PRICE_CONDITIONED
         valid = [f for f in r["folds"] if f["edge"] is not None]
         r["folds_pos"] = (sum(1 for f in valid if f["edge"] > 0) / len(valid)) if valid else None
+        # Before costs too: the share of half-years where the matched edge was positive (after costs it is 0% for every pattern
+        # so far, which says nothing about whether the pattern itself is stable).
+        valid_neut = [f for f in fold_edges(days, a["neut"], n) if f["edge"] is not None]
+        r["folds_pos_neut"] = (sum(1 for f in valid_neut if f["edge"] > 0) / len(valid_neut)) if valid_neut else None
         out[tag] = r
     tags = list(out)
     for tag, q in zip(tags, bh_qvalues([out[t]["p_net"] for t in tags])):
         out[tag]["q_net"] = q
+    for tag, q in zip(tags, bh_qvalues([out[t]["p_neut"] for t in tags])):   # is the matched edge itself more than luck?
+        out[tag]["q_neut"] = q
     for r in out.values():
         r["strength"] = strength(r)
     return out
@@ -268,6 +288,10 @@ def _sql(source: str | None = None) -> str:
     from .engine import EVAL_SOURCE
 
     src = source or EVAL_SOURCE
+    # LEAVE-OUT benchmark (11 Nov 2026): a signal is compared with the stocks of its size x liquidity bucket that do NOT carry the
+    # same tag that day. Before, the bucket average included the flagged stocks themselves (on average 55% of FOREIGN-INST's
+    # bucket carried FOREIGN-INST), which pulled every matched edge toward zero. A bucket-day where every stock carries the tag
+    # has nothing to compare with and is left out of the whole row (raw, matched and cost alike, so the three stay comparable).
     return f"""
 WITH bk AS (
   SELECT r.session_date, r.ticker, r.r5,
@@ -276,21 +300,28 @@ WITH bk AS (
   FROM ret2_daily r JOIN price_bars p USING (session_date, ticker)
   WHERE r.r5 IS NOT NULL AND p.value > 0 AND p.listed_shares > 0
 ), bm AS (
-  SELECT session_date, sz, lq, avg(r5) AS m5 FROM bk GROUP BY 1, 2, 3
+  SELECT session_date, sz, lq, sum(r5) AS s5, count(*) AS n5 FROM bk GROUP BY 1, 2, 3
+), sig AS (
+  SELECT DISTINCT s.tag, s.session_date, s.ticker, s.ret2_h5 FROM {src} s WHERE s.ret2_h5 IS NOT NULL
+), fl AS (
+  SELECT g.tag, bk.session_date, bk.sz, bk.lq, sum(bk.r5) AS fs, count(*) AS fn
+  FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker
+  GROUP BY 1, 2, 3, 4
 )
 SELECT s.tag, s.session_date, (p.value >= %(liq)s) AS liq, count(*) AS n,
        sum(s.ret2_h5 - mb.ret2_h5_all) AS s_raw,
-       sum(bk.r5 - bm.m5) AS s_neut,
+       sum(bk.r5 - (bm.s5 - fl.fs) / (bm.n5 - fl.fn)) AS s_neut,
        sum(LEAST(%(cap)s, %(fee)s
              + (CASE WHEN p.close < 200 THEN 1 WHEN p.close < 500 THEN 2 WHEN p.close < 2000 THEN 5 WHEN p.close < 5000 THEN 10 ELSE 25 END) / p.close
              + 2 * %(kappa)s * COALESCE(sc.atr14 / p.close, 0.03) * sqrt(%(qty)s / GREATEST(p.value, 1)))) AS cost
-FROM {src} s
+FROM sig s
 JOIN market_breadth2 mb ON mb.session_date = s.session_date
 JOIN price_bars p ON p.session_date = s.session_date AND p.ticker = s.ticker
 JOIN bk ON bk.session_date = s.session_date AND bk.ticker = s.ticker
 JOIN bm ON bm.session_date = bk.session_date AND bm.sz = bk.sz AND bm.lq = bk.lq
+JOIN fl ON fl.tag = s.tag AND fl.session_date = bk.session_date AND fl.sz = bk.sz AND fl.lq = bk.lq
 LEFT JOIN signal_components sc ON sc.session_date = s.session_date AND sc.ticker = s.ticker
-WHERE s.ret2_h5 IS NOT NULL
+WHERE bm.n5 > fl.fn
 GROUP BY 1, 2, 3
 """
 
@@ -370,7 +401,7 @@ def load_snapshot():
 def format_text(result: dict, scope: str = "all", window: str = "full") -> str:
     res = result["results"].get(scope, {}).get(window, {})
     lines = [f"window {result['window']}  scope={scope}  sample={window}  (retrospective; neutral = size x liquidity matched; costs modelled per signal)",
-             f"{'pattern':26} {'n':>7} {'days':>5} {'raw edge [95% CI]':>24} {'neutral [95% CI]':>24} {'net of cost [CI]':>24} {'q':>6} {'folds+':>6}  verdict"]
+             f"{'pattern':26} {'n':>7} {'days':>5} {'raw edge [95% CI]':>24} {'neutral [95% CI]':>24} {'qN':>5} {'net of cost [CI]':>24} {'q':>6} {'folds+':>6}  verdict"]
 
     def cell(e):
         if e["point"] is None or e["lo"] is None:
@@ -380,5 +411,8 @@ def format_text(result: dict, scope: str = "all", window: str = "full") -> str:
     for tag, r in sorted(res.items(), key=lambda kv: -kv[1]["n"]):
         q = "-" if r.get("q_net") is None else f"{r['q_net']:.2f}"
         fp = "-" if r.get("folds_pos") is None else f"{r['folds_pos'] * 100:.0f}%"
-        lines.append(f"{tag:26} {r['n']:7d} {r['days']:5d} {cell(r['edge_raw']):>24} {cell(r['edge_neut']):>24} {cell(r['edge_net']):>24} {q:>6} {fp:>6}  {r['strength']}")
+        qn = "-" if r.get("q_neut") is None else f"{r['q_neut']:.2f}"
+        mom = " (price-based)" if r.get("price_conditioned") else ""
+        lines.append(f"{tag:26} {r['n']:7d} {r['days']:5d} {cell(r['edge_raw']):>24} {cell(r['edge_neut']):>24} {qn:>5} "
+                     f"{cell(r['edge_net']):>24} {q:>6} {fp:>6}  {r['strength']}{mom}")
     return "\n".join(lines)

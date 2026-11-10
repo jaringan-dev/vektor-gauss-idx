@@ -728,7 +728,11 @@ def _research_row(tag: str, r: dict) -> dict:
     return {"tag": tag, "n": r["n"], "days": r["days"], "eff": r["eff_blocks"], "raw": _ci_cell(r["edge_raw"]),
             "neut": _ci_cell(r["edge_neut"]), "net": _ci_cell(r["edge_net"]), "cost": fmt.pct_plain(r["mean_cost"], 2),
             "q": "-" if r.get("q_net") is None else f"{r['q_net']:.2f}",
-            "folds_pos": "-" if r.get("folds_pos") is None else f"{r['folds_pos'] * 100:.0f}%", "folds": folds, "regimes": regimes,
+            "q_neut": "-" if r.get("q_neut") is None else f"{r['q_neut']:.2f}",
+            "q_neut_ok": r.get("q_neut") is not None and r["q_neut"] < research.Q_MAX,
+            "folds_pos": "-" if r.get("folds_pos") is None else f"{r['folds_pos'] * 100:.0f}%",
+            "folds_pos_neut": "-" if r.get("folds_pos_neut") is None else f"{r['folds_pos_neut'] * 100:.0f}%",
+            "price_conditioned": bool(r.get("price_conditioned")), "folds": folds, "regimes": regimes,
             "strength": r["strength"], "candidate": r["strength"].startswith("Candidate")}
 
 

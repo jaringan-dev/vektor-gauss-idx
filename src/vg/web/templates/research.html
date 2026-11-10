@@ -38,14 +38,17 @@
       <table class="sticky" aria-label="Edge analysis by pattern">
         <thead><tr>
           <th scope="col" style="text-align:left">Pattern</th>{{ th('n', 'n') }}<th scope="col">days</th>{{ th('eff_blocks', 'indep.') }}
-          <th scope="col">Raw edge</th>{{ th('neutral_edge', 'Matched edge') }}{{ th('net_edge', 'After costs') }}<th scope="col">Cost</th>
-          {{ th('fdr_q', 'q') }}{{ th('folds_pos', 'Folds +') }}<th scope="col" style="text-align:left">Verdict</th>
+          <th scope="col">Raw edge</th>{{ th('neutral_edge', 'Matched edge') }}<th scope="col">q matched</th><th scope="col">Folds + matched</th>
+          {{ th('net_edge', 'After costs') }}<th scope="col">Cost</th>
+          <th scope="col">q after costs</th><th scope="col">Folds + after costs</th><th scope="col" style="text-align:left">Verdict</th>
         </tr></thead>
         <tbody>
           {% for r in rows %}
           <tr>
-            <td style="text-align:left">{{ tag_chip(r.tag) }}</td><td>{{ '{:,}'.format(r.n) }}</td><td>{{ r.days }}</td><td>{{ r.eff }}</td>
-            {{ ci(r.raw) }}{{ ci(r.neut) }}{{ ci(r.net) }}<td>{{ r.cost }}</td><td>{{ r.q }}</td><td>{{ r.folds_pos }}</td>
+            <td style="text-align:left">{{ tag_chip(r.tag) }}{% if r.price_conditioned %}<br><span class="pbadge" title="This pattern's rule uses the 5-day price move (up / flat / down). Past returns are not neutralised here, so its edge may be ordinary short-term momentum or reversal rather than the flow it describes.">price-based: may be momentum</span>{% endif %}</td>
+            <td>{{ '{:,}'.format(r.n) }}</td><td>{{ r.days }}</td><td>{{ r.eff }}</td>
+            {{ ci(r.raw) }}{{ ci(r.neut) }}<td{% if r.q_neut_ok %} style="font-weight:600"{% endif %}>{{ r.q_neut }}</td><td>{{ r.folds_pos_neut }}</td>
+            {{ ci(r.net) }}<td>{{ r.cost }}</td><td>{{ r.q }}</td><td>{{ r.folds_pos }}</td>
             <td class="wrap"{% if r.candidate %} style="font-weight:600"{% endif %}>{{ r.strength }}</td>
           </tr>
           {% endfor %}
@@ -57,13 +60,21 @@
       <h2>What each column does</h2>
       <ul>
         <li><b>Raw edge:</b> pattern 5-day return minus the average of all stocks that day (the number on the Track record page).</li>
-        <li><b>Matched edge:</b> minus the average of stocks in the <i>same size and liquidity bucket</i> instead (25 buckets). If a pattern's raw edge shrinks here, it was mostly a small-stock effect.</li>
-        <li><b>After costs:</b> the matched edge minus a cost estimated per signal (commission {{ '%.1f' % (params.fee * 100) }}%, the tick-size spread, and market impact for an order of Rp{{ '{:,}'.format(params.qty_idr) }}).</li>
-        <li><b>Intervals</b> come from resampling blocks of {{ params.block }} days {{ '{:,}'.format(params.reps) }} times, which respects that signals on the same or neighbouring days are related.</li>
-        <li><b>q:</b> corrects for testing many patterns at once. <b>Folds +:</b> share of half-year periods with a positive after-cost edge (the last {{ params.embargo }} days of each period are dropped).</li>
-        <li><b>Verdict:</b> “Candidate” needs an after-cost interval above zero, q below 0.10, and a positive edge in at least 70% of the periods. Anything less is labelled for what it is.</li>
+        <li><b>Matched edge:</b> minus the average of the stocks in the <i>same size and liquidity bucket</i> that day (25 buckets) that do <i>not</i> carry the same pattern.
+          If a pattern's raw edge shrinks here, it was mostly a small-stock effect. (Since 11 Nov 2026 the flagged stocks are left out of their own comparison group; before, a pattern that
+          fills half its bucket was partly compared with itself, which made every matched edge look smaller.)</li>
+        <li><b>q matched / Folds + matched:</b> is the matched edge more than luck once {{ n_patterns }} patterns are tested at once (bold = below 0.10), and in what share of half-years was it positive.
+          This answers “is there anything at all?” before the cost question.</li>
+        <li><b>After costs:</b> the matched edge minus a cost estimated per signal: commission, levy and sales tax {{ '%.1f' % (params.fee * 100) }}% for the round trip, one tick of spread, and market impact for an
+          order of Rp{{ '{:,}'.format(params.qty_idr) }} (larger in thinly traded stocks: that is why “All stocks” costs far more than “Liquid stocks only”).</li>
+        <li><b>q after costs / Folds + after costs:</b> the same two checks on the after-cost edge (the last {{ params.embargo }} days of each half-year are dropped).</li>
+        <li><b>Intervals</b> come from resampling blocks of {{ params.block }} days {{ '{:,}'.format(params.reps) }} times, which respects that signals on the same or neighbouring days are related.
+          (Checked 11 Nov 2026: with 20- and 60-day blocks the intervals barely widen.)</li>
+        <li><b>Verdict:</b> “Candidate” needs an after-cost interval above zero, q after costs below 0.10, and a positive edge in at least 70% of the periods.
+          “Real but too small” needs a matched interval above zero <i>and</i> q matched below 0.10; above zero but not passing q is “Weak: may be luck among many patterns”.</li>
+        <li><span class="pbadge">price-based: may be momentum</span> the pattern's own rule uses the 5-day price move; its edge may be ordinary short-term momentum or reversal.</li>
       </ul>
-      <p class="wide-note">Not removed: beta and sector effects (sectors need a map we do not have yet), and the real-world frictions the cost model cannot see.</p>
+      <p class="wide-note">Not removed: beta, sector and past-return (momentum) effects (sectors need a map we do not have yet), and the real-world frictions the cost model cannot see.</p>
     </div>
   {% endif %}
 {% endblock %}
