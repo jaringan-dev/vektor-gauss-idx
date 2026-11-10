@@ -46,7 +46,7 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
 - [x] B `ANALISIS-STOCKBIT.md` (dilihat di Chrome: Broker Activity XL + Stock Activity BBCA). Intinya: 5 dari 7 fitur datanya sudah ada;
       intraday per broker + Sankey pembeli→penjual TIDAK bisa jujur dengan data gratis. Bonus: Number of Shareholders sudah ada di
       `free_float_monthly.holders_sid`. Prioritas P0–P2 di §3 — MENUNGGU PILIHAN USER. Keputusan kuota §5: sisa K7 pakai all_data?
-▶ SEMUA LANGKAH RENCANA 10 NOV SELESAI. Belum di-push (semua commit lokal WSL).
+▶ SEMUA LANGKAH RENCANA 10 NOV SELESAI. DI-PUSH 10 Nov ±23:55 (`80d932f..a7967ed`, diff dipindai: tanpa rahasia); clone Windows di-ff.
 - [x] K7 saham TIDAK likuid (pertanyaan user 23:3x): K7 hanya ambil likuid/sticky/radar → 533k saham-hari tanpa broker (2023: 0%
       saham tak likuid). KEPUTUSAN USER: ambil yang > Rp0,1 M/hari (±260.350 panggilan), format all_data → `broker_flows_full`.
       `vg broker-illiquid` (`brokerfull.backfill_illiquid`, hari terbaru dulu, hari utuh dalam budget, penjaga drive host < 10 GB)
