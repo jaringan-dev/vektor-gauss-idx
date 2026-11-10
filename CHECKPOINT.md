@@ -30,8 +30,16 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
       dengan baris ber-`raw_sha`. 10 Nov: vektorgauss 5.000 tertua + 982 (Jun 2025) + 704 (9-10 Nov) COCOK semua; full 2/2 cocok.
 - [x] P6 `tests/test_raw_archive_rule.py` (tiap Source mengembalikan raw_bytes + tiap modul yang fetch API juga mengarsip),
       `tests/test_reparse.py`, ARCHITECTURE.md (aturan arsip, backup, uji restore, reparse). 1361 tes lolos. Memory feedback disimpan.
-- [ ] Backup terenkripsi PERTAMA sedang jalan (10 Nov malam, log `backup.log`) — cek hasil + kunci dibuat.
-- [ ] 0a autocomplete  - [ ] 0b movers tape  - [ ] A HSC  - [ ] B analisa Stockbit
+- [x] Backup terenkripsi PERTAMA SUKSES 10 Nov 23:15 (`backup.log`): rilis `backup-2026-11-10` (vg_2026-11-10.dump.gpg 1,01 GB) +
+      `artifacts-2026-11-10` (223.105 file, 528 MB .gpg). Hanya .gpg yang terunggah (dicek). Uji restore DILEWATI (C: 15 GB < 20 GB).
+      Run pertama gagal (cek baca-balik `pg_restore -l` → broken pipe di gpg + pipefail) → diperbaiki (dekripsi penuh + PIPESTATUS).
+      USER: salin `/home/vg/.config/vg/backup.key` ke password manager. TANYA USER: hapus rilis lama TAK terenkripsi
+      (`backup-2026-11-02`, `backup-2026-11-03`, `data-20261031`) di repo publik?
+      RAM host sempit (0,6 GB bebas saat backup) → WSL beberapa kali timeout; kerja berat jangan bersamaan.
+- [x] 0a autocomplete `/api/suggest` + combobox (`699bf27`)  - [x] 0b pita movers + 5 kartu di `/` (`dde9619`); dicek di Chrome
+      (preview 127.0.0.1:8788 tanpa sandi, sudah dimatikan): dropdown, ↓/Enter → /stock/BBHI, "cr3" → istilah, lebar 390px tanpa
+      scroll samping. Dashboard :8787 dijalankan ulang (setsid) — mati saat WSL restart.
+- [ ] A HSC  - [ ] B analisa Stockbit
 
 
 ### ▶ Mulai dari sini — UJI PRA-REGISTRASI broker SEDANG DIKERJAKAN

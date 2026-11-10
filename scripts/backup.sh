@@ -102,7 +102,11 @@ echo "-- pg_dump (encrypted on the fly) --"
 DUMP="$WORKDIR/vg_${STAMP}.dump.gpg"
 set -o pipefail
 pg_dump -Fc "$DB_URL" | "${ENC[@]}" -o "$DUMP" || fail "pg_dump/enkripsi gagal"
-"${GPG[@]}" -d "$DUMP" | pg_restore -l >/dev/null || fail "dump terenkripsi tidak bisa dibaca balik"
+# Read-back: (a) a full decrypt proves the file is whole (gpg checks its integrity code at the end); (b) the dump's table of contents
+# parses. pg_restore -l stops reading early, so gpg then sees a closed pipe: judge (b) by pg_restore's own status only.
+"${GPG[@]}" -d -o /dev/null "$DUMP" || fail "dump terenkripsi rusak (gpg tidak bisa membuka utuh)"
+"${GPG[@]}" -d "$DUMP" 2>/dev/null | pg_restore -l >/dev/null
+[ "${PIPESTATUS[1]}" -eq 0 ] || fail "isi dump tidak terbaca pg_restore"
 echo "   encrypted + read back OK  $(du -h "$DUMP" | cut -f1)"
 
 echo "-- raw archive, new files only ($ARTIFACT_DIR) --"
