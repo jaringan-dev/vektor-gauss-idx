@@ -105,7 +105,8 @@ flowchart LR
 | Backfill broker dalam (K7) | 00:10 tiap malam | `scripts/deep_backfill.sh` → `vg broker-deep` | Task `VektorGauss-DeepBackfill`; terbatas budget panggilan harian (`VG_DEEP_BUDGET`) dan berjalan paralel (`VG_DEEP_WORKERS`) |
 | Recorder trade | 08:55, Sen-Jum | `scripts/record_trades.sh` → `vg record-trades` | Task `VektorGauss-TradeRecorder`; melewati hari libur bursa |
 | Status pagi/malam | harian | `scripts/status.sh` → `vg status` | Bisa memberi tahu bila EOD tidak jalan |
-| Backup | Minggu, di dalam EOD | `scripts/backup.sh` | `pg_dump` + artefak mentah ke GitHub release |
+| Backup | tiap pagi bila jatuh tempo (6 hari), lewat `status.sh`; juga Minggu di EOD | `scripts/backup.sh --if-due` | `pg_dump` + artefak mentah BARU (inkremental), dienkripsi gpg AES256, ke GitHub release (`backup-*` 8 terakhir; `artifacts-*` tidak pernah dihapus). Kunci `~/.config/vg/backup.key` (simpan salinan di luar PC). Cek ruang drive host (`/mnt/c`) dulu |
+| Uji restore | backup pertama tiap bulan | `scripts/restore_check.sh` | restore ke DB `vg_restore_check` + hitung baris vs live + sampel sha256 arsip; DILEWATI (exit 3, `run_log`) bila drive host kurang dari 2× ukuran DB + 8 GB |
 | Dashboard | selalu hidup | `scripts/serve.sh` → `vg serve` | Port 8787; kata sandi wajib bila dibuka ke jaringan |
 | Salinan VPS | setelah EOD `done` | `scripts/sync_replica.sh` (`--code-only` untuk template) | Hanya bila `VG_REPLICA_SSH` diisi; gagal = VPS tetap pakai salinan sebelumnya |
 
@@ -163,6 +164,7 @@ stock-day disimpan di sana hanya bila lengkap (beli dan jual cocok dalam 1%).
 | Apakah edge nyata | `research.py` | `research` | CI sadar-ketergantungan, FDR |
 | Uji badge dashboard | `pattern_research.py` (+ `web/patterns.py`, `research.py`) | `research-patterns` | `pattern_events` (riset saja, dibangun ulang tiap run) |
 | Uji broker pra-registrasi (🏦, BPI 5 sesi, BROKER-*) | `broker_research.py` (+ `web/patterns.py`, `research.py`) | `research-broker` | `broker_test_events` (riset saja, dibangun ulang tiap run) |
+| Baca ulang arsip mentah | `reparse.py` | `reparse` | laporan cocok/beda/hilang/rusak per sumber (hanya baca) |
 | Musiman | `season.py` | `season` | statistik hari dan bulan |
 | Kalkulator posisi | `calc.py` | `calc` | ukuran lot, stop, target |
 
@@ -192,7 +194,11 @@ flowchart LR
 | Operasional | `run_log`, `raw_artifacts`, `analysis_snapshot`, `user_watchlist` |
 
 `raw_artifacts` mencatat sha256 setiap respons mentah yang diarsipkan di `data/artifacts`, supaya baris yang salah parse bisa diparse ulang.
-Respons `all_data` tidak diarsipkan (sekitar empat kali lebih besar); baris terparsenya yang disimpan.
+**Aturan (arahan user 10 Nov 2026): setiap kolektor menyimpan byte mentahnya** (`artifacts.store(..., immutable=True)`; tes
+`test_raw_archive_rule.py` memaksa ini). Sejak 10 Nov juga: respons `all_data` (`vektorgauss_full/`, kolom `broker_flows_full.raw_sha`),
+semua halaman done-details (`vektorgauss_done/*.jsonl.gz`), daftar trading halt, daftar + PDF LBRE (`idx_lbre/`, `idx_lbre_pdf/`), dan
+setiap frame WebSocket recorder (`ws_trades/<tgl>/*.jsonl.gz`). `vg reparse` membaca arsip balik (sha256 + parser hari ini) dan
+membandingkannya dengan baris DB yang berasal dari byte itu (`raw_sha`) — hanya baca, 0 panggilan feed (10 Nov: 5.982 respons 2023–2026 cocok).
 
 ## 6. Keluaran
 

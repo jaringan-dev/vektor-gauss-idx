@@ -285,6 +285,13 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
     rp.add_argument("--no-rebuild", action="store_true", help="reuse pattern_events from the last run")
 
+    rr = sub.add_parser("reparse",
+                        help="read the raw archive back (sha256 + today's parser) and compare with the stored rows; read-only, 0 feed calls")
+    rr.add_argument("source", nargs="?", default="all", help="vektorgauss | vektorgauss_full | all (default)")
+    rr.add_argument("--since", type=date.fromisoformat, default=None, metavar="YYYY-MM-DD")
+    rr.add_argument("--until", type=date.fromisoformat, default=None, metavar="YYYY-MM-DD")
+    rr.add_argument("--limit", type=int, default=None, help="check at most this many files per source")
+
     rb = sub.add_parser("research-broker",
                         help="the pre-registered broker test (net-buyer badge, 5-session BPI quintiles, BROKER-* tags) from 2023")
     rb.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
@@ -988,6 +995,17 @@ def main(argv: list[str] | None = None) -> int:
             print()
             print(_research.format_text(result, scope, "full"))
         return 0
+
+    if args.cmd == "reparse":
+        from . import reparse as _rp
+
+        names = list(_rp.SOURCES) if args.source == "all" else [args.source]
+        ok = True
+        for name in names:
+            rep = _rp.verify(name, since=args.since, until=args.until, limit=args.limit)
+            print(rep.text())
+            ok = ok and rep.ok
+        return 0 if ok else 1
 
     if args.cmd == "research-broker":
         from . import broker_research as _br

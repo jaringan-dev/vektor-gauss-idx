@@ -26,7 +26,11 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
       cek ruang kosong DRIVE HOST (`/mnt/c`), bukan `df /` di WSL: restore butuh 2×ukuran DB + 8 GB (sekarang 16 GB → DILEWATI,
       exit 3, run_log 'skipped'); backup butuh ≥ 8 GB dan men-stream lewat gpg (tanpa file plaintext sementara).
       Belum: vhdx 28 GB belum dipadatkan (butuh `wsl --shutdown` + izin user).
-- [ ] P5 `vg reparse`  - [ ] P6 tes+docs
+- [x] P5 `vg reparse [source] [--since/--until/--limit]` (`src/vg/reparse.py`, hanya baca): cek sha256 + parse ulang + bandingkan
+      dengan baris ber-`raw_sha`. 10 Nov: vektorgauss 5.000 tertua + 982 (Jun 2025) + 704 (9-10 Nov) COCOK semua; full 2/2 cocok.
+- [x] P6 `tests/test_raw_archive_rule.py` (tiap Source mengembalikan raw_bytes + tiap modul yang fetch API juga mengarsip),
+      `tests/test_reparse.py`, ARCHITECTURE.md (aturan arsip, backup, uji restore, reparse). 1361 tes lolos. Memory feedback disimpan.
+- [ ] Backup terenkripsi PERTAMA sedang jalan (10 Nov malam, log `backup.log`) — cek hasil + kunci dibuat.
 - [ ] 0a autocomplete  - [ ] 0b movers tape  - [ ] A HSC  - [ ] B analisa Stockbit
 
 
