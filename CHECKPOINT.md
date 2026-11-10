@@ -54,6 +54,15 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
 - [x] P1 jumlah pemegang saham (`free_float_monthly.holders_sid`) + P1 local vs asing 12 bulan dengan tanda lompatan scripless
       (`stock.holders_view` / `holding_view`, `_own_panel.html`); kalimat "number of shareholders is not in our data" dihapus.
 - [x] Bug status: cek Disk dulu mengukur `/` WSL (93% bebas) → kini drive host "C: 8% free (16.3 GB)" (WARN). 1409 tes lolos.
+### 11 Nov 00:2x–00:55 — audit `/research` (permintaan user) + 5 perbaikan (`6f26e4a`, belum push)
+- Diaudit dengan data: sumber return konsisten (0 beda dari 1,16 jt), blok bootstrap 20/60 hari hampir sama, KSEI v1≈v2
+  (tak ada look-ahead). SALAH: pembanding bucket memuat saham bertag itu sendiri (FOREIGN-INST 55%) → edge mengecil; q & Folds+
+  hanya sesudah biaya (selalu 1,00/0%); komisi 0,3% terlalu rendah; momentum tak dinetralkan; snapshot basi (7 Nov, broker 264 hari).
+- Diperbaiki: leave-out benchmark, q + Folds+ untuk edge matched, verdict "Weak" bila q matched ≥ 0,10, FEE 0,4%, tanda
+  "price-based: may be momentum". `vg backfill-tags-v2` (insider v2 443 baris in-sample) + `backfill-outcomes2` + `vg research --save`
+  00:53 → 39 pola, s/d 27 Okt. Kesimpulan TETAP: tak satu pun lolos biaya (liquid: edge terbaik +0,2–0,65% vs biaya ±1,3%).
+- Catatan terbuka: edge berbasis RATA-RATA sensitif outlier (BROKER-ASING-DIST: rata2 5,2%, median 0,98%, maks +142%, saham tak
+  likuid) → kandidat perbaikan: winsorize / median. Belum dikerjakan.
 ▶ SEMUA LANGKAH RENCANA 10 NOV SELESAI. DI-PUSH 10 Nov ±23:55 (`80d932f..a7967ed`, diff dipindai: tanpa rahasia); clone Windows di-ff.
 - [x] K7 saham TIDAK likuid (pertanyaan user 23:3x): K7 hanya ambil likuid/sticky/radar → 533k saham-hari tanpa broker (2023: 0%
       saham tak likuid). KEPUTUSAN USER: ambil yang > Rp0,1 M/hari (±260.350 panggilan), format all_data → `broker_flows_full`.
