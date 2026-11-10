@@ -6,6 +6,9 @@ bukan metodologi/produk). Boleh dieksekusi kapan saja Anda siap.
 **Revisi 2 (8 Nov 2026):** angka ukuran, spesifikasi VPS (§2), alamat repo, jumlah tugas terjadwal, dan jumlah tes diperbarui
 dari pengukuran langsung di WSL. Revisi 1 ditulis 5 Sep 2026 saat DB masih 815 MB dan hanya ada satu tugas (EOD).
 
+**10 Nov 2026:** Helipod VPS B Jakarta dicatat sebagai kandidat pertama, berikut protokol tesnya (§1 "Kandidat 1"). Pertanyaan
+terbuka 1–3 terjawab.
+
 Baca bersama memory sesi `vektor-gauss-vps` (bukti blokir cloud) dan `INFRA-GITHUB-ACTIONS.md` (kenapa runner WSL2 tidak
 stabil — VPS asli justru menyelesaikan masalah itu, lihat §7).
 
@@ -45,6 +48,79 @@ reseller cloud di atas datacenter asing. Dugaan dari pola blokir per-ASN, **buka
 compute, K7, recorder), dan **PC rumah hanya jadi jalur keluar untuk IDX** (SSH tunnel / proxy kecil). Hanya kolektor IDX yang
 butuh IP rumahan; KSEI, feed broker (arjum), WebSocket recorder, Telegram, dan GitHub jalan dari IP mana pun (KSEI terbukti dari
 AWS/Oracle; feed & recorder memakai API key, belum pernah dites dari cloud — tes juga saat pre-flight).
+
+### Kandidat 1: Helipod — VPS B Jakarta (dicatat 10 Nov 2026, BELUM dites)
+
+Data dari helipod.io, `/vps-murah`, dan `/pricing` per 10 Nov 2026. Ini harga promo ("berakhir minggu ini"), jadi cek ulang sebelum bayar.
+
+| | VPS S (untuk tes §1) | **VPS B (target)** | VPS D (kalau RAM kurang) |
+|---|---|---|---|
+| vCPU / RAM | 2 / 2 GB | **2 / 4 GB** | 2 / 8 GB |
+| Disk | 40 GB SSD | **60 GB SSD** (tidak disebut NVMe) | 80 GB SSD |
+| Bandwidth / port | 0,5 TB / 20 Mbps | **1,5 TB / 30 Mbps** | 2,5 TB / 30 Mbps |
+| Harga promo/bln | Rp63.920 | **Rp95.120** | Rp155.120 |
+| Harga coret (dugaan: bayar bulanan) | Rp79.900 | **Rp118.900** | Rp193.900 |
+
+- **Perusahaan:** PT Samudra Inovasi Terpadu, DKI Jakarta. Situsnya menyebut berdiri 2025 (belum dicek ke registri resmi).
+- **Region:** Jakarta, Singapore, Johor Bahru, Bangkok, Tokyo, Seoul, Germany.
+- **Jaringan:** penyedia jaringan dan **ASN tidak disebutkan**. Perusahaan semuda ini kemungkinan besar menyewa rak di datacenter
+  pihak lain, jadi **risiko kena Cloudflare 1020 tinggi**. Satu-satunya cara memastikan adalah tes §1.
+- **Akses:** root penuh, Linux/Windows; demo di situs memakai Ubuntu 24.04. Klaim SLA 99,9%.
+- **Virtualisasi:** **KVM tidak disebutkan**. Situs hanya menulis "teknologi virtualisasi, resource terisolasi". Saat tes, pastikan
+  systemd dan swap file berjalan (lihat syarat virtualisasi di §2).
+- **Kesesuaian dengan §2:** VPS B = paket **minimum** (4 GB + swap 4 GB wajib; disk 60 GB cukup untuk 2–3 tahun; bandwidth jauh
+  lebih dari cukup). Ini memadai karena uji broker 10 Nov tidak menemukan edge (lihat catatan di bawah tabel §2). Kalau saat masa
+  paralel `compute`/`research` sampai di-kill karena RAM habis, upgrade ke VPS D. Upgrade dihitung pro-rata.
+- **Bayar:** bulanan atau tahunan, dibayar di muka. Tidak ada biaya setup. **Kebijakan refund/uang kembali tidak ditemukan**, jadi
+  bulan pertama anggap biaya tes. PPN untuk VPS belum jelas (untuk domain: "belum termasuk PPN 11%").
+- **Telat bayar:** VPS disuspend, ada jeda 3 hari, lalu **data dihapus permanen**. Backup harus tetap jalan (§4) dan perpanjangan
+  otomatis butuh saldo cukup.
+- **Bonus:**
+  - "Free Managed PostgreSQL" **tidak bisa dipakai** untuk VG: ukurannya tidak disebut, sedangkan paket gratis Postgres mereka
+    1 GiB dan DB VG 5,4 GB. Postgres tetap dipasang sendiri di VPS.
+  - "Free Backup VPS 1 Bulan" hanya bonus, bukan masa uji coba, dan bukan pengganti backup sendiri.
+  - Email API dan domain .my.id tidak diperlukan.
+
+**Protokol tes Helipod.** Ini protokol §1 di atas, ditambah langkah khusus untuk kandidat ini:
+1. Sewa **VPS S bulanan** (±Rp79.900) di region **Jakarta**. Kemungkinan besar jaringannya sama dengan VPS B, dan kalau lolos cukup
+   upgrade pro-rata. Setelah upgrade, cek ulang apakah IP berubah.
+2. Catat jaringannya: `curl -s ipinfo.io` (org/ASN) dan `whois <ip> | grep -i -E "netname|org|descr"`. Simpan di tabel hasil di bawah.
+3. Tes IDX:
+   - `curl -s -o /dev/null -w "%{http_code}\n" https://www.idx.co.id/en`
+   - lalu `scripts/check_idx_access.sh` (curl_cffi impersonation) dari clone repo
+   - lalu satu kolektor sungguhan, mis. `vg collect` untuk 1 hari dengan DB sementara
+   - Ulangi pagi, siang, dan malam selama **2–3 hari**, karena blokir bisa datang belakangan.
+4. Tes sumber lain dari IP yang sama:
+   - KSEI (unduh 1 file bulanan).
+   - Feed broker arjum: beberapa panggilan saja, karena kuota harian ikut terpakai.
+   - Telegram (`vg status --telegram`).
+   - `gh auth status`.
+   - Recorder WebSocket **hanya di luar jam bursa**. Feed hanya menerima satu koneksi per akun, jadi koneksi kedua akan merebut
+     koneksi recorder rumah (close 4408).
+5. Cek mesin: `systemd-detect-virt` (harapannya `kvm`), `nproc`, `free -h`, `df -h`, swap file 4 GB bisa dibuat dan aktif.
+6. **Keputusan:**
+   - **403 / Cloudflare 1020 / challenge "Just a moment"** → berhenti, jangan diperpanjang. Lanjut ke skema hibrida (paragraf
+     di atas) atau coba kandidat berikutnya.
+   - **200 konsisten selama 2–3 hari** → upgrade ke VPS B, lalu jalankan checklist §5 dengan masa paralel 3–5 hari bursa.
+
+| Tanggal | Provider / region | IP / ASN / org | IDX `curl` | `check_idx_access.sh` | Catatan |
+|---|---|---|---|---|---|
+| — | Helipod / Jakarta | — | — | — | belum dites |
+
+**Jadwal yang diusulkan (10 Nov):**
+1. Minggu ini: tes §1 di VPS S.
+2. Sambil menunggu, di PC rumah:
+   - K7 fase full selesai (±2–3 malam).
+   - Backup valid dibuat (yang terakhir 3 Nov).
+   - Uji restore dijalankan (PR #4 di CHECKPOINT), sekaligus gladi resik §5 langkah 4.
+3. Kalau lolos, migrasi sekitar **16–20 Nov**. Uji coba sebulan berlangsung ±pertengahan Nov s/d pertengahan Des. Kuota arjum
+   turun ≈6 Des, jadi VPS ikut dinilai pada beban hariannya nanti.
+
+Ukuran keberhasilan uji sebulan:
+- EOD selesai dengan baris `done` setiap hari bursa.
+- Tidak ada proses yang di-kill karena RAM habis.
+- IDX tetap 200.
+- Backup Minggu masuk ke GitHub Releases.
 
 ---
 
@@ -149,9 +225,11 @@ Di VPS Linux yang selalu menyala, runner yang sama kemungkinan besar berhasil �
 
 ## Pertanyaan terbuka (perlu keputusan Anda)
 
-1. **Kandidat VPS mana yang mau dites duluan?** Biznet Gio / IDCloudHost / Dewaweb / Niagahoster, atau yang lain?
-2. **Minimum atau disarankan?** Bisa ditunda sampai hasil uji broker (9 Nov) — kalau broker tak punya edge, minimum cukup.
-3. **Target waktu** — sekadar disiapkan, atau ada tenggat (mis. sebelum paket arjum berakhir ≈ 6 Des)?
+1. ~~Kandidat VPS mana yang mau dites duluan?~~ **Helipod VPS B Jakarta** (pilihan Anda 10 Nov; §1 "Kandidat 1"). Cadangan kalau
+   gagal: Biznet Gio / IDCloudHost / Dewaweb / Niagahoster.
+2. ~~Minimum atau disarankan?~~ **Minimum.** Uji broker 10 Nov tidak menemukan edge, jadi 4 GB + swap 4 GB cukup. Kalau saat masa
+   paralel RAM terbukti kurang, upgrade ke 8 GB.
+3. **Target waktu:** uji coba sebulan, migrasi ±16–20 Nov kalau tes §1 lolos (lihat jadwal di §1).
 
 ---
 

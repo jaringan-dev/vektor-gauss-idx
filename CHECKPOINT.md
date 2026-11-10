@@ -53,6 +53,9 @@ P2 kualitas data/riset:
 - [ ] 10. Mapping broker asing bertanggal (valid_from) — rendah, karena uji broker tidak menemukan edge.
 - [ ] 11. Validasi bentuk respons IDX (bukan cuma HTTP 200) — cek dulu apa yang sudah dilakukan quality gate.
 Tidak dikerjakan: TimescaleDB (tanpa masalah performa terukur).
+VPS (10 Nov): kandidat 1 = Helipod VPS B Jakarta (2 vCPU / 4 GB / 60 GB, Rp95.120 promo, ±Rp118.900 bulanan). BELUM dites.
+Langkah berikut: sewa VPS S bulanan untuk tes akses IDX 2–3 hari → protokol + tabel hasil di `RENCANA-MIGRASI-VPS.md` §1.
+Target migrasi ±16–20 Nov kalau lolos (setelah K7 full, backup valid, dan uji restore).
 Riset lanjut (sudah disetujui 8 Nov): jumlah pemegang saham · skor keahlian broker · pembeli terbesar underwater.
 
 Penyimpangan tercatat: entry = VWAP t+1 (outcome v2), BUKAN open t+1 — kolom `open` kosong 92-96% sebelum 2025 (keputusan 7 Nov).
