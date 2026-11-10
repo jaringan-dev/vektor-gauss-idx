@@ -80,7 +80,14 @@ VPS dengan `VG_IDX_PROXY=socks5h://127.0.0.1:1080` (hanya IDX lewat rumah; arjum
       Password acak 20 karakter di `.env` VPS (user `vg`).
 - [x] Tes: 8 gagal tadi siang = DB VPS kosong (lolos setelah restore); 140 gagal karena tes membaca VG_WEB_PASSWORD dari .env →
       `tests/conftest.py` mengosongkannya sebelum import. 1348 lolos di rumah DAN VPS.
-- [ ] Langkah 4: skrip rumah `ssh -R` → eod.sh di VPS (masa paralel, VPS tanpa Telegram) + cron/service VPS lain. BELUM.
+- [x] KEPUTUSAN USER 10 Nov malam: **PC = MASTER, VPS = SALINAN baca-saja** (user akan memodifikasi template di PC). Skema
+      hibrida `ssh -R` TIDAK dipakai (terbukti bisa, disimpan untuk darurat). `scripts/sync_replica.sh`: kode working tree +
+      data/ + DB (dump → restore ke `vektorgauss_new` → tukar nama → restart vg-web; gagal = salinan lama tetap). Dipanggil
+      `eod.sh` SETELAH `done` bila `VG_REPLICA_SSH` diisi (sudah diisi di .env PC). `--code-only` = template ke VPS ±20 dtk.
+      + 2 tes (`tests/test_task_scripts.py`), .env.example, ARCHITECTURE.md (baris jadwal + paragraf VPS).
+- [x] Rancangan migrasi cepat: `RENCANA-MIGRASI-VPS.md` §0 (tahap A-G, ±1,5 jam kerja + 3-5 hari uji bayangan) +
+      `scripts/vps_preflight.sh` (divalidasi: Helipod GAGAL, rumah LOLOS). BELUM dibuat: `provision_vps.sh`, mode bayangan +
+      `compare_shadow.sh`, `deploy/vps/crontab` + checklist promosi.
 - [x] Auto-renew VPS DIMATIKAN 10 Nov (permintaan user). Panel: VPS akan DIHAPUS (terminated) saat masa sewa habis (±8 Des,
       "28 days remaining" per 10 Nov) kecuali di-Renew manual. Sebelum itu: ambil data/backup kalau masih perlu.
 - [x] Domain `vektorgauss.biz.id` (bonus VPS) aktif s/d 10 Nov 2027; DNS A @ → 43.173.51.206 (TTL 300), terverifikasi via 1.1.1.1.
@@ -88,8 +95,6 @@ VPS dengan `VG_IDX_PROXY=socks5h://127.0.0.1:1080` (hanya IDX lewat rumah; arjum
       STATUS VPS = UJI COBA: user tetap mencari VPS yang bisa akses IDX langsung (tanpa tunnel rumah).
 - [x] VPS: `.env` dibuat (DB lokal, VG_IDX_PROXY, Telegram/healthcheck KOSONG selama paralel); DB `vektorgauss` + role `vg`
       (password di `~/.vg_dbpass` VPS); skrip sekali pakai `~/vg_migrate.sh` (WSL), log `~/vg_migrate.log`.
-- [ ] Langkah 3: pg_dump rumah (= backup tertunda) → restore VPS (= uji restore PR #4) + rsync data/ — butuh jendela waktu dari user.
-- [ ] Langkah 4-5: paralel 3-5 hari bursa (VPS tanpa Telegram) → cutover `~/vg-eod.sh`. K7 tetap di rumah sampai selesai.
 Riset lanjut (sudah disetujui 8 Nov): jumlah pemegang saham · skor keahlian broker · pembeli terbesar underwater.
 
 Penyimpangan tercatat: entry = VWAP t+1 (outcome v2), BUKAN open t+1 — kolom `open` kosong 92-96% sebelum 2025 (keputusan 7 Nov).

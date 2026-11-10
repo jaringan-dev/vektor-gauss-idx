@@ -135,3 +135,10 @@ if [ -n "${VG_HEALTHCHECK_URL:-}" ]; then
 fi
 
 echo "----- done $(date -Is) -----"
+
+# After "done" on purpose: the PC is the master, the VPS a read-only copy for the public dashboard (scripts/sync_replica.sh).
+# Unset VG_REPLICA_SSH = no replica. A failed sync never touches tonight's data here; the copy just stays one night older.
+if [ -n "${VG_REPLICA_SSH:-}" ]; then
+  echo "-- replica sync (PC -> VPS) --"
+  bash scripts/sync_replica.sh || echo "replica sync FAILED (the VPS keeps its previous copy)"
+fi

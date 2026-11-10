@@ -107,6 +107,7 @@ flowchart LR
 | Status pagi/malam | harian | `scripts/status.sh` → `vg status` | Bisa memberi tahu bila EOD tidak jalan |
 | Backup | Minggu, di dalam EOD | `scripts/backup.sh` | `pg_dump` + artefak mentah ke GitHub release |
 | Dashboard | selalu hidup | `scripts/serve.sh` → `vg serve` | Port 8787; kata sandi wajib bila dibuka ke jaringan |
+| Salinan VPS | setelah EOD `done` | `scripts/sync_replica.sh` (`--code-only` untuk template) | Hanya bila `VG_REPLICA_SSH` diisi; gagal = VPS tetap pakai salinan sebelumnya |
 
 GitHub Actions (`.github/workflows/eod.yml`) tinggal jalur manual: runner self-hosted tidak bisa stabil di WSL2, jadi penjadwal utamanya
 Windows Task Scheduler. `ci.yml` menjalankan tes dan lint.
@@ -115,10 +116,12 @@ Keempat skrip yang dijalankan Task (`eod.sh`, `deep_backfill.sh`, `record_trades
 sebagai langkah pertama: pekerjaan dijalankan ulang di sesi baru (`setsid -w`, SIGHUP diabaikan). Task berjalan "Interactive",
 jadi wsl.exe tampil sebagai jendela konsol; kalau jendela itu ditutup, pekerjaan tetap jalan sampai selesai (EOD 8 Nov mati karena ini).
 
-**VPS hibrida (uji coba sejak 10 Nov 2026, `RENCANA-MIGRASI-VPS.md`):** salinan penuh di VPS (Postgres + kode + `data/`). IDX
-memblokir IP datacenter, jadi VPS mengambil data IDX lewat PC rumah: `ssh -R 127.0.0.1:1080` dari rumah + `VG_IDX_PROXY` di VPS
-(hanya permintaan IDX; sumber lain langsung). Dashboard publik di `https://vektorgauss.biz.id` lewat Caddy (`deploy/vps/Caddyfile`)
-→ `vg serve` di 127.0.0.1 (`deploy/vps/vg-web.service`, wajib `VG_WEB_PASSWORD`).
+**VPS = salinan baca-saja (uji coba sejak 10 Nov 2026, `RENCANA-MIGRASI-VPS.md`).** PC rumah tetap MASTER: semua kolektor,
+compute, Telegram, dan backup jalan di PC. VPS hanya menyajikan dashboard publik `https://vektorgauss.biz.id` (Caddy
+`deploy/vps/Caddyfile` → `vg serve` di 127.0.0.1, `deploy/vps/vg-web.service`, wajib `VG_WEB_PASSWORD`). Isinya disalin dari PC
+oleh `scripts/sync_replica.sh` (kode working tree + `data/` + database: dump → restore ke DB baru → tukar nama) yang dipanggil
+`eod.sh` SETELAH baris `done` bila `VG_REPLICA_SSH` diisi; `--code-only` untuk perubahan template (detik). VPS tidak pernah
+mengumpulkan data sendiri (IDX memblokir IP datacenter; jalur `ssh -R` + `VG_IDX_PROXY` sudah terbukti tapi tidak dipakai).
 
 ## 3. Sumber data dan kolektor
 

@@ -37,3 +37,23 @@ def test_detach_runs_the_job_in_a_new_session_and_keeps_the_exit_code(tmp_path):
     flag, sid, pid = first.split()
     assert flag == "1" and sid == pid                     # a session leader: no terminal can hang up on it
     assert "trap -- '' SIGHUP" in trap                    # and SIGHUP stays ignored for every child
+
+
+def test_replica_sync_runs_only_after_done_and_only_when_configured():
+    """The PC is the master: the VPS copy is refreshed after the run is complete, and a failed sync cannot fail the EOD."""
+    eod = (SCRIPTS / "eod.sh").read_text(encoding="utf-8")
+    done = eod.index('echo "----- done')
+    call = eod.index("bash scripts/sync_replica.sh")
+    assert call > done
+    block = eod[done:]
+    assert 'if [ -n "${VG_REPLICA_SSH:-}" ]' in block and "sync_replica.sh ||" in block
+
+
+def test_replica_sync_never_deletes_the_replicas_env_venv_or_data():
+    """rsync --delete is given folders (src scripts deploy), never the checkout root, so .env/.venv/data/ on the VPS survive."""
+    sync = (SCRIPTS / "sync_replica.sh").read_text(encoding="utf-8")
+    assert 'src scripts deploy pyproject.toml "$VG_REPLICA_SSH:$DIR/"' in sync
+    assert sync.index(SOURCE_LINE) < sync.index("rsync")
+    assert "exit 0" in sync.split("VG_REPLICA_SSH:-}", 1)[1].split("\n", 1)[0]        # unset = do nothing
+    r = subprocess.run(["bash", "-n", str(SCRIPTS / "sync_replica.sh")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr

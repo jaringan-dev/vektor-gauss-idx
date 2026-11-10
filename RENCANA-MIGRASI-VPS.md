@@ -9,8 +9,51 @@ dari pengukuran langsung di WSL. Revisi 1 ditulis 5 Sep 2026 saat DB masih 815 M
 **10 Nov 2026:** Helipod VPS B Jakarta dicatat sebagai kandidat pertama, berikut protokol tesnya (§1 "Kandidat 1"). Pertanyaan
 terbuka 1–3 terjawab.
 
+**Revisi 3 (10 Nov 2026 malam):** Helipod gagal IDX → dipakai sebagai SALINAN baca-saja (PC = master, `scripts/sync_replica.sh`).
+§0 baru: rancangan migrasi cepat ke VPS lokal yang lolos IDX + `scripts/vps_preflight.sh`.
+
 Baca bersama memory sesi `vektor-gauss-vps` (bukti blokir cloud) dan `INFRA-GITHUB-ACTIONS.md` (kenapa runner WSL2 tidak
 stabil — VPS asli justru menyelesaikan masalah itu, lihat §7).
+
+---
+
+## 0. Rancangan migrasi cepat (rev 3, 10 Nov 2026) — untuk VPS lokal yang bisa akses IDX langsung
+
+**Tujuan:** begitu ketemu VPS yang lolos IDX, pindah dalam **±1,5 jam kerja** (+ 3–5 hari bursa uji bayangan), tanpa "big bang"
+dan dengan jalan mundur yang murah.
+
+**Prinsip**
+1. **PC tetap master sampai detik terakhir.** VPS baru selalu masuk dulu sebagai *salinan* (pola `scripts/sync_replica.sh` yang
+   sudah jalan sejak 10 Nov), jadi datanya sudah ada di sana sebelum perpindahan.
+2. **Pindah = memindah peran master, bukan memindah data.** Saat promosi, VPS sudah berisi salinan semalam; yang dipindah hanya
+   jadwal (Task Scheduler → cron), Telegram, dan backup.
+3. **Semua yang khusus mesin ada di `.env`, semua yang khusus server ada di `deploy/vps/`.** Tidak ada langkah yang hanya ada di
+   kepala; langkah manual 10 Nov (Helipod) tercatat di CHECKPOINT dan akan dijadikan skrip.
+4. **Mundur itu murah:** EOD mengisi ulang jendela 5 hari terakhir (`VG_EOD_WINDOW_DAYS`), jadi kembali ke PC dalam ≤ 5 hari
+   bursa tidak kehilangan data harga/indeks.
+
+**Tahapan**
+
+| Tahap | Apa yang terjadi | Waktu kerja | Alat |
+|---|---|---|---|
+| A. Pre-flight | Di VPS kandidat: `curl -fsSL https://raw.githubusercontent.com/jaringan-dev/vektor-gauss-idx/main/scripts/vps_preflight.sh \| bash`. Ulangi 2–3 hari, jam berbeda. Wajib LOLOS (IDX via curl_cffi: halaman 200 + API JSON 200) | 2 menit/kali | **ADA** `scripts/vps_preflight.sh` (divalidasi 10 Nov: Helipod GAGAL, rumah LOLOS) |
+| B. Siapkan server | Dari PC: zona waktu, swap 4 GB, Postgres 16, venv, Caddy, `vg-web.service`, `.env` mode salinan (Telegram/healthcheck kosong) | ±20 menit tanpa ditunggui | **BELUM** — `scripts/provision_vps.sh user@ip` (meniru langkah Helipod 10 Nov) |
+| C. Isi salinan | Di `.env` PC: `VG_REPLICA_SSH=user@ip-baru`, lalu `bash scripts/sync_replica.sh` | ±25 menit (upload ±1 GB) | **ADA** |
+| D. Domain | Ganti record A `vektorgauss.biz.id` → IP baru di panel Helipod (TTL 300). Caddy mengambil sertifikat sendiri | 5 menit | manual (domain milik Anda s/d Nov 2027, tidak terikat VPS Helipod) |
+| E. Uji bayangan 3–5 hari bursa | VPS menjalankan `eod.sh` sendiri jam 19:15 **tanpa tunnel**, ke database terpisah `vektorgauss_shadow` (salinan semalam), Telegram mati. Paginya dibandingkan dengan PC: jumlah baris per tabel per hari, `run_log` tanpa `blocked`, baris `done` | 5 menit/hari | **BELUM** — mode bayangan di `sync_replica.sh` + `scripts/compare_shadow.sh` |
+| F. Promosi | Setelah EOD PC: sinkron terakhir → di VPS pasang `deploy/vps/crontab` (EOD 19:15, status 08:00, recorder 08:50, K7 bila masih ada) + isi Telegram/healthcheck/`gh` → di PC `Disable-ScheduledTask` ×4 dan kosongkan `VG_REPLICA_SSH` | ±15 menit | **BELUM** — `deploy/vps/crontab` + checklist promosi |
+| G. Mundur (kalau perlu) | `Enable-ScheduledTask` ×4 di PC; EOD malam itu mengisi ulang hari yang terlewat | 5 menit | — |
+
+**Jebakan yang sudah diketahui**
+- **Recorder WebSocket hanya boleh satu koneksi per akun** (close 4408): promosi dilakukan sore/malam, task recorder PC dimatikan
+  sebelum cron 08:50 VPS pertama.
+- **Kuota arjum dihitung per hari, bukan per mesin.** Uji bayangan memakai kuota lagi (±1–2 ribu call/EOD). Setelah ±6 Des paket
+  turun ke 1.000/hari → uji bayangan harus melewati pengambilan broker di VPS, atau dilakukan sebelum 6 Des.
+- **`curl-cffi` dikunci `<0.17`** (0.17.0 ditolak IDX). VPS baru otomatis ikut lewat `pyproject.toml`; pre-flight memakai versi yang sama.
+- **Backup** (`scripts/backup.sh` → GitHub Releases, repo PUBLIK) pindah ke VPS saat promosi: butuh `gh auth login` sebagai
+  `jaringan-dev`. Sebaiknya PR #2/#3 (backup terpisah + enkripsi) selesai sebelum itu.
+- **VPS Helipod berakhir ±8 Des** (auto-renew dimatikan 10 Nov). Kalau VPS lokal ketemu sebelum itu, Helipod dibiarkan habis;
+  tidak ada yang perlu dipindah darinya (semua bersumber dari PC).
 
 ---
 
@@ -29,6 +72,9 @@ Polanya jelas: **yang diblokir adalah ASN datacenter/cloud, bukan lokasi geograf
 (Biznet Gio, IDCloudHost, Dewaweb, Niagahoster, dll.) yang benar-benar dites** — semua masih kandidat di atas kertas.
 
 ### Protokol tes wajib sebelum komit ke paket bulanan/tahunan
+
+**Sejak 10 Nov cukup jalankan `scripts/vps_preflight.sh` (§0 tahap A).** Skrip itu mencakup langkah 2–3 di bawah dengan cara yang
+benar (curl_cffi; `curl` biasa dan `scripts/check_idx_access.sh` juga ditolak IDX dari rumah, jadi hasilnya tidak berarti).
 
 1. Sewa **paket termurah/tercepat batal** dulu (harian/jam kalau ada, atau bulanan dengan masa refund).
 2. SSH masuk, jalankan tes yang sama persis seperti waktu AWS/Oracle dites:
