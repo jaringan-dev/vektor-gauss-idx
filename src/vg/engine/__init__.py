@@ -1071,12 +1071,22 @@ def compute_day(session_date: date) -> ComputeSummary:
             "UPDATE signal_components SET computed_at = now() WHERE session_date = %s",
             (session_date,),
         )
-        # re-compute cleanly: drop this day's un-resolved probation tags, re-insert
-        cur.execute(
-            "DELETE FROM signal_log WHERE session_date = %s AND layer = 'probation' "
-            "AND ret_h5 IS NULL",
-            (session_date,),
-        )
+        # re-compute cleanly: drop this day's un-resolved probation tags, re-insert.
+        # A session before V2_TAGS_SINCE never gets v2 tags from compute (new clock), so its v2 rows can only be the in-sample
+        # history `backfill_tags_v2` wrote: they are NOT this recompute's to delete. Found 11 Nov 2026: the nightly K7 run
+        # (`broker-deep --compute`) recomputed 293 old days and silently erased that history (FOREIGN-INST2 869 -> 576 days).
+        if session_date < V2_TAGS_SINCE:
+            cur.execute(
+                "DELETE FROM signal_log WHERE session_date = %s AND layer = 'probation' "
+                "AND ret_h5 IS NULL AND NOT (tag = ANY(%s))",
+                (session_date, sorted(V2_TAGS)),
+            )
+        else:
+            cur.execute(
+                "DELETE FROM signal_log WHERE session_date = %s AND layer = 'probation' "
+                "AND ret_h5 IS NULL",
+                (session_date,),
+            )
         upsert_many(
             cur, "signal_log", ("session_date", "ticker", "tag", "layer", "close"),
             log_rows, conflict=("session_date", "ticker", "tag"),

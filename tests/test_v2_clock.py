@@ -91,6 +91,16 @@ def test_v2_tags_are_exactly_the_new_tags_the_engine_emits():
     assert new == set(engine.V2_TAGS)
 
 
+def test_a_recompute_of_an_old_session_never_deletes_the_backfilled_v2_history():
+    """11 Nov 2026: compute_day's clean-up DELETE removed every unresolved probation tag of the day, including the in-sample v2
+    rows backfill_tags_v2 had written; the nightly K7 recompute of 293 old days erased them (FOREIGN-INST2 869 -> 576 days)."""
+    src = (ROOT / "src" / "vg" / "engine" / "__init__.py").read_text(encoding="utf-8")
+    body = src[src.index("def compute_day"):src.index("def backfill_wash")]
+    deletes = re.findall(r'"DELETE FROM signal_log WHERE session_date = %s AND layer = \'probation\' "\s*"([^"]*)"', body)
+    assert any("NOT (tag = ANY(%s))" in d for d in deletes)                       # the pre-clock branch spares the v2 tags
+    assert "if session_date < V2_TAGS_SINCE:" in body and "sorted(V2_TAGS)" in body
+
+
 def test_backfill_inserts_without_updating_any_row():
     src = (ROOT / "src" / "vg" / "engine" / "__init__.py").read_text(encoding="utf-8")
     body = src[src.index("def backfill_tags_v2"):src.index("def _log(")]

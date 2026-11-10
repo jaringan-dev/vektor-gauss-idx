@@ -63,6 +63,14 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
   00:53 → 39 pola, s/d 27 Okt. Kesimpulan TETAP: tak satu pun lolos biaya (liquid: edge terbaik +0,2–0,65% vs biaya ±1,3%).
 - Catatan terbuka: edge berbasis RATA-RATA sensitif outlier (BROKER-ASING-DIST: rata2 5,2%, median 0,98%, maks +142%, saham tak
   likuid) → kandidat perbaikan: winsorize / median. Belum dikerjakan.
+### 11 Nov 06:xx — winsorize (`01f218e`) + BUG K7 menghapus riwayat v2 (diperbaiki di kode, riwayat BELUM dipulihkan)
+- Riset di-winsorize harian 1%/99% (matched + sesudah biaya; raw tidak). Snapshot 06:21 tersimpan. Kesimpulan tetap.
+- BUG: `compute_day` DELETE semua tag probation ret_h5 NULL → K7 `--compute` (293 hari malam ini) menghapus riwayat v2
+  in-sample (FOREIGN-INST2/DOM-RETAIL2/BROKER2-DOMISILI-KONFIRM 869 → 576 hari). Diperbaiki: sesi < V2_TAGS_SINCE tak menghapus V2_TAGS.
+  PERLU (sesudah C: lega): `vg backfill-tags-v2` → `vg backfill-outcomes2` → `vg research --save`.
+- ⚠ C: 8,7 GB bebas. `ext4.vhdx` 34,4 GB padahal isi WSL 24 GB: file temp Postgres (query riset ≈ +4 GB per run) membuat vhdx
+  membengkak dan tidak mengecil sendiri. JANGAN jalankan query berat (riset, backfill) sampai vhdx dipadatkan (butuh izin user +
+  `wsl --shutdown`, sebaiknya sebelum 08:55 recorder / sesudah 16:15). Penjaga: illiquid berhenti < 10 GB, backup < 8 GB.
 ▶ SEMUA LANGKAH RENCANA 10 NOV SELESAI. DI-PUSH 10 Nov ±23:55 (`80d932f..a7967ed`, diff dipindai: tanpa rahasia); clone Windows di-ff.
 - [x] K7 saham TIDAK likuid (pertanyaan user 23:3x): K7 hanya ambil likuid/sticky/radar → 533k saham-hari tanpa broker (2023: 0%
       saham tak likuid). KEPUTUSAN USER: ambil yang > Rp0,1 M/hari (±260.350 panggilan), format all_data → `broker_flows_full`.
