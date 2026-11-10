@@ -123,7 +123,9 @@ def test_the_k7_script_spends_the_weekend_budget_on_saturday_and_sunday_only():
     sh = (Path(__file__).resolve().parents[1] / "scripts" / "deep_backfill.sh").read_text(encoding="utf-8")
     assert 'DOW="$(date +%u)"' in sh and '[ "$DOW" -ge 6 ]' in sh
     assert 'BUDGET="${VG_DEEP_BUDGET_WEEKEND:-${VG_DEEP_BUDGET:-15000}}"' in sh      # weekend: its own budget, falling back to the weekday one
-    assert sh.count("--budget") == 1 and '--budget "$BUDGET"' in sh                    # the command uses the chosen value, not VG_DEEP_BUDGET directly
+    # K7 spends the chosen value; the illiquid pass after it only what K7 left of that same value (never VG_DEEP_BUDGET directly)
+    assert sh.count("--budget") == 2 and '--budget "$BUDGET"' in sh and '--budget "$LEFT"' in sh
+    assert 'LEFT=$(( BUDGET - ${USED:-$BUDGET} ))' in sh                                # unknown usage -> nothing left, never a second full budget
     # run the selection logic for real: Mon-Fri -> weekday budget, Sat/Sun -> weekend budget
     import subprocess
     snippet = 'if [ "$DOW" -ge 6 ]; then BUDGET="${VG_DEEP_BUDGET_WEEKEND:-${VG_DEEP_BUDGET:-15000}}"; else BUDGET="${VG_DEEP_BUDGET:-15000}"; fi; echo $BUDGET'
