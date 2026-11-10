@@ -60,9 +60,15 @@ dipasang di VPS (pemasangan SSH key ditolak pengaman; tes pakai password, hanya 
 KEPUTUSAN USER 10 Nov: **SKEMA HIBRIDA** (sudah bayar 1 bulan). Rancangan: Task EOD rumah 19:15 → `ssh -R 1080 vps` → eod.sh di
 VPS dengan `VG_IDX_PROXY=socks5h://127.0.0.1:1080` (hanya IDX lewat rumah; arjum/KSEI/Telegram langsung). Tanpa tunnel permanen.
 - [x] Langkah 2: `VG_IDX_PROXY` (config.py + idx.py, kedua jalur fetch; hint di pesan error) + .env.example + 2 tes; 1348 lolos.
-- [ ] Key `~/.ssh/vg_helipod` (WSL) → user menempel pubkey lewat panel Helipod (pemasangan oleh Claude ditolak pengaman).
-- [ ] Langkah 1: siapkan VPS (TZ Asia/Jakarta, swap 4 GB, postgres-16, python venv, clone repo publik).
-- [ ] Uji proxy sungguhan: `ssh -R 1080` + `vg` IDX 1 hari dari VPS.
+- [x] Key `~/.ssh/vg_helipod` (WSL) terpasang di VPS lewat konsol web Helipod (user login sendiri; panel tak punya menu SSH key).
+      Login: `ssh -i ~/.ssh/vg_helipod -o IdentitiesOnly=yes ubuntu@43.173.51.206` (sudo tanpa password).
+- [x] Langkah 1: TZ Asia/Jakarta, swap 4 GB, postgresql-16 aktif, python3.12-venv, repo di **/home/ubuntu/vektor-gauss**
+      (user `ubuntu`, bukan `vg`), `.venv` + `pip install -e .[dev,web]`. Tes: 1340 lolos, 8 GAGAL (tes halaman web watchlist +
+      pattern; versi paket & template identik dengan rumah → dugaan tes bergantung DB sungguhan) → cek ulang setelah restore DB.
+- [x] UJI PROXY: `ssh -R 127.0.0.1:1080` → VPS lewat tunnel tampil sebagai AS55701 (IP rumah). curl_cffi **0.16.3 → 200**
+      (halaman + API GetStockSummary, data 945 saham); **0.17.0 → 403** challenge (diulang 2×, IP sama). → `pyproject` dikunci
+      `curl-cffi>=0.7,<0.17` (`473e71e`). SKEMA HIBRIDA TERBUKTI BISA.
+- [ ] Uji `vg` sungguhan via tunnel (butuh DB di VPS → setelah langkah 3).
 - [ ] Langkah 3: pg_dump rumah (= backup tertunda) → restore VPS (= uji restore PR #4) + rsync data/ — butuh jendela waktu dari user.
 - [ ] Langkah 4-5: paralel 3-5 hari bursa (VPS tanpa Telegram) → cutover `~/vg-eod.sh`. K7 tetap di rumah sampai selesai.
 Riset lanjut (sudah disetujui 8 Nov): jumlah pemegang saham · skor keahlian broker · pembeli terbesar underwater.
