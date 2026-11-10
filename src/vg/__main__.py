@@ -285,6 +285,11 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
     rp.add_argument("--no-rebuild", action="store_true", help="reuse pattern_events from the last run")
 
+    rb = sub.add_parser("research-broker",
+                        help="the pre-registered broker test (net-buyer badge, 5-session BPI quintiles, BROKER-* tags) from 2023")
+    rb.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
+    rb.add_argument("--no-rebuild", action="store_true", help="reuse broker_test_events from the last run")
+
     cf = sub.add_parser("compare-flow",
                         help="can the running-trade recorder replace done-details? buy share per stock-day, complete days only (read-only)")
     cf.add_argument("--since", type=date.fromisoformat, default=None, help="first session (default: 30 days back)")
@@ -982,6 +987,20 @@ def main(argv: list[str] | None = None) -> int:
         for scope in ("all", "liquid"):
             print()
             print(_research.format_text(result, scope, "full"))
+        return 0
+
+    if args.cmd == "research-broker":
+        from . import broker_research as _br
+        from . import research as _research
+
+        result, counts = _br.run(reps=args.reps, rebuild=not args.no_rebuild)
+        if counts:
+            print("events: " + ", ".join(f"{k} {v:,}" for k, v in counts.items()))
+        for scope in ("liquid", "all"):
+            print()
+            print(_research.format_text(result, scope, "full"))
+        print()
+        print(_br.format_diagnostic(_br.diagnostic()))
         return 0
 
     if args.cmd == "research":

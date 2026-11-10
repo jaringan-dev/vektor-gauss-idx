@@ -150,6 +150,7 @@ stock-day disimpan di sana hanya bila lengkap (beli dan jual cocok dalam 1%).
 | Uji stop/target | `risk.py`, `risk_eval.py` | `risk-eval` | `analysis_snapshot` |
 | Apakah edge nyata | `research.py` | `research` | CI sadar-ketergantungan, FDR |
 | Uji badge dashboard | `pattern_research.py` (+ `web/patterns.py`, `research.py`) | `research-patterns` | `pattern_events` (riset saja, dibangun ulang tiap run) |
+| Uji broker pra-registrasi (🏦, BPI 5 sesi, BROKER-*) | `broker_research.py` (+ `web/patterns.py`, `research.py`) | `research-broker` | `broker_test_events` (riset saja, dibangun ulang tiap run) |
 | Musiman | `season.py` | `season` | statistik hari dan bulan |
 | Kalkulator posisi | `calc.py` | `calc` | ukuran lot, stop, target |
 

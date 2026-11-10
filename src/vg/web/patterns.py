@@ -196,7 +196,8 @@ TESTED = {
     "surge": "Tested 2020-2026 (122k cases): no edge after costs; vs similar stocks +0.08% in 5 days, not significant.",
     "comp": "Tested 2020-2026 (30k cases): no edge; vs similar stocks -0.02% in 5 days. "
             "With a volume surge on the same day: +0.42% vs similar stocks, still below costs and not steady over time.",
-    "net": "Not tested yet: the broker history needed for the test is still being filled.",
+    "net": "Tested 2023-2026 (28k liquid cases, pre-registered): no edge after costs; vs similar stocks +0.11% in 5 days, "
+           "not significant.",
 }
 
 

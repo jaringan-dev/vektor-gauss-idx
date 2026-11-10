@@ -136,7 +136,7 @@ def test_every_badge_tooltip_says_what_the_test_found():
          "surge": P.Surge(3.0, 5 * B)}
     got = {b["key"]: b["title"] for b in P.badges(p)}
     assert set(got) == {"surge", "comp", "net"}
-    assert "no edge after costs" in got["surge"] and "no edge" in got["comp"] and "Not tested yet" in got["net"]
+    assert "no edge after costs" in got["surge"] and "no edge" in got["comp"] and "no edge after costs" in got["net"]
 
 
 def test_crossing_share_and_its_note():

@@ -685,6 +685,15 @@ CREATE UNLOGGED TABLE IF NOT EXISTS pattern_events (
     PRIMARY KEY (session_date, ticker, tag)
 );
 
+-- Research only (`vg research-broker`, src/vg/broker_research.py): the PRE-REGISTERED broker test (CHECKPOINT.md, 8 Nov 2026). Every
+-- liquid stock-day from 2023-01-02 with a B-* label (🏦 net buyer, 5-session BPI quintile). Rebuilt whole on every run; not tags.
+CREATE UNLOGGED TABLE IF NOT EXISTS broker_test_events (
+    session_date DATE NOT NULL,
+    ticker       TEXT NOT NULL,
+    tag          TEXT NOT NULL,
+    PRIMARY KEY (session_date, ticker, tag)
+);
+
 -- The user's own watchlist, kept from the dashboard (/today). It starts EMPTY and is only ever filled by the user: nothing is added from
 -- configuration. VG_WATCHLIST in .env is a different thing (which stocks the nightly collection pulls tick data for).
 CREATE TABLE IF NOT EXISTS user_watchlist (

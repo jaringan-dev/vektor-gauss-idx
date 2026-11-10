@@ -5,6 +5,23 @@ Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: 
 
 ---
 
+## 2026-11-10 (Selasa)
+
+### ▶ Mulai dari sini — UJI PRA-REGISTRASI broker SEDANG DIKERJAKAN
+K7 fase liquid LENGKAP (805/805 hari, ~161 saham/hari 2023-24); fase full sisa 628 hari (~86k call, ~2-3 malam).
+- [x] a. `src/vg/broker_research.py` + tabel `broker_test_events` (sudah di DB via init-db) + `vg research-broker` + 6 tes +
+      ARCHITECTURE.md. BELUM di-commit.
+- [x] b. Run 10 Nov 11:16 (1m46s, RAM 389 MB, exit 0) → log `~/research-broker-20261110.log`.
+      **HASIL: TIDAK ADA KANDIDAT** (liquid, 2023-01-02..2026-10-26, net biaya semua negatif, q=1,00, folds+ 0%):
+      🏦 B-NETBUY n=27.815 netral +0,11 [-0,04,+0,25] net -1,02 · BPI-TOP netral -0,05 [-0,19,+0,10] ·
+      BPI-BOTTOM (cermin) netral +0,25 [+0,09,+0,40] = LEBIH BAIK dari TOP (kebalikan cerita) · 🏦+BPI-TOP netral -0,01 ·
+      BROKER-DOMISILI-KONFIRM netral +0,15 (nyata tapi < biaya) · ASING-AKUM/DIVERGEN ~0 · ASING-DIST n=22 (terlalu sedikit).
+      Diagnostik: BPI kuintil atas sedikit condong ke saham RAMAI (L5 22,9% vs L1 17,2%), bukan sepi → kekhawatiran audit tidak
+      terbukti. Kolom "brokers" = 20 di semua sel karena feed hanya simpan top-10 beli + top-10 jual (batas data).
+      Keputusan pra-registrasi → badge tetap deskriptif, kuota arjum murah (opsi E). Tooltip 🏦 di `web/patterns.py` TESTED
+      diperbarui; 1341 tes lolos. BELUM di-commit.
+Penyimpangan tercatat: entry = VWAP t+1 (outcome v2), BUKAN open t+1 — kolom `open` kosong 92-96% sebelum 2025 (keputusan 7 Nov).
+
 ## 2026-11-07 (Sabtu)
 
 ### ▶ Mulai dari sini
