@@ -10,7 +10,9 @@ dependencies = [
     # Impersonates Chrome's TLS/JA3 fingerprint. Required in practice: IDX's
     # Cloudflare challenges a plain httpx request and never clears it, even from a
     # residential IP. See src/vg/sources/idx.py.
-    "curl-cffi>=0.7",
+    # <0.17: 0.17.0's "chrome" fingerprint gets a 403 challenge from IDX even from the home IP (tested 10 Nov 2026 through the
+    # hybrid VPS tunnel: 0.17.0 403, 0.16.3 200). Test a new version against IDX before raising this cap.
+    "curl-cffi>=0.7,<0.17",
     # Phase B: parse the archived KSEI ownership-disclosure PDF forms.
     "pdfplumber>=0.11",
     # Typed, validated configuration (vg.config) and row validation before upsert (vg.schemas).
@@ -22,7 +24,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-cffi = ["curl-cffi>=0.7"]  # kept for back-compat; now already a core dep
+cffi = ["curl-cffi>=0.7,<0.17"]  # kept for back-compat; now already a core dep
 dev = [
     "pytest>=8",
     "ruff>=0.6",
