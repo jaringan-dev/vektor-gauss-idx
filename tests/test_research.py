@@ -169,6 +169,22 @@ def test_the_matched_edge_leaves_the_flagged_stocks_out_of_their_own_bucket():
     assert "avg(r5) AS m5" not in sql                                               # the old self-including bucket mean is gone
 
 
+def test_the_research_query_gets_more_sort_memory_for_its_own_transaction_only(monkeypatch):
+    """11 Nov 2026: at the server's 4 MB every sort spilled to temp files and WSL's disk on C: grew ~6 GB per run; at 128 MB the
+    query wrote ~0.5 GB of temp and the disk file did not grow (measured)."""
+    monkeypatch.delenv("VG_RESEARCH_WORK_MEM", raising=False)
+    assert rs.work_mem() == "128MB"
+    monkeypatch.setenv("VG_RESEARCH_WORK_MEM", "256MB")
+    assert rs.work_mem() == "256MB"
+    for bad in ("lots", "256", "1GB; DROP TABLE x", "999999MB"):
+        monkeypatch.setenv("VG_RESEARCH_WORK_MEM", bad)
+        assert rs.work_mem() == rs.WORK_MEM_DEFAULT
+    import inspect
+
+    src = inspect.getsource(rs.load_series)
+    assert "set_config('work_mem', %s, true)" in src                              # local to the transaction, a parameter, not SQL text
+
+
 def test_returns_are_clipped_each_day_before_the_matched_edge_but_the_raw_edge_is_not():
     sql = rs._sql()
     assert "percentile_cont(%(wlo)s)" in sql and "percentile_cont(%(whi)s)" in sql

@@ -70,7 +70,10 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
   SELESAI 07:15: vhdx dipadatkan user (skrip `compact_wsl.ps1`: fstrim → stop PG → shutdown → diskpart read-only; 34,4→28,3 GB),
   lalu backfill-tags-v2 → outcomes2 → research --save: v2 kembali 869 hari. Liquid: 15 pola nyata sebelum biaya, semua minus sesudah biaya.
   ⚠ Satu run riset membuat vhdx tumbuh lagi 28,3→34,8 GB (file temp Postgres). Riset Minggu di EOD = ±6 GB/minggu. Usul: work_mem
-  lebih besar untuk query riset dan/atau pemadatan bulanan. Menunggu keputusan user.
+  lebih besar untuk query riset dan/atau pemadatan bulanan. → USER pilih opsi 1, SELESAI: `research.load_series` set
+  `work_mem` 128 MB lokal transaksi (`VG_RESEARCH_WORK_MEM`). Diukur: 128 MB → temp 542 MB, 262 s, RSS PG puncak 1,58 GB;
+  256 MB → temp 280 MB, 217 s, RSS 2,29 GB (terlalu mepet RAM WSL 3,9 GB). vhdx TETAP 34,82 GB setelah 2 run (dulu +6 GB/run).
+  vhdx masih punya ±10 GB ruang kosong internal: pemadatan ulang opsional (C: 25,7 GB bebas).
 - ⚠ C: 8,7 GB bebas. `ext4.vhdx` 34,4 GB padahal isi WSL 24 GB: file temp Postgres (query riset ≈ +4 GB per run) membuat vhdx
   membengkak dan tidak mengecil sendiri. JANGAN jalankan query berat (riset, backfill) sampai vhdx dipadatkan (butuh izin user +
   `wsl --shutdown`, sebaiknya sebelum 08:55 recorder / sesudah 16:15). Penjaga: illiquid berhenti < 10 GB, backup < 8 GB.

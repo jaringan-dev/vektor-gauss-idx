@@ -338,11 +338,28 @@ GROUP BY 1, 2, 3
 """
 
 
+WORK_MEM_DEFAULT = "128MB"
+
+
+def work_mem() -> str:
+    """Per-operation sort/hash memory for the research query: VG_RESEARCH_WORK_MEM (e.g. 64MB, 256MB), default 128MB. Anything
+    that is not a plain size falls back to the default (it reaches Postgres as a parameter, never as SQL text)."""
+    import os
+    import re
+
+    v = os.environ.get("VG_RESEARCH_WORK_MEM", "").strip()
+    return v if re.fullmatch(r"\d{1,5}(kB|MB|GB)", v) else WORK_MEM_DEFAULT
+
+
 def load_series(source: str | None = None):
     """(calendar, rows, index_close). rows: [(tag, day, liquid, n, s_raw, s_neut, cost)]. `source`: see _sql."""
     from .db import connect
 
     with connect() as conn, conn.cursor() as cur:
+        # More sort/hash memory for THIS transaction only (11 Nov 2026). With the server default of 4 MB every sort of the
+        # ~1.2M stock-day rows spilled to temp files; one run wrote several GB inside WSL, and WSL's virtual disk on C: grew
+        # by ~6 GB per run without ever shrinking (C: filled up once). set_config(..., true) ends with the transaction.
+        cur.execute("SELECT set_config('work_mem', %s, true)", (work_mem(),))
         cur.execute("SELECT session_date FROM market_breadth2 ORDER BY session_date")
         calendar = [r[0] for r in cur.fetchall()]
         cur.execute(_sql(source), {"liq": LIQUID_VALUE_IDR, "cap": COST_CAP, "fee": FEE, "kappa": KAPPA, "qty": QTY_IDR,

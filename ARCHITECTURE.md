@@ -163,7 +163,7 @@ stock-day disimpan di sana hanya bila lengkap (beli dan jual cocok dalam 1%).
 | Evaluasi per tag | `engine/__init__.py`, `web/edge.py` | `eval` | edge terhadap universe, hit rate |
 | Paper trading | `paper.py` | `paper-update`, `paper-report` | `paper_trades` |
 | Uji stop/target | `risk.py`, `risk_eval.py` | `risk-eval` | `analysis_snapshot` |
-| Apakah edge nyata | `research.py` | `research` | CI sadar-ketergantungan, FDR (q untuk edge matched DAN sesudah biaya), pembanding leave-out (saham sebucket TANPA tag yang sama, sejak 11 Nov 2026), biaya per sinyal (komisi+pajak 0,4%, tick, impact), tanda pola berbasis harga (`PRICE_CONDITIONED`: momentum belum dinetralkan) |
+| Apakah edge nyata | `research.py` | `research` | CI sadar-ketergantungan, FDR (q untuk edge matched DAN sesudah biaya), pembanding leave-out (saham sebucket TANPA tag yang sama, sejak 11 Nov 2026), biaya per sinyal (komisi+pajak 0,4%, tick, impact), tanda pola berbasis harga (`PRICE_CONDITIONED`: momentum belum dinetralkan), return 5 hari di-winsorize harian 1%/99% (matched & sesudah biaya). Query-nya memakai `work_mem` 128 MB khusus transaksinya (`VG_RESEARCH_WORK_MEM`): dengan 4 MB bawaan, file temp membuat disk WSL di C: tumbuh ±6 GB per run |
 | Uji badge dashboard | `pattern_research.py` (+ `web/patterns.py`, `research.py`) | `research-patterns` | `pattern_events` (riset saja, dibangun ulang tiap run) |
 | Uji broker pra-registrasi (🏦, BPI 5 sesi, BROKER-*) | `broker_research.py` (+ `web/patterns.py`, `research.py`) | `research-broker` | `broker_test_events` (riset saja, dibangun ulang tiap run) |
 | Baca ulang arsip mentah | `reparse.py` | `reparse` | laporan cocok/beda/hilang/rusak per sumber (hanya baca) |
