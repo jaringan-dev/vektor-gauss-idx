@@ -67,7 +67,10 @@ Backup terakhir 3 Nov, tak terenkripsi, repo publik, belum uji restore.
 - Riset di-winsorize harian 1%/99% (matched + sesudah biaya; raw tidak). Snapshot 06:21 tersimpan. Kesimpulan tetap.
 - BUG: `compute_day` DELETE semua tag probation ret_h5 NULL → K7 `--compute` (293 hari malam ini) menghapus riwayat v2
   in-sample (FOREIGN-INST2/DOM-RETAIL2/BROKER2-DOMISILI-KONFIRM 869 → 576 hari). Diperbaiki: sesi < V2_TAGS_SINCE tak menghapus V2_TAGS.
-  PERLU (sesudah C: lega): `vg backfill-tags-v2` → `vg backfill-outcomes2` → `vg research --save`.
+  SELESAI 07:15: vhdx dipadatkan user (skrip `compact_wsl.ps1`: fstrim → stop PG → shutdown → diskpart read-only; 34,4→28,3 GB),
+  lalu backfill-tags-v2 → outcomes2 → research --save: v2 kembali 869 hari. Liquid: 15 pola nyata sebelum biaya, semua minus sesudah biaya.
+  ⚠ Satu run riset membuat vhdx tumbuh lagi 28,3→34,8 GB (file temp Postgres). Riset Minggu di EOD = ±6 GB/minggu. Usul: work_mem
+  lebih besar untuk query riset dan/atau pemadatan bulanan. Menunggu keputusan user.
 - ⚠ C: 8,7 GB bebas. `ext4.vhdx` 34,4 GB padahal isi WSL 24 GB: file temp Postgres (query riset ≈ +4 GB per run) membuat vhdx
   membengkak dan tidak mengecil sendiri. JANGAN jalankan query berat (riset, backfill) sampai vhdx dipadatkan (butuh izin user +
   `wsl --shutdown`, sebaiknya sebelum 08:55 recorder / sesudah 16:15). Penjaga: illiquid berhenti < 10 GB, backup < 8 GB.
