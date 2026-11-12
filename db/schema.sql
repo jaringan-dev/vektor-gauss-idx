@@ -449,6 +449,10 @@ CREATE TABLE IF NOT EXISTS signal_snapshot (
     ret2_at         TIMESTAMPTZ,
     PRIMARY KEY (session_date, ticker, tag)
 );
+-- The signal ruleset that produced the row (audit BL-01, 12 Nov 2026): src/vg/ruleset.py RULESET_VERSION and the sha256 fingerprint of every
+-- threshold, window and tag-producing function at that moment. NULL = captured before this was recorded (sessions 9-11 Nov 2026 and earlier).
+ALTER TABLE signal_snapshot ADD COLUMN IF NOT EXISTS ruleset_version TEXT;
+ALTER TABLE signal_snapshot ADD COLUMN IF NOT EXISTS ruleset_hash    TEXT;
 
 -- Real free float per issuer per month, from the monthly registry report (LBRE) each company files with IDX (src/vg/freefloat.py,
 -- `vg collect-free-float`). free_float_shares excludes controller, affiliates, treasury, lock-up etc. (listing rule I-A).
