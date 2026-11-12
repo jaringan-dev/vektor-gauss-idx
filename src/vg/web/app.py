@@ -868,7 +868,10 @@ def _research_row(tag: str, r: dict) -> dict:
             "folds_pos": "-" if r.get("folds_pos") is None else f"{r['folds_pos'] * 100:.0f}%",
             "folds_pos_neut": "-" if r.get("folds_pos_neut") is None else f"{r['folds_pos_neut'] * 100:.0f}%",
             "price_conditioned": bool(r.get("price_conditioned")), "folds": folds, "regimes": regimes,
-            "strength": r["strength"], "candidate": r["strength"].startswith("Candidate")}
+            "strength": r["strength"], "candidate": r["strength"].startswith("Candidate"),
+            "signal": r.get("signal"), "economics": r.get("economics"), "avoid": bool(r.get("avoid")),
+            "avoid_value": fmt.pct_plain(r["avoid_value"], 2) if r.get("avoid_value") is not None else None,
+            "q_neg": "-" if r.get("q_neg") is None else f"{r['q_neg']:.2f}"}
 
 
 @app.get("/research", response_class=HTMLResponse)
@@ -884,6 +887,7 @@ def research_page(scope: str = "all", sample: str = "full") -> HTMLResponse:
         for r in rows:
             counts[r["strength"]] = counts.get(r["strength"], 0) + 1
         ctx.update(rows=rows, counts=counts, n_patterns=len(rows), n_candidates=sum(1 for r in rows if r["candidate"]),
+                   n_avoid=sum(1 for r in rows if r["avoid"]), n_signal=sum(1 for r in rows if (r.get("signal") or "").startswith("Yes")),
                    computed_at=computed.strftime("%d %b %Y %H:%M") if computed else None, params=payload["params"],
                    window=payload["window"], forward_since=payload.get("forward_since"),
                    has_forward=bool(payload["results"].get(scope, {}).get("forward")))

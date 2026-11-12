@@ -6,12 +6,15 @@ day. That number hides four problems, and this module measures each one:
   K10  Signals on the same day (and overlapping 5-day windows on neighbouring days) are not independent, so `n` overstates the
        evidence. A circular BLOCK BOOTSTRAP over trading days gives confidence intervals that respect that dependence, and
        Benjamini-Hochberg turns the p-values of ~26 patterns into false-discovery-controlled q-values (test 26 patterns and
-       a couple will look good by luck). Two q-values: on the matched edge (is the pattern more than luck at all?) and on the
-       after-cost edge (does it pay?).
+       a couple will look good by luck). Three q-values: on the matched edge (is the pattern more than luck at all?), on the
+       after-cost edge (does it pay?) and on the NEGATIVE side of the matched edge (does it reliably underperform? an avoid-signal).
+       Statistical significance and economic viability are two separate verdict lines (`layers`); the economic one needs the after-cost
+       edge to clear HURDLE_NET.
   K11  A pattern can "work" only because it flags small or illiquid stocks that move more. Each signal is compared with the
        average 5-day return of the stocks in the SAME size x liquidity bucket on the same day (25 buckets) that do NOT carry the
-       same tag (leave-out, 11 Nov 2026), not with the whole universe. (Beta, sector and past returns are not neutralised:
-       sectors need the K9 map; PRICE_CONDITIONED lists the patterns whose rule itself depends on the 5-day price move.)
+       same tag (leave-out, 11 Nov 2026), not with the whole universe. (Beta, sector and past returns are not neutralised yet; a
+       sector map exists since the audit of 13 Nov 2026 (`tickers.sector`, 98.7% of tagged stocks) and neutralising it is planned;
+       PRICE_CONDITIONED lists the patterns whose rule itself depends on the 5-day price move.)
   K12  Walk-forward view: the edge in consecutive half-year folds (the last 10 trading days of every fold are purged so
        neighbouring folds do not share overlapping return windows), and by market regime (COMPOSITE 60-day trend up/flat/down).
   K13  Costs are not one flat number: each signal pays the commission, the tick-size spread, and a square-root market-impact
@@ -41,7 +44,9 @@ PRICE_CONDITIONED = frozenset({
     "AKUM-ASING", "DISTRIBUSI-ASING", "MARKUP", "MARKDOWN", "KSEI-KONFIRM", "KSEI-DIVERGEN", "KSEI2-KONFIRM", "KSEI2-DIVERGEN",
     "TIKET-BESAR-AKUM", "TIKET-KECIL-MARKUP", "BROKER-ASING-AKUM", "BROKER-ASING-DIST", "BROKER2-ASING-AKUM", "BROKER2-ASING-DIST",
 })
-Q_MAX = 0.10              # false-discovery line for both q-values
+Q_MAX = 0.10              # false-discovery line for the q-values
+HURDLE_NET = 0.005        # economic hurdle (13 Nov 2026): a pattern only "pays" if its average trade clears at least +0.5% AFTER costs, on top of
+                          # a positive interval and a q below Q_MAX; an assumption to argue with, not a measurement
 WINSOR = 0.01             # daily cross-sectional clip of 5-day returns for the matched / after-cost edges (1st and 99th percentile)
 KAPPA = 0.5               # market-impact coefficient (square-root law); an assumption, stated on the page
 QTY_IDR = 100_000_000     # assumed order size per signal
@@ -98,17 +103,20 @@ def percentile(sorted_vals: list[float], q: float) -> float:
 
 
 def interval(sums: list[float], counts: list[float], *, null: float = 0.0, block: int = BLOCK, reps: int = REPS, seed: int = SEED) -> dict:
-    """Point estimate, (1-ALPHA) bootstrap interval, and one-sided p for H0: mean <= `null`."""
+    """Point estimate, (1-ALPHA) bootstrap interval, and the two one-sided p-values: `p` for H0: mean <= `null` (is the edge
+    positive?) and `p_neg` for H0: mean >= `null` (is it NEGATIVE? added 13 Nov 2026: a significantly negative edge used to be
+    invisible because only the positive side was ever tested)."""
     total_n = sum(counts)
     if total_n <= 0:
-        return {"point": None, "lo": None, "hi": None, "p": None}
+        return {"point": None, "lo": None, "hi": None, "p": None, "p_neg": None}
     point = sum(sums) / total_n
     boot = sorted(block_bootstrap(sums, counts, block=block, reps=reps, seed=seed))
     if not boot:
-        return {"point": point, "lo": None, "hi": None, "p": None}
+        return {"point": point, "lo": None, "hi": None, "p": None, "p_neg": None}
     below = sum(1 for b in boot if b <= null)
+    above = sum(1 for b in boot if b >= null)
     return {"point": point, "lo": percentile(boot, ALPHA / 2), "hi": percentile(boot, 1 - ALPHA / 2),
-            "p": (below + 1) / (len(boot) + 1)}
+            "p": (below + 1) / (len(boot) + 1), "p_neg": (above + 1) / (len(boot) + 1)}
 
 
 def bh_qvalues(pvals: list[float | None]) -> list[float | None]:
@@ -217,22 +225,69 @@ def round_trip_cost(price: float, value: float, atr: float | None, *, fee: float
 # Verdict
 # ---------------------------------------------------------------------------------------
 
+def _thin(r: dict) -> bool:
+    return r["n"] < 100 or r["days"] < 40
+
+
+def pays(r: dict) -> bool:
+    """The ECONOMIC test, separate from the statistical one: after modelled costs the edge is positive with its whole interval,
+    survives testing many patterns, is at least HURDLE_NET on average, and was positive in at least 70% of the half-years."""
+    net = r["edge_net"]
+    q, pos = r.get("q_net"), r.get("folds_pos")
+    return (not _thin(r) and net.get("lo") is not None and net["lo"] > 0 and q is not None and q < Q_MAX
+            and (net.get("point") or 0) >= HURDLE_NET and (pos or 0) >= 0.7)
+
+
+def signal_exists(r: dict) -> bool:
+    """The STATISTICAL test: the matched edge (before costs) is above zero with its whole interval AND still below Q_MAX after
+    correcting for testing many patterns. A missing q-value is never a pass (it used to be, before 13 Nov 2026)."""
+    neut, qn = r["edge_neut"], r.get("q_neut")
+    return not _thin(r) and neut.get("lo") is not None and neut["lo"] > 0 and qn is not None and qn < Q_MAX
+
+
 def strength(r: dict) -> str:
     """One plain label from the measured pieces; thresholds are written here so they can be argued with."""
-    if r["n"] < 100 or r["days"] < 40:
+    if _thin(r):
         return "Too little data"
-    net, neut, raw = r["edge_net"], r["edge_neut"], r["edge_raw"]
-    q, pos = r.get("q_net"), r.get("folds_pos")
-    if net["lo"] is not None and net["lo"] > 0 and q is not None and q < Q_MAX and (pos or 0) >= 0.7:
+    neut, raw = r["edge_neut"], r["edge_raw"]
+    if pays(r):
         return "Candidate: survives costs, factors and time"
     if neut["lo"] is not None and neut["lo"] > 0:
-        qn = r.get("q_neut")
-        if qn is not None and qn >= Q_MAX:              # (11 Nov 2026) before this, "real" was never corrected for testing many patterns
+        if not signal_exists(r):                        # (11 Nov 2026) "real" must survive testing many patterns; (13 Nov) a missing q fails
             return "Weak: may be luck among many patterns"
         return "Real but too small to pay the costs"
     if raw["lo"] is not None and raw["lo"] > 0:
         return "Mostly a size or liquidity effect"
     return "No evidence of an edge"
+
+
+def layers(r: dict) -> tuple[str, str]:
+    """The verdict in two separate sentences, so statistical significance is never read as financial viability:
+    (does a signal exist before costs?, does it pay after costs?)."""
+    if _thin(r):
+        return "Too little data to say", "Too little data to say"
+    if signal_exists(r):
+        signal = "Yes: the matched edge is above zero, even after correcting for testing many patterns"
+    elif r["edge_neut"].get("lo") is not None and r["edge_neut"]["lo"] > 0:
+        signal = "Maybe: above zero, but could be luck among the many patterns tested"
+    else:
+        signal = "Not shown"
+    net = r["edge_net"].get("point")
+    if pays(r):
+        econ = f"Pays: {net * 100:+.2f}% per trade after costs, with a positive range and in most periods"
+    else:
+        econ = "Does not pay" + (f": {net * 100:+.2f}% per trade after costs (needs at least {HURDLE_NET * 100:.1f}%, a positive range and most periods positive)"
+                                 if net is not None else "")
+    return signal, econ
+
+
+def avoid_signal(r: dict) -> bool:
+    """Reliable AVOID-signal: stocks carrying this pattern underperform their size/liquidity-matched peers, with the whole
+    interval below zero, surviving the correction for testing many patterns (q_neg), and in at least 70% of the half-years.
+    Before costs on purpose: avoiding a stock costs nothing, so the question is only whether the shortfall is real."""
+    neut = r["edge_neut"]
+    return (not _thin(r) and neut.get("hi") is not None and neut["hi"] < 0 and r.get("q_neg") is not None
+            and r["q_neg"] < Q_MAX and (r.get("folds_neg_neut") or 0) >= 0.7)
 
 
 def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, block: int = BLOCK, reps: int = REPS) -> dict:
@@ -263,14 +318,21 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
         # so far, which says nothing about whether the pattern itself is stable).
         valid_neut = [f for f in fold_edges(days, a["neut"], n) if f["edge"] is not None]
         r["folds_pos_neut"] = (sum(1 for f in valid_neut if f["edge"] > 0) / len(valid_neut)) if valid_neut else None
+        r["folds_neg_neut"] = (sum(1 for f in valid_neut if f["edge"] < 0) / len(valid_neut)) if valid_neut else None
+        r["p_neg"] = r["edge_neut"]["p_neg"]
         out[tag] = r
     tags = list(out)
     for tag, q in zip(tags, bh_qvalues([out[t]["p_net"] for t in tags])):
         out[tag]["q_net"] = q
     for tag, q in zip(tags, bh_qvalues([out[t]["p_neut"] for t in tags])):   # is the matched edge itself more than luck?
         out[tag]["q_neut"] = q
+    for tag, q in zip(tags, bh_qvalues([out[t]["p_neg"] for t in tags])):    # is the matched edge significantly NEGATIVE?
+        out[tag]["q_neg"] = q
     for r in out.values():
         r["strength"] = strength(r)
+        r["signal"], r["economics"] = layers(r)
+        r["avoid"] = avoid_signal(r)
+        r["avoid_value"] = -r["edge_neut"]["point"] if r["avoid"] else None     # the average shortfall avoided per 5-day trade, before costs
     return out
 
 
@@ -393,7 +455,7 @@ def run(forward_since: date | None, *, reps: int = REPS, source: str | None = No
                     "forward_since": forward_since.isoformat() if forward_since else None,
                     "params": {"block": BLOCK, "reps": reps, "embargo": EMBARGO, "fold": "half-year", "regime_window": REGIME_WINDOW,
                                "regime_band": REGIME_BAND, "fee": FEE, "kappa": KAPPA, "qty_idr": QTY_IDR, "alpha": ALPHA,
-                               "winsor": WINSOR},
+                               "winsor": WINSOR, "hurdle_net": HURDLE_NET},
                     "results": {}}
     for scope in ("all", "liquid"):
         for window, since in (("full", None), ("forward", forward_since)):
@@ -444,6 +506,7 @@ def format_text(result: dict, scope: str = "all", window: str = "full") -> str:
         fp = "-" if r.get("folds_pos") is None else f"{r['folds_pos'] * 100:.0f}%"
         qn = "-" if r.get("q_neut") is None else f"{r['q_neut']:.2f}"
         mom = " (price-based)" if r.get("price_conditioned") else ""
+        avoid = f" [AVOID-SIGNAL: matched shortfall {r['avoid_value'] * 100:.2f}% per trade]" if r.get("avoid") else ""
         lines.append(f"{tag:26} {r['n']:7d} {r['days']:5d} {cell(r['edge_raw']):>24} {cell(r['edge_neut']):>24} {qn:>5} "
-                     f"{cell(r['edge_net']):>24} {q:>6} {fp:>6}  {r['strength']}{mom}")
+                     f"{cell(r['edge_net']):>24} {q:>6} {fp:>6}  {r['strength']}{mom}{avoid}")
     return "\n".join(lines)

@@ -225,7 +225,7 @@ _T = [
          how="Days that had at least one signal ÷ 5."),
     Term("neutral_edge", "Size- and liquidity-matched edge", "The edge when each flagged stock is compared with stocks of the same size and the same liquidity on the same day, "
          "instead of with the whole market. It removes the effect of simply flagging small, jumpy stocks.", "research",
-         caveat="Beta and sector are not removed (sectors need a map we do not have yet)."),
+         caveat="Beta, sector and past-return (momentum) effects are not removed yet; a sector map exists and neutralising it is planned."),
     Term("net_edge", "Edge after modelled costs", "The matched edge minus a cost estimated for each signal: commission, the tick-size spread, and market impact that grows when the stock "
          "is thin or volatile (assuming an order of Rp100 million).", "research",
          caveat="The impact term is an assumption, not a measurement."),

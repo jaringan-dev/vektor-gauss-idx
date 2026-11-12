@@ -138,10 +138,11 @@ def test_strength_ladder():
     assert rs.strength(_res(n=50)) == "Too little data" and rs.strength(_res(days=10)) == "Too little data"
     assert rs.strength(_res()) == "No evidence of an edge"
     assert rs.strength(_res(edge_raw={"lo": 0.002})) == "Mostly a size or liquidity effect"
-    assert rs.strength(_res(edge_raw={"lo": 0.002}, edge_neut={"lo": 0.001})) == "Real but too small to pay the costs"
-    assert rs.strength(_res(edge_neut={"lo": 0.001}, edge_net={"lo": 0.001}, q_net=0.03, folds_pos=0.8)).startswith("Candidate")
-    assert rs.strength(_res(edge_neut={"lo": 0.001}, edge_net={"lo": 0.001}, q_net=0.03, folds_pos=0.5)) == "Real but too small to pay the costs"
-    assert rs.strength(_res(edge_neut={"lo": 0.001}, edge_net={"lo": 0.001}, q_net=0.5, folds_pos=0.9)) == "Real but too small to pay the costs"
+    assert rs.strength(_res(edge_raw={"lo": 0.002}, edge_neut={"lo": 0.001}, q_neut=0.02)) == "Real but too small to pay the costs"
+    good_net = {"lo": 0.001, "point": 0.008}
+    assert rs.strength(_res(edge_neut={"lo": 0.001}, q_neut=0.02, edge_net=good_net, q_net=0.03, folds_pos=0.8)).startswith("Candidate")
+    assert rs.strength(_res(edge_neut={"lo": 0.001}, q_neut=0.02, edge_net=good_net, q_net=0.03, folds_pos=0.5)) == "Real but too small to pay the costs"
+    assert rs.strength(_res(edge_neut={"lo": 0.001}, q_neut=0.02, edge_net=good_net, q_net=0.5, folds_pos=0.9)) == "Real but too small to pay the costs"
     # 11 Nov 2026: "real" must also survive testing many patterns on the matched edge itself
     assert rs.strength(_res(edge_neut={"lo": 0.001}, q_neut=0.04)) == "Real but too small to pay the costs"
     assert rs.strength(_res(edge_neut={"lo": 0.001}, q_neut=0.30)) == "Weak: may be luck among many patterns"
@@ -228,3 +229,73 @@ def test_text_report_lists_every_pattern():
     res = {"window": ["a", "b"], "results": {"all": {"full": rs.analyze(days, {"X": _tag(rng, 0.0, 0.01, days=400)}, {}, reps=100)}}}
     text = rs.format_text(res)
     assert "X " in text and "No evidence of an edge" in text and "neutral" in text
+
+
+# ---- audit stage 3 (13 Nov 2026): economic hurdle, a missing q is never a pass, negative side, two-layer verdict --------------
+
+def test_a_missing_q_value_is_never_a_pass():
+    # before 13 Nov a matched edge with q_neut = None was labelled "Real but too small"; now it cannot be called real
+    assert rs.strength(_res(edge_neut={"lo": 0.001})) == "Weak: may be luck among many patterns"
+    assert rs.signal_exists(_res(edge_neut={"lo": 0.001})) is False
+    assert rs.signal_exists(_res(edge_neut={"lo": 0.001}, q_neut=0.02)) is True
+    assert rs.signal_exists(_res(n=50, edge_neut={"lo": 0.001}, q_neut=0.02)) is False          # too little data
+
+
+def test_the_economic_hurdle_is_separate_from_statistical_significance():
+    base = dict(edge_neut={"lo": 0.001}, q_neut=0.02, q_net=0.03, folds_pos=0.9)
+    assert rs.pays(_res(edge_net={"lo": 0.0005, "point": rs.HURDLE_NET}, **base)) is True
+    tiny = _res(edge_net={"lo": 0.0005, "point": 0.003}, **base)                                # positive range, q ok, folds ok, but +0.3% < 0.5%
+    assert rs.pays(tiny) is False and not rs.strength(tiny).startswith("Candidate")
+    assert rs.strength(tiny) == "Real but too small to pay the costs"                           # the statistical layer still says "real"
+    assert rs.pays(_res(edge_net={"lo": -0.001, "point": 0.02}, **base)) is False
+
+
+def test_the_two_verdict_lines_never_let_significance_pass_for_viability():
+    signal, econ = rs.layers(_res(edge_neut={"lo": 0.001}, q_neut=0.02, edge_net={"lo": -0.04, "point": -0.047}))
+    assert signal.startswith("Yes") and econ.startswith("Does not pay") and "-4.70%" in econ and "0.5%" in econ
+    signal, econ = rs.layers(_res(edge_neut={"lo": 0.001}, q_neut=0.02, edge_net={"lo": 0.01, "point": 0.02}, q_net=0.01, folds_pos=0.9))
+    assert signal.startswith("Yes") and econ.startswith("Pays") and "+2.00%" in econ
+    assert rs.layers(_res(edge_neut={"lo": 0.001}, q_neut=0.4))[0].startswith("Maybe")
+    assert rs.layers(_res())[0] == "Not shown" and rs.layers(_res(n=10)) == ("Too little data to say", "Too little data to say")
+    assert "None" not in rs.layers(_res(edge_net={"lo": None, "point": None}))[1]
+
+
+def test_interval_reports_the_negative_side_too():
+    rng = random.Random(8)
+    n = [3.0] * 400
+    neg = rs.interval([3 * (-0.02 + rng.gauss(0, 0.01)) for _ in n], n, reps=400)
+    assert neg["hi"] < 0 and neg["p_neg"] < 0.01 and neg["p"] > 0.9
+    pos = rs.interval([3 * (0.02 + rng.gauss(0, 0.01)) for _ in n], n, reps=400)
+    assert pos["p"] < 0.01 and pos["p_neg"] > 0.9
+    assert rs.interval([0.0] * 5, [0.0] * 5)["p_neg"] is None
+
+
+def test_avoid_signal_needs_a_whole_interval_below_zero_a_corrected_q_and_consistent_folds():
+    ok = _res(edge_neut={"hi": -0.001, "point": -0.003}, q_neg=0.02, folds_neg_neut=0.9)
+    assert rs.avoid_signal(ok) is True
+    assert rs.avoid_signal(_res(edge_neut={"hi": 0.001, "point": -0.003}, q_neg=0.02, folds_neg_neut=0.9)) is False   # interval touches zero
+    assert rs.avoid_signal(_res(edge_neut={"hi": -0.001}, q_neg=0.4, folds_neg_neut=0.9)) is False                     # lost among many patterns
+    assert rs.avoid_signal(_res(edge_neut={"hi": -0.001}, q_neg=0.02, folds_neg_neut=0.4)) is False                    # not consistent
+    assert rs.avoid_signal(_res(edge_neut={"hi": -0.001})) is False                                                    # a missing q is never a pass
+    assert rs.avoid_signal(_res(n=50, edge_neut={"hi": -0.001}, q_neg=0.02, folds_neg_neut=1.0)) is False
+
+
+def test_analyze_flags_a_reliably_negative_pattern_as_an_avoid_signal_and_not_a_buy():
+    rng = random.Random(21)
+    days = _days(700)
+    per = {"BAD": _tag(rng, -0.01, 0.005), "REAL": _tag(rng, 0.03, 0.005), "NOISE": _tag(rng, 0.0, 0.005)}
+    out = rs.analyze(days, per, {}, reps=300)
+    bad = out["BAD"]
+    assert bad["avoid"] is True and bad["avoid_value"] == pytest.approx(0.01, abs=0.003) and bad["q_neg"] < 0.05 and bad["folds_neg_neut"] == 1.0
+    assert bad["strength"] == "No evidence of an edge"                       # never promoted to a buy verdict
+    assert out["REAL"]["avoid"] is False and out["REAL"]["avoid_value"] is None      # (a zero-edge pattern can be flagged by luck at the FDR rate: not asserted)
+    assert not out["NOISE"]["strength"].startswith("Candidate")
+    assert out["REAL"]["signal"].startswith("Yes") and out["REAL"]["economics"].startswith("Pays")
+    assert out["BAD"]["economics"].startswith("Does not pay")
+
+
+def test_the_cli_text_marks_avoid_signals():
+    rng = random.Random(21)
+    res = rs.analyze(_days(700), {"BAD": _tag(rng, -0.01, 0.005)}, {}, reps=200)
+    text = rs.format_text({"window": ["a", "b"], "results": {"all": {"full": res}}}, "all", "full")
+    assert "AVOID-SIGNAL" in text and "None" not in text

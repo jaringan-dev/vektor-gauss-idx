@@ -423,7 +423,7 @@ def test_research_page_reports_survivors_and_labels_everything_else(client, monk
     assert r.status_code == 200
     for needle in ("Do any of the patterns have an edge that survives scrutiny?", "1 of 2</b> patterns survive all of it",
                    "Candidate: survives costs, factors and time", "No evidence of an edge", "Matched edge", "After costs",
-                   'href="/pattern/BROKER2-ASING-AKUM"', "not a forward test", "Not removed: beta, sector and past-return",
+                   'href="/pattern/BROKER2-ASING-AKUM"', "not a forward test", "Not removed yet: beta, sector and past-return",
                    "q matched", "Folds + matched", "do <i>not</i> carry the same pattern"):
         assert needle in r.text, needle
     assert 'href="/research?scope=liquid&amp;sample=full"' in r.text

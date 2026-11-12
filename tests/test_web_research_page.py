@@ -1,0 +1,64 @@
+"""The /research page after audit stage 3: Exploratory status, separate Signal / Pays lines, avoid-signal badge, no stale sector text."""
+
+from __future__ import annotations
+
+import datetime as dt
+import random
+from datetime import date, timedelta
+
+import pytest
+
+pytest.importorskip("psycopg")
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from vg import research as rs
+from vg.web import app as webapp
+
+from .test_web_home import client  # noqa: F401 — the shared page-test fixture
+
+
+def _payload():
+    rng = random.Random(21)
+    days = [date(2023, 1, 2) + timedelta(days=i) for i in range(1000) if (date(2023, 1, 2) + timedelta(days=i)).weekday() < 5][:700]
+
+    def tag(mean, cost):
+        n = [6.0] * len(days)
+        raw = [6 * (mean + rng.gauss(0, 0.007)) for _ in days]
+        return {"n": n, "raw": raw, "neut": list(raw), "cost": [6 * cost] * len(days)}
+
+    res = rs.analyze(days, {"GOOD-PAYS": tag(0.03, 0.005), "REAL-COSTLY": tag(0.004, 0.017), "BAD-AVOID": tag(-0.01, 0.005)}, {}, reps=200)
+    params = {"block": 5, "reps": 200, "embargo": 10, "fold": "half-year", "regime_window": 60, "regime_band": 0.03, "fee": 0.004,
+              "kappa": 0.5, "qty_idr": 100_000_000, "alpha": 0.05, "winsor": 0.01, "hurdle_net": rs.HURDLE_NET}
+    return {"window": ["2023-01-02", "2025-09-30"], "forward_since": None, "params": params, "results": {"all": {"full": res}, "liquid": {"full": res}}}
+
+
+def test_page_states_status_separates_signal_from_pays_and_flags_the_avoid_signal(client, monkeypatch):
+    monkeypatch.setattr(webapp, "_research_snapshot", lambda: (_payload(), dt.datetime(2026, 11, 13, 9, 0)))
+    r = client.get("/research")
+    assert r.status_code == 200
+    for needle in ("Exploratory", "separately for every pattern", "a statistically significant edge of a tenth of a percent",
+                   "<b>Signal:</b>", "<b>Pays:</b>", "Does not pay", "Pays: ", "Avoid-signal", "reliable shortfall",
+                   "At least 0.5%", "retail short selling is not available", "a sector map exists"):
+        if needle == "At least 0.5%":
+            needle = "of at least 0.5% per trade after costs"
+        assert needle in r.text, needle
+    assert "we do not have yet" not in r.text and "None" not in r.text.split("<tbody>", 1)[-1].split("</tbody>", 1)[0]
+
+
+def test_page_counts_signal_pays_and_avoid_in_the_headline(client, monkeypatch):
+    monkeypatch.setattr(webapp, "_research_snapshot", lambda: (_payload(), dt.datetime(2026, 11, 13, 9, 0)))
+    t = client.get("/research").text
+    assert "of 3 yes)" in t and "1 pattern shows a reliable shortfall" in t
+
+
+def test_a_snapshot_saved_before_the_new_fields_still_renders(client, monkeypatch):
+    p = _payload()
+    for res in p["results"].values():
+        for r in res["full"].values():
+            for k in ("signal", "economics", "avoid", "avoid_value", "q_neg", "p_neg", "folds_neg_neut"):
+                r.pop(k, None)
+    p["params"].pop("hurdle_net")
+    monkeypatch.setattr(webapp, "_research_snapshot", lambda: (p, dt.datetime(2026, 11, 3, 9, 0)))
+    r = client.get("/research")
+    assert r.status_code == 200 and "Exploratory" in r.text and "<b>Signal:</b>" not in r.text and "Avoid-signal: " not in r.text
