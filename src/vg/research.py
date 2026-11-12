@@ -383,9 +383,14 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
 # market_breadth2; the size x liquidity neutral edge reads every traded stock-day's v2 return from ret2_daily, so a signal and
 # its bucket are measured with one formula. (Before: raw used v1, and the buckets used close-to-close split-only returns, which
 # turned rights issues into -90% "returns".)
-def _sql(source: str | None = None) -> str:
-    """`source`: a subquery with columns session_date, ticker, tag, ret2_h5 (default: the tag rows, engine.EVAL_SOURCE). Always a
-    constant from code (pattern_research.SOURCE), never user input."""
+def _statements(source: str | None = None) -> list[str]:
+    """The research query as a SEQUENCE of statements: temp tables (dropped at commit), each indexed and analysed, then the final
+    SELECT. `source`: a subquery with columns session_date, ticker, tag, ret2_h5 (default: the tag rows, engine.EVAL_SOURCE). Always a
+    constant from code (pattern_research.SOURCE), never user input.
+
+    Why not one big statement (13 Nov 2026): the factor-adjusted version as a single statement with a dozen joins between CTEs was
+    run for 28 minutes and 1.7 GB without finishing (the old one took 5 minutes); the planner had no statistics on the CTEs. With temp
+    tables that are indexed and ANALYZEd the plan is stable and the intermediate sets are built once, not once per join."""
     from .engine import EVAL_SOURCE
 
     src = source or EVAL_SOURCE
@@ -404,7 +409,21 @@ def _sql(source: str | None = None) -> str:
     # from every group) on the same session. It is an additive first-order correction, not a joint regression: the cells are too
     # sparse to match on all factors at once. A group with no non-flagged stock contributes 0. Stocks without a sector or a past
     # return fall into their own 'NA' / 0 group. Same winsorised returns, same rows as the matched edge, so the two stay comparable.
-    return f"""
+    grouped = [
+        ("r_bm", "SELECT session_date, sz, lq, sum(r5) AS s5, count(*) AS n5 FROM r_bk GROUP BY 1, 2, 3", "(session_date, sz, lq)"),
+        ("r_sm", "SELECT session_date, sec, sum(r5) AS s, count(*) AS n FROM r_bk GROUP BY 1, 2", "(session_date, sec)"),
+        ("r_m5m", "SELECT session_date, mo5, sum(r5) AS s, count(*) AS n FROM r_bk GROUP BY 1, 2", "(session_date, mo5)"),
+        ("r_m20m", "SELECT session_date, mo20, sum(r5) AS s, count(*) AS n FROM r_bk GROUP BY 1, 2", "(session_date, mo20)"),
+        ("r_am", "SELECT session_date, sum(r5) AS s, count(*) AS n FROM r_bk GROUP BY 1", "(session_date)"),
+        ("r_fl", "SELECT tag, session_date, sz, lq, sum(r5) AS fs, count(*) AS fn FROM r_sb GROUP BY 1, 2, 3, 4", "(tag, session_date, sz, lq)"),
+        ("r_fls", "SELECT tag, session_date, sec, sum(r5) AS fs, count(*) AS fn FROM r_sb GROUP BY 1, 2, 3", "(tag, session_date, sec)"),
+        ("r_fl5", "SELECT tag, session_date, mo5, sum(r5) AS fs, count(*) AS fn FROM r_sb GROUP BY 1, 2, 3", "(tag, session_date, mo5)"),
+        ("r_fl20", "SELECT tag, session_date, mo20, sum(r5) AS fs, count(*) AS fn FROM r_sb GROUP BY 1, 2, 3", "(tag, session_date, mo20)"),
+        ("r_fla", "SELECT tag, session_date, sum(r5) AS fs, count(*) AS fn FROM r_sb GROUP BY 1, 2", "(tag, session_date)"),
+    ]
+    stmts = [
+        # every traded stock-day with its clipped 5-day return and its factor groups
+        """CREATE TEMP TABLE r_bk ON COMMIT DROP AS
 WITH base AS (
   SELECT r.session_date, r.ticker, r.r5, p.close * p.listed_shares AS mcap, p.value,
          COALESCE(t.sector, 'NA') AS sec, sc.price_chg_5d AS m5, sc.rs_ihsg_20d AS m20
@@ -416,63 +435,47 @@ WITH base AS (
   SELECT session_date, percentile_cont(%(wlo)s) WITHIN GROUP (ORDER BY r5) AS lo,
          percentile_cont(%(whi)s) WITHIN GROUP (ORDER BY r5) AS hi
   FROM base GROUP BY 1
-), bk AS (
-  SELECT b.session_date, b.ticker, LEAST(GREATEST(b.r5, pc.lo), pc.hi) AS r5, b.sec,
-         ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.mcap) AS sz,
-         ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.value) AS lq,
-         CASE WHEN b.m5 IS NULL THEN 0 ELSE ntile(3) OVER (PARTITION BY b.session_date, (b.m5 IS NULL) ORDER BY b.m5) END AS mo5,
-         CASE WHEN b.m20 IS NULL THEN 0 ELSE ntile(3) OVER (PARTITION BY b.session_date, (b.m20 IS NULL) ORDER BY b.m20) END AS mo20
-  FROM base b JOIN pc USING (session_date)
-), bm AS (
-  SELECT session_date, sz, lq, sum(r5) AS s5, count(*) AS n5 FROM bk GROUP BY 1, 2, 3
-), sm AS (
-  SELECT session_date, sec, sum(r5) AS s, count(*) AS n FROM bk GROUP BY 1, 2
-), m5m AS (
-  SELECT session_date, mo5, sum(r5) AS s, count(*) AS n FROM bk GROUP BY 1, 2
-), m20m AS (
-  SELECT session_date, mo20, sum(r5) AS s, count(*) AS n FROM bk GROUP BY 1, 2
-), am AS (
-  SELECT session_date, sum(r5) AS s, count(*) AS n FROM bk GROUP BY 1
-), sig AS (
-  SELECT DISTINCT s.tag, s.session_date, s.ticker, s.ret2_h5 FROM {src} s WHERE s.ret2_h5 IS NOT NULL
-), fl AS (
-  SELECT g.tag, bk.session_date, bk.sz, bk.lq, sum(bk.r5) AS fs, count(*) AS fn
-  FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker
-  GROUP BY 1, 2, 3, 4
-), fls AS (
-  SELECT g.tag, bk.session_date, bk.sec, sum(bk.r5) AS fs, count(*) AS fn
-  FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker GROUP BY 1, 2, 3
-), fl5 AS (
-  SELECT g.tag, bk.session_date, bk.mo5, sum(bk.r5) AS fs, count(*) AS fn
-  FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker GROUP BY 1, 2, 3
-), fl20 AS (
-  SELECT g.tag, bk.session_date, bk.mo20, sum(bk.r5) AS fs, count(*) AS fn
-  FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker GROUP BY 1, 2, 3
-), fla AS (
-  SELECT g.tag, bk.session_date, sum(bk.r5) AS fs, count(*) AS fn
-  FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker GROUP BY 1, 2
-), j AS (
-  SELECT s.tag, s.session_date, p.value, p.close, sc.atr14, s.ret2_h5, mb.ret2_h5_all, bk.r5,
+)
+SELECT b.session_date, b.ticker, LEAST(GREATEST(b.r5, pc.lo), pc.hi) AS r5, b.sec,
+       ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.mcap) AS sz,
+       ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.value) AS lq,
+       CASE WHEN b.m5 IS NULL THEN 0 ELSE ntile(3) OVER (PARTITION BY b.session_date, (b.m5 IS NULL) ORDER BY b.m5) END AS mo5,
+       CASE WHEN b.m20 IS NULL THEN 0 ELSE ntile(3) OVER (PARTITION BY b.session_date, (b.m20 IS NULL) ORDER BY b.m20) END AS mo20
+FROM base b JOIN pc USING (session_date)""",
+        "CREATE INDEX ON r_bk (session_date, ticker)",
+        "ANALYZE r_bk",
+        # the flagged stock-days: each (tag, day, ticker) once, with the same groups
+        f"""CREATE TEMP TABLE r_sb ON COMMIT DROP AS
+SELECT g.tag, g.session_date, g.ticker, g.ret2_h5, bk.r5, bk.sz, bk.lq, bk.sec, bk.mo5, bk.mo20
+FROM (SELECT DISTINCT s.tag, s.session_date, s.ticker, s.ret2_h5 FROM {src} s WHERE s.ret2_h5 IS NOT NULL) g
+JOIN r_bk bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker""",
+        "CREATE INDEX ON r_sb (session_date, ticker)",
+        "ANALYZE r_sb",
+    ]
+    for name, select, index in grouped:
+        stmts += [f"CREATE TEMP TABLE {name} ON COMMIT DROP AS {select}", f"CREATE INDEX ON {name} {index}", f"ANALYZE {name}"]
+    stmts.append("""
+WITH j AS (
+  SELECT sb.tag, sb.session_date, p.value, p.close, sc.atr14, sb.ret2_h5, mb.ret2_h5_all, sb.r5,
          (bm.s5 - fl.fs) / (bm.n5 - fl.fn) AS lo_b,
          CASE WHEN sm.n > fls.fn THEN (sm.s - fls.fs) / (sm.n - fls.fn) END AS lo_s,
          CASE WHEN m5m.n > fl5.fn THEN (m5m.s - fl5.fs) / (m5m.n - fl5.fn) END AS lo_5,
          CASE WHEN m20m.n > fl20.fn THEN (m20m.s - fl20.fs) / (m20m.n - fl20.fn) END AS lo_20,
          CASE WHEN am.n > fla.fn THEN (am.s - fla.fs) / (am.n - fla.fn) END AS lo_a
-  FROM sig s
-  JOIN market_breadth2 mb ON mb.session_date = s.session_date
-  JOIN price_bars p ON p.session_date = s.session_date AND p.ticker = s.ticker
-  JOIN bk ON bk.session_date = s.session_date AND bk.ticker = s.ticker
-  JOIN bm ON bm.session_date = bk.session_date AND bm.sz = bk.sz AND bm.lq = bk.lq
-  JOIN fl ON fl.tag = s.tag AND fl.session_date = bk.session_date AND fl.sz = bk.sz AND fl.lq = bk.lq
-  JOIN sm ON sm.session_date = bk.session_date AND sm.sec = bk.sec
-  JOIN fls ON fls.tag = s.tag AND fls.session_date = bk.session_date AND fls.sec = bk.sec
-  JOIN m5m ON m5m.session_date = bk.session_date AND m5m.mo5 = bk.mo5
-  JOIN fl5 ON fl5.tag = s.tag AND fl5.session_date = bk.session_date AND fl5.mo5 = bk.mo5
-  JOIN m20m ON m20m.session_date = bk.session_date AND m20m.mo20 = bk.mo20
-  JOIN fl20 ON fl20.tag = s.tag AND fl20.session_date = bk.session_date AND fl20.mo20 = bk.mo20
-  JOIN am ON am.session_date = bk.session_date
-  JOIN fla ON fla.tag = s.tag AND fla.session_date = bk.session_date
-  LEFT JOIN signal_components sc ON sc.session_date = s.session_date AND sc.ticker = s.ticker
+  FROM r_sb sb
+  JOIN market_breadth2 mb ON mb.session_date = sb.session_date
+  JOIN price_bars p ON p.session_date = sb.session_date AND p.ticker = sb.ticker
+  JOIN r_bm bm ON bm.session_date = sb.session_date AND bm.sz = sb.sz AND bm.lq = sb.lq
+  JOIN r_fl fl ON fl.tag = sb.tag AND fl.session_date = sb.session_date AND fl.sz = sb.sz AND fl.lq = sb.lq
+  JOIN r_sm sm ON sm.session_date = sb.session_date AND sm.sec = sb.sec
+  JOIN r_fls fls ON fls.tag = sb.tag AND fls.session_date = sb.session_date AND fls.sec = sb.sec
+  JOIN r_m5m m5m ON m5m.session_date = sb.session_date AND m5m.mo5 = sb.mo5
+  JOIN r_fl5 fl5 ON fl5.tag = sb.tag AND fl5.session_date = sb.session_date AND fl5.mo5 = sb.mo5
+  JOIN r_m20m m20m ON m20m.session_date = sb.session_date AND m20m.mo20 = sb.mo20
+  JOIN r_fl20 fl20 ON fl20.tag = sb.tag AND fl20.session_date = sb.session_date AND fl20.mo20 = sb.mo20
+  JOIN r_am am ON am.session_date = sb.session_date
+  JOIN r_fla fla ON fla.tag = sb.tag AND fla.session_date = sb.session_date
+  LEFT JOIN signal_components sc ON sc.session_date = sb.session_date AND sc.ticker = sb.ticker
   WHERE bm.n5 > fl.fn
 )
 SELECT tag, session_date, (value >= %(liq)s) AS liq, count(*) AS n,
@@ -484,7 +487,14 @@ SELECT tag, session_date, (value >= %(liq)s) AS liq, count(*) AS n,
        sum(r5 - (lo_b + COALESCE(lo_s - lo_a, 0) + COALESCE(lo_5 - lo_a, 0) + COALESCE(lo_20 - lo_a, 0))) AS s_fac
 FROM j
 GROUP BY 1, 2, 3
-"""
+""")
+    return stmts
+
+
+def _sql(source: str | None = None) -> str:
+    """The whole research query as one text (the statements separated by semicolons): what the tests read. `load_series` runs the
+    statements one by one."""
+    return ";\n".join(_statements(source))
 
 
 WORK_MEM_DEFAULT = "128MB"
@@ -511,8 +521,11 @@ def load_series(source: str | None = None):
         cur.execute("SELECT set_config('work_mem', %s, true)", (work_mem(),))
         cur.execute("SELECT session_date FROM market_breadth2 ORDER BY session_date")
         calendar = [r[0] for r in cur.fetchall()]
-        cur.execute(_sql(source), {"liq": LIQUID_VALUE_IDR, "cap": COST_CAP, "fee": FEE, "kappa": KAPPA, "qty": QTY_IDR,
-                                   "wlo": WINSOR, "whi": 1 - WINSOR})
+        params = {"liq": LIQUID_VALUE_IDR, "cap": COST_CAP, "fee": FEE, "kappa": KAPPA, "qty": QTY_IDR, "wlo": WINSOR, "whi": 1 - WINSOR}
+        *setup, final = _statements(source)
+        for stmt in setup:                                  # temp tables (dropped when this transaction ends), indexed and analysed
+            cur.execute(stmt, params)
+        cur.execute(final, params)
         rows = [(t, d, bool(l), int(n), float(a), float(b), float(c), float(f)) for t, d, l, n, a, b, c, f in cur.fetchall()]
         cur.execute("SELECT session_date, close FROM index_bars WHERE index_code = 'COMPOSITE' ORDER BY session_date")
         index_close = {d: float(c) for d, c in cur.fetchall() if c}

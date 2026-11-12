@@ -313,7 +313,7 @@ def _res_fac(**over):
 
 def test_the_sql_builds_leave_out_sector_and_momentum_benchmarks_from_the_same_clipped_returns():
     sql = rs._sql()
-    for needle in ("tickers t ON t.ticker = r.ticker", "t.sector", "price_chg_5d", "rs_ihsg_20d", "ntile(3)", "fls AS", "fl5 AS", "fl20 AS", "fla AS",
+    for needle in ("tickers t ON t.ticker = r.ticker", "t.sector", "price_chg_5d", "rs_ihsg_20d", "ntile(3)", "TABLE r_fls", "TABLE r_fl5", "TABLE r_fl20", "TABLE r_fla",
                    "(sm.s - fls.fs) / (sm.n - fls.fn)", "AS s_fac"):
         assert needle in sql, needle
     assert "COALESCE(lo_s - lo_a, 0) + COALESCE(lo_5 - lo_a, 0) + COALESCE(lo_20 - lo_a, 0)" in sql       # a group with no peers adds 0
@@ -387,3 +387,58 @@ def test_the_cli_text_shows_the_adjusted_column():
     res = rs.analyze(_days(700), {"A": _tag_fac(rng, 0.004, 0.0, 0.017)}, {}, reps=100)
     text = rs.format_text({"window": ["a", "b"], "results": {"all": {"full": res}}}, "all", "full")
     assert "sector+mom" in text and "Fades after sector and momentum controls" in text and "None" not in text
+
+
+def test_the_query_is_a_sequence_of_indexed_analysed_temp_tables_and_one_final_select():
+    stmts = rs._statements()
+    assert stmts[-1].lstrip().startswith("WITH j AS") and "FROM j" in stmts[-1]
+    creates = [x for x in stmts if x.lstrip().startswith("CREATE TEMP TABLE")]
+    assert len(creates) == 12 and all("ON COMMIT DROP" in x for x in creates)                   # nothing outlives the transaction
+    assert sum(1 for x in stmts if x.startswith("ANALYZE")) == 12 and sum(1 for x in stmts if x.startswith("CREATE INDEX")) == 12
+    assert stmts.index("ANALYZE r_bk") < stmts.index([x for x in stmts if "TABLE r_sb" in x][0])   # built before they are read
+    assert rs._sql().count(";\n") == len(stmts) - 1
+    custom = rs._statements("(SELECT 1 AS x) q")
+    assert "(SELECT 1 AS x) q" in " ".join(custom)
+
+
+def test_load_series_runs_every_statement_in_order_with_the_same_parameters_and_reads_the_last_one(monkeypatch):
+    import vg.db
+
+    seen = []
+
+    class Cur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params=None):
+            seen.append((sql.lstrip()[:30], params))
+            self.last = sql
+
+        def fetchall(self):
+            if self.last.lstrip().startswith("WITH j AS"):
+                return [("T", date(2026, 1, 5), True, 3, 0.01, 0.02, 0.03, 0.04)]
+            if "FROM market_breadth2 ORDER BY" in self.last:
+                return [(date(2026, 1, 5),)]
+            return []
+
+    class Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def cursor(self):
+            return Cur()
+
+    monkeypatch.setattr(vg.db, "connect", lambda: Conn())
+    cal, rows, idx = rs.load_series()
+    assert rows == [("T", date(2026, 1, 5), True, 3, 0.01, 0.02, 0.03, 0.04)] and cal == [date(2026, 1, 5)]
+    texts = [t for t, _ in seen]
+    first = lambda prefix: next(i for i, t in enumerate(texts) if t.startswith(prefix))  # noqa: E731
+    assert first("CREATE TEMP TABLE r_bk") < first("ANALYZE r_sb") < first("WITH j AS")
+    final_params = [p for t, p in seen if t.startswith("WITH j AS")][0]
+    assert final_params["wlo"] == rs.WINSOR and final_params["liq"] == rs.LIQUID_VALUE_IDR and final_params["fee"] == rs.FEE
