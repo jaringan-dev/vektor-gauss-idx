@@ -26,7 +26,7 @@ from .. import status as sysstatus
 from ..config import CONFIG
 from ..db import connect
 from . import charts, coverage as cov
-from . import edge, eodlog, freshness, fmt, glossary, home as homemod, indices as indicesmod, listing, market as marketmod, movers as moversmod, rotation as rotmod, runlog, tradingcal, watchlist as watchlistmod
+from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, rotation as rotmod, runlog, tradingcal, watchlist as watchlistmod
 from . import balance as balancemod, inventory as inventorymod, runtrade as runtrademod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from .auth import AuthMiddleware
 from . import status as gate
@@ -63,6 +63,7 @@ _NAV = [
         {"key": "runtrade", "label": "Running trade", "href": "/running-trade", "icon": "⚡"},
         {"key": "rotation", "label": "Sector rotation", "href": "/rotation", "icon": "🔄"},
         {"key": "indices", "label": "Indices", "href": "/indices", "icon": "📉"},
+        {"key": "groups", "label": "Business groups", "href": "/groups", "icon": "🏢"},
     ]},
     {"title": "Analysis", "items": [
         {"key": "balance", "label": "Balance position", "href": "/balance", "icon": "🧮"},
@@ -91,7 +92,7 @@ _TOP_NAV = [
 ]
 # active_page (the sidebar key) -> top-bar section. A route can override it with ctx["section"] (the stock page does).
 _SECTION = {"home": "screener", "today": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "runtrade": "screener",
-            "rotation": "screener", "calendar": "screener", "indices": "screener", "market": "screener",
+            "rotation": "screener", "calendar": "screener", "indices": "screener", "market": "screener", "groups": "screener",
             "balance": "stock", "seasonality": "stock", "stalker": "stock", "inventory": "stock",
             "tracker": "eval", "risk": "eval", "research": "eval", "health": "system", "coverage": "system"}
 
@@ -444,6 +445,22 @@ def rotation(sector: str = "", freq: str = "daily", tail: str = str(rotmod.TAIL_
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
     return _render("rotation.html", ctx)
+
+
+_GROUPS_CACHE = TTLCache(ttl_seconds=300)
+
+
+@app.get("/groups", response_class=HTMLResponse)
+def business_groups(group: str = "", sort: str = "") -> HTMLResponse:
+    """Hand-curated business groups: each group's listed stocks and how they traded on the newest session."""
+    p = groupsmod.clean({"group": group, "sort": sort})
+    ctx: dict = {"active_page": "groups", "error": None, "v": None}
+    try:
+        raw, _wall, _hit = _GROUPS_CACHE.get_or_compute(("groups",), groupsmod.load)
+        ctx["v"] = groupsmod.build_view(raw, p)
+    except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
+        ctx["error"] = f"{type(exc).__name__}: {exc}"
+    return _render("groups.html", ctx)
 
 
 _MARKET_CACHE = TTLCache(ttl_seconds=120)

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_macros.html" import ticker, db_error, disclaimer %}
+{% block title %}Business groups — Vektor Gauss{% endblock %}
+{% block subtitle %}Business groups{% endblock %}
+
+{% block content %}
+  {% if error %}
+    {{ db_error(error) }}
+  {% elif not v or v.empty %}
+    <div class="panel"><h2>No price data yet</h2><p class="note">There are no price bars. Run the end-of-day job first.</p></div>
+  {% else %}
+    <div class="answer"><span class="q">How did each business group's listed stocks trade on {{ v.session }}?</span>
+      {{ v.summaries|length }} groups and {{ v.n_stocks }} distinct stocks are covered. The membership list is <b>curated by hand and incomplete</b>: it is not official data, and a group missing here is not a statement that it does not exist.
+      The figures are the exchange's own prices for the newest session. They describe the past; they are not a signal.</div>
+
+    {% if v.detail %}
+    {% set d = v.detail %}
+    <div class="panel" id="detail">
+      <h2>{{ d.name }} group <span class="note" style="font-weight:400">· {{ d.n }} stocks · <a href="{{ v.all_href }}">All groups</a></span></h2>
+      <p class="note">Market value Rp{{ d.mcap_t }} · traded Rp{{ d.value_t }} · one-day change (market-value weighted over {{ d.n_chg }} of {{ d.n }} stocks) <b class="{{ d.chg_c.c }}">{{ d.chg_c.t }}</b>.
+        {% if d.best %}Best: {{ d.best.code }} ({{ d.best.chg_c.t }}); worst: {{ d.worst.code }} ({{ d.worst.chg_c.t }}).{% endif %}
+        {% if d.n_bar < d.n %}{{ d.n - d.n_bar }} stock{{ '' if d.n - d.n_bar == 1 else 's' }} had no trade record on {{ v.session }}.{% endif %}</p>
+      <table class="sticky" aria-label="Stocks of {{ d.name }}">
+        <thead><tr><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Name</th><th scope="col">Price</th><th scope="col">1 day</th><th scope="col">Market value</th><th scope="col">Traded</th><th scope="col" style="text-align:left">Also in</th></tr></thead>
+        <tbody>{% for r in d.rows %}
+          <tr><td style="text-align:left">{{ ticker(r.code) }}</td><td style="text-align:left">{{ r.name }}</td><td>{{ r.price_t }}</td><td class="{{ r.chg_c.c }}">{{ r.chg_c.t }}</td><td>{{ r.mcap_t }}</td><td>{{ r.value_t }}</td>
+            <td style="text-align:left">{{ r.others|join(', ') }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <div class="panel">
+      <h2>All groups</h2>
+      <p class="note">Sorted by {{ v.sort_label|lower }}. Click a column title to sort by it; click a group for its stocks.</p>
+      <table class="sticky" aria-label="Business groups">
+        <thead><tr>{% for h in v.heads %}<th scope="col"{% if loop.first %} style="text-align:left"{% endif %}><a href="{{ h.href }}"{% if h.on %} aria-current="true"{% endif %}>{{ h.label }}</a></th>{% endfor %}</tr></thead>
+        <tbody>{% for s in v.summaries %}
+          <tr><td style="text-align:left"><b><a class="tk" href="{{ s.href }}#detail">{{ s.name }}</a></b></td><td>{{ s.n }}</td><td>{{ s.mcap_t }}</td><td>{{ s.value_t }}</td><td class="{{ s.chg_c.c }}">{{ s.chg_c.t }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+      <p class="wide-note">Source of the membership: {{ v.source_note }}. "Affiliated" includes minority stakes, so one stock can be in several groups (for example HEAL in Astra and Djarum); group totals therefore overlap and must not be added together.
+        Market value = close × listed shares. The one-day change is weighted by market value over the stocks that have both figures. Group membership changes with acquisitions and sales; check a stock's own filings before relying on a link.</p>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block footer %}
+  {{ disclaimer() }}
+{% endblock %}

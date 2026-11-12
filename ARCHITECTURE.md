@@ -223,6 +223,7 @@ membandingkannya dengan baris DB yang berasal dari byte itu (`raw_sha`) — hany
 | Top rankings | `/ranking` | `listing.py` |
 | Sector rotation | `/rotation` | `rotation.py` |
 | Market | `/market` | `market.py` (memakai `movers.py`); `index_bars`, `price_bars`, `disclosure_filings`, `trading_halts`, `corp_actions`, `hsc_events`; IPO/listing baru belum ada feed |
+| Business groups | `/groups` | `groups.py` (daftar grup DIKURASI MANUAL di kode, 8 grup, dibaca dari peta konglomerat Sectors.app 2026-11-12 — bukan data resmi, bukan hasil hitung); `price_bars`, `tickers` |
 | Indices | `/indices` | `indices.py`; `index_bars` (1d/1w/1m/YTD dihitung dari close sendiri; indeks yang berhenti dipisah; konstituen indeks TIDAK ada di data) |
 | Exchange calendar | `/calendar` | `tradingcal.py` (holiday dates from `tradeflow.NON_TRADING_DAYS`, sessions from `trading_calendar`) |
 | Track record | `/track-record`, `/eval` | `edge.py`, `status.py`; `signal_log` |
