@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from vg.web import app as webapp  # noqa: E402
 from vg.web import freshness  # noqa: E402
 
-_NOT_UI = {"/healthz", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc", "/api/suggest"}   # JSON, not screens
+_NOT_UI = {"/healthz", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc", "/api/suggest", "/api/running-trade/tape"}   # JSON, not screens
 
 
 def _ui_routes():

@@ -11,6 +11,7 @@
     .rt-status { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line, #8884); }
     .rt-status.live { color:var(--pos); border-color:var(--pos); }
     td.rt-wide { min-width:120px; }
+    tr.rt-big td { font-weight:600; }
   </style>
 {% endblock %}
 
@@ -35,13 +36,19 @@
         <select id="rt-sort" name="sort">{% for s in v.sorts %}<option value="{{ s.key }}"{% if s.on %} selected{% endif %}>{{ s.label }}</option>{% endfor %}</select>
         <label for="rt-ticker">Stock</label>
         <input id="rt-ticker" name="ticker" value="{{ v.ticker or '' }}" maxlength="4" size="5" placeholder="BBCA" autocomplete="off" style="text-transform:uppercase">
+        {% if v.ticks and not v.ticks.error %}
+        <label for="rt-min">Trades</label>
+        <select id="rt-min" name="min">{% for m in v.ticks.mins %}<option value="{{ m.key }}"{% if m.on %} selected{% endif %}>{{ m.label }}</option>{% endfor %}</select>
+        <label for="rt-side">Side</label>
+        <select id="rt-side" name="side">{% for s in v.ticks.sides %}<option value="{{ s.key }}"{% if s.on %} selected{% endif %}>{{ s.label }}</option>{% endfor %}</select>
+        {% endif %}
         <label for="rt-refresh">Auto-refresh</label>
         <select id="rt-refresh" name="refresh">
           {% for n in (0, 15, 30, 60) %}<option value="{{ n }}"{% if refresh == n %} selected{% endif %}>{{ 'off' if n == 0 else (n ~ ' s') }}</option>{% endfor %}
         </select>
         <button type="submit" class="menu-btn">Show</button>
       </form>
-      <p class="note">Auto-refresh only runs while the session is live. A past session never refreshes.</p>
+      <p class="note">Auto-refresh reloads the minute views while the session is live; the trade list below updates by itself. A past session never refreshes.</p>
     </div>
 
     <div class="answer{% if v.fresh.state != 'live' %} notice{% endif %}" role="status">
@@ -50,6 +57,108 @@
       {{ v.window_label }}{% if v.window %} (from {{ v.from_label }}){% endif %}: {{ v.total }} traded in {{ v.trades }} trades across {{ v.n_traded }} stocks;
       {{ v.buy_share }} of the value on the side labelled buy (net {{ v.net }}).
     </div>
+
+    {% if v.ticks %}{% set tp = v.ticks %}
+    <div class="panel" id="tape-panel"><h2>Latest trades</h2>
+      {% if tp.error %}
+      <p class="note">The trade list cannot be read right now ({{ tp.error }}). The minute views on this page still work.</p>
+      {% else %}
+      <p class="note"><span id="tape-badge" class="rt-status {{ tp.fresh.state }}">{{ tp.fresh.text }}</span>
+        <span id="tape-delay">{% if tp.fresh.delay is not none %}newest trade stored {{ tp.fresh.delay }} s ago{% endif %}</span>
+        <button type="button" id="tape-pause" class="menu-btn" aria-pressed="false">Pause</button></p>
+      {% if not tp.first %}<p class="note">No trade matches this filter yet in the newest session's tape. The tape holds the last hour of trades, plus the big ones of every session.</p>{% endif %}
+      <table class="cards" role="table" aria-label="Latest trades">
+        <thead role="rowgroup"><tr role="row">
+          <th scope="col" role="columnheader" style="text-align:left">Time</th><th scope="col" role="columnheader">Stock</th><th scope="col" role="columnheader">Side</th>
+          <th scope="col" role="columnheader">Price</th><th scope="col" role="columnheader">Lots</th><th scope="col" role="columnheader">Value</th></tr></thead>
+        <tbody role="rowgroup" id="tape-body" aria-live="off" data-last="{{ tp.last_id }}" data-state="{{ tp.fresh.state }}"
+               data-min="{{ tp.min }}" data-side="{{ tp.side }}" data-ticker="{{ tp.ticker or '' }}">
+          {% for r in tp.first %}
+          <tr role="row" data-id="{{ r.id }}"{% if r.big %} class="rt-big"{% endif %}>
+            <td role="cell" class="key" style="text-align:left" data-label="Time">{{ r.at }}</td>
+            <td role="cell" data-label="Stock">{{ ticker(r.ticker) }}</td>
+            <td role="cell" data-label="Side" class="{{ 'pos' if r.side == 'buy' else 'neg' }}">{{ 'Buy' if r.side == 'buy' else 'Sell' }}</td>
+            <td role="cell" data-label="Price">{{ r.price }}</td><td role="cell" data-label="Lots">{{ r.lots }}</td>
+            <td role="cell" data-label="Value">{{ r.value }}{% if r.big %} (big){% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="note">Newest first, in the order the trades reached us. A trade the feed gives back after a dropped connection can appear a little late, so look at the time column.
+        Only the newest 200 are kept on screen; the list needs JavaScript to update itself.</p>
+      {% endif %}
+    </div>
+
+    {% if not tp.error %}
+    <div class="panel"><h2>Big trades, session {{ tp.big_day or v.day }}</h2>
+      {% if tp.big %}
+      <table class="cards" role="table" aria-label="Big trades">
+        <thead role="rowgroup"><tr role="row">
+          <th scope="col" role="columnheader" style="text-align:left">Time</th><th scope="col" role="columnheader">Stock</th><th scope="col" role="columnheader">Side</th>
+          <th scope="col" role="columnheader">Price</th><th scope="col" role="columnheader">Lots</th><th scope="col" role="columnheader">Value</th></tr></thead>
+        <tbody role="rowgroup">
+          {% for r in tp.big %}
+          <tr role="row">
+            <td role="cell" class="key" style="text-align:left" data-label="Time">{{ r.at }}</td><td role="cell" data-label="Stock">{{ ticker(r.ticker) }}</td>
+            <td role="cell" data-label="Side" class="{{ 'pos' if r.side == 'buy' else 'neg' }}">{{ 'Buy' if r.side == 'buy' else 'Sell' }}</td>
+            <td role="cell" data-label="Price">{{ r.price }}</td><td role="cell" data-label="Lots">{{ r.lots }}</td><td role="cell" data-label="Value">{{ r.value }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="note">Every trade of at least Rp 500 million is kept. {{ tp.big_n }} in this session{% if tp.big_n > tp.big|length %}; the newest {{ tp.big|length }} are shown{% endif %}.
+        Kept only since the recorder started writing the tape, so earlier sessions have none.</p>
+      {% else %}<p class="note">No big trade stored for this session{% if tp.ticker %} and stock{% endif %}. Big trades are kept only since the recorder started writing the tape.</p>{% endif %}
+    </div>
+    <script>
+    (function () {
+      var body = document.getElementById("tape-body");
+      if (!body || body.dataset.state === "past") return;           // a past session does not change
+      var last = parseInt(body.dataset.last || "0", 10), paused = false, MAX = 200, timer = null;
+      var badge = document.getElementById("tape-badge"), delay = document.getElementById("tape-delay"), btn = document.getElementById("tape-pause");
+      function cell(tr, text, label, cls) {
+        var td = document.createElement("td"); td.setAttribute("role", "cell"); td.dataset.label = label;
+        if (cls) td.className = cls; td.textContent = text; tr.appendChild(td); return td;
+      }
+      function addRow(r) {                                            // textContent only: nothing from the server is ever parsed as HTML
+        var tr = document.createElement("tr"); tr.setAttribute("role", "row"); tr.dataset.id = r.id;
+        if (r.big) tr.className = "rt-big";
+        var t = cell(tr, r.at, "Time", "key"); t.style.textAlign = "left";
+        var s = cell(tr, "", "Stock"), a = document.createElement("a");
+        a.href = "/stock/" + encodeURIComponent(r.ticker); a.textContent = r.ticker; s.appendChild(a);
+        cell(tr, r.side === "buy" ? "Buy" : "Sell", "Side", r.side === "buy" ? "pos" : "neg");
+        cell(tr, r.price, "Price"); cell(tr, r.lots, "Lots"); cell(tr, r.value + (r.big ? " (big)" : ""), "Value");
+        body.insertBefore(tr, body.firstChild);
+      }
+      function show(d) {
+        if (badge) { badge.className = "rt-status " + d.state; badge.textContent = d.text; }
+        if (delay) delay.textContent = d.delay == null ? "" : "newest trade stored " + d.delay + " s ago";
+      }
+      function poll() {
+        if (paused || document.hidden) return schedule(2000);
+        var q = new URLSearchParams({ after: last, min: body.dataset.min, side: body.dataset.side, ticker: body.dataset.ticker });
+        var live = false;
+        fetch("/api/running-trade/tape?" + q.toString(), { headers: { Accept: "application/json" }, cache: "no-store", credentials: "same-origin" })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d.error) { if (badge) { badge.className = "rt-status"; badge.textContent = "Cannot read the tape"; } return; }
+            for (var i = d.rows.length - 1; i >= 0; i--) addRow(d.rows[i]);   // rows arrive newest first: add the oldest first
+            while (body.children.length > MAX) body.removeChild(body.lastChild);
+            last = Math.max(last, d.last_id); live = d.live; show(d);
+          })
+          .catch(function () { if (badge) { badge.className = "rt-status"; badge.textContent = "Connection lost, retrying"; } })
+          .then(function () { schedule(live ? 2000 : 10000); });
+      }
+      function schedule(ms) { clearTimeout(timer); timer = setTimeout(poll, ms); }
+      if (btn) btn.addEventListener("click", function () {
+        paused = !paused; btn.setAttribute("aria-pressed", paused ? "true" : "false"); btn.textContent = paused ? "Resume" : "Pause";
+        if (!paused) schedule(0);
+      });
+      schedule(body.dataset.state === "live" ? 2000 : 5000);
+    })();
+    </script>
+    {% endif %}
+    {% endif %}
 
     {% if v.ticker %}
     <div class="panel"><h2>{{ v.ticker }}, minute by minute</h2>
@@ -121,7 +230,10 @@
 {% endblock %}
 
 {% block footer %}
-  <p>Source: the recorder of the feed's running-trade stream (<code>trade_flow_1m</code>), one row per stock per minute, flushed about every ten seconds. Buy and sell are the side the
+  <p>The trade list comes from <code>trade_tape</code>: the recorder stores each trade about every two seconds and this page asks for new ones about every two seconds, so it runs a few
+     seconds behind the exchange; this page never connects to the feed itself (the feed allows one connection per account, and that one belongs to the recorder).
+     Ordinary trades are kept for one hour, trades of Rp 500 million or more for good.</p>
+  <p>Source of the minute views: the recorder of the feed's running-trade stream (<code>trade_flow_1m</code>), one row per stock per minute, flushed about every ten seconds. Buy and sell are the side the
      feed attaches to each match; the feed says it is the aggressive side (a tick rule on the exchange order numbers), which we have not yet verified here, so read it as
      labelled buy / sell. A minute in which a stock did not trade has no row and counts as zero. The feed drops its connection about every ten minutes; the recorder reconnects at
      once and wins most trades back from the snapshot, but a few seconds can be missing. Price range is the lowest and highest trade price in the window, not open and close.</p>

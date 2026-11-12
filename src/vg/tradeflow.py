@@ -99,6 +99,7 @@ class Trade:
     lots: float
     value: float
     tn: str
+    sec: int = 0       # seconds since 00:00 (exchange time); `minute` is this // 60
 
 
 def _num(v: Any) -> float | None:
@@ -127,7 +128,7 @@ def parse_trade(d: Any, today: date) -> Trade | None:
             session = date(int(tn[:4]), int(tn[4:6]), int(tn[6:8]))      # the sequence number starts with the session date
         except ValueError:
             session = today
-    return Trade(session, ticker.upper(), side, hh * 60 + mm, price, lots, value, tn)
+    return Trade(session, ticker.upper(), side, hh * 60 + mm, price, lots, value, tn, hh * 3600 + mm * 60 + ss)
 
 
 # ---- the minute buckets -----------------------------------------------------------------------------------------------------------
@@ -159,11 +160,21 @@ class Counts:
     duplicates: int = 0
     rejected: int = 0
     snapshots: int = 0
+    tape_dropped: int = 0
 
 
 # Fills of at least this many lots are also counted per (stock, side, price, size) for the iceberg proxy (`trade_lots_daily`).
 # Smaller fills are retail-sized and would only multiply the table.
 LOT_MIN = 50
+
+# The trade tape (`trade_tape`, shown on /running-trade): every accepted trade goes to a small table the web page polls. Trades of at least
+# TAPE_BIG_VALUE rupiah are kept for good (`big`), the rest only for TAPE_RING_MINUTES (pruned). The tape is written on its own, faster
+# schedule than the minute rows, and a failure there must never touch them (same rule as the size counts above).
+TAPE_BIG_VALUE = 500_000_000
+TAPE_RING_MINUTES = 60
+TAPE_FLUSH_SECONDS = 2.0
+TAPE_PRUNE_SECONDS = 60.0
+TAPE_BUFFER_MAX = 20_000          # trades waiting for a database that is down; the oldest go first (counted in `tape_dropped`)
 
 
 class MinuteBook:
@@ -178,6 +189,8 @@ class MinuteBook:
         self._seen: set[str] = set()
         self._order: deque[str] = deque()
         self._keep = seen_keep
+        self.tape: deque[tuple] = deque()
+        self.tape_max = TAPE_BUFFER_MAX
 
     def add(self, data: Any, *, replay: bool = False) -> bool:
         """Count one trade. `replay` = it comes from a snapshot, where most trades were counted before: a repeat is then expected and
@@ -203,7 +216,27 @@ class MinuteBook:
             else:
                 c[0], c[1], c[2] = c[0] + 1, min(c[1], t.minute), max(c[2], t.minute)
         self.counts.accepted += 1
+        self._tape_add((t.session, t.tn, t.ticker, "B" if t.side == "buy" else "S", time(t.sec // 3600, t.sec // 60 % 60, t.sec % 60),
+                        t.price, t.lots, t.value, t.value >= TAPE_BIG_VALUE))
         return True
+
+    def _tape_add(self, row: tuple) -> None:
+        self.tape.append(row)
+        while len(self.tape) > self.tape_max:
+            self.tape.popleft()
+            self.counts.tape_dropped += 1
+
+    def drain_tape(self) -> list[tuple]:
+        """The trades waiting for the tape table, in arrival order, and the buffer emptied. `restore_tape` puts them back when the write failed."""
+        rows = list(self.tape)
+        self.tape.clear()
+        return rows
+
+    def restore_tape(self, rows: list[tuple]) -> None:
+        self.tape.extendleft(reversed(rows))           # older than whatever arrived meanwhile
+        while len(self.tape) > self.tape_max:
+            self.tape.popleft()
+            self.counts.tape_dropped += 1
 
     def drain_lots(self) -> list[tuple]:
         """The size counts as database rows, and emptied. `restore_lots` puts them back when the write failed."""
@@ -271,6 +304,29 @@ def write_lot_rows(rows: list[tuple]) -> int:
     with connect() as conn, conn.cursor() as cur:
         cur.executemany(_UPSERT_LOTS, rows)
     return len(rows)
+
+
+_INSERT_TAPE = (
+    "INSERT INTO trade_tape (session_date, tn, ticker, side, at, price, lots, value, big) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (session_date, tn) DO NOTHING"
+)
+_PRUNE_TAPE = ("DELETE FROM trade_tape WHERE NOT big AND (session_date < %s OR recv_at < now() - make_interval(mins => %s))")
+
+
+def write_tape(rows: list[tuple]) -> int:
+    """Add trades to `trade_tape` (a trade number already there is skipped). One executemany; nothing for an empty list."""
+    if not rows:
+        return 0
+    with connect() as conn, conn.cursor() as cur:
+        cur.executemany(_INSERT_TAPE, rows)
+    return len(rows)
+
+
+def prune_tape(today: date) -> int:
+    """Drop the ring part of the tape: trades that are not `big` and are older than TAPE_RING_MINUTES, or from an earlier session."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(_PRUNE_TAPE, (today, TAPE_RING_MINUTES))
+        return cur.rowcount
 
 
 def log_run(today: date, status: str, accepted: int, detail: str) -> None:
@@ -375,6 +431,10 @@ class Stats:
     write_errors: int = 0
     lot_rows_written: int = 0
     lot_write_errors: int = 0
+    tape_rows_written: int = 0
+    tape_write_errors: int = 0
+    tape_prune_errors: int = 0
+    tape_error: str = ""
     last_error: str = ""
     gaps: int = 0               # reconnects after a drop
     blind_seconds: float = 0.0  # time from each drop to the first message of the next connection (an upper bound on what was missed)
@@ -391,6 +451,10 @@ class Recorder:
     # The iceberg-proxy size counts; a failure there never touches the minute rows. None = the real table only when `writer` is the real
     # one too, otherwise discard: a test or a dry run that injects its own writer must never write size counts into the live database.
     lot_writer: Any = None
+    # The trade tape (see TAPE_*): same rule, the real table only when `writer` is the real one; a failure never touches the minute rows.
+    tape_writer: Any = None
+    tape_pruner: Any = None
+    tape_seconds: float = TAPE_FLUSH_SECONDS
     clock: Any = field(default=lambda: datetime.now(WIB))
     sleep: Any = _time.sleep
     mono: Any = _time.monotonic
@@ -408,7 +472,13 @@ class Recorder:
         self.book = MinuteBook(self.today)
         if self.lot_writer is None:
             self.lot_writer = write_lot_rows if self.writer is write_rows else (lambda rows: 0)
+        real = self.writer is write_rows
+        if self.tape_writer is None:
+            self.tape_writer = write_tape if real else (lambda rows: 0)
+        if self.tape_pruner is None:
+            self.tape_pruner = prune_tape if real else (lambda today: 0)
         self._started = self.mono()
+        self._last_tape_flush = self._last_prune = self._started
         self._last_flush = self._started
         self._last_msg = self._started
         self._dropped_at: float | None = None
@@ -441,7 +511,30 @@ class Recorder:
                 self.stats.recovered += self.book.counts.accepted - before
 
     # -- writing --
+    def _flush_tape(self, force: bool = False) -> None:
+        """The trade tape, on its own (faster) schedule. Whatever goes wrong here is counted and the trades wait for the next try."""
+        now = self.mono()
+        if not force and now - self._last_tape_flush < self.tape_seconds:
+            return
+        self._last_tape_flush = now
+        rows = self.book.drain_tape()
+        if rows:
+            try:
+                self.stats.tape_rows_written += self.tape_writer(rows)
+            except Exception as exc:  # noqa: BLE001 - keep them for the next try (the buffer is capped)
+                self.book.restore_tape(rows)
+                self.stats.tape_write_errors += 1
+                self.stats.tape_error = f"{type(exc).__name__}: {exc}"[:200]
+        if now - self._last_prune >= TAPE_PRUNE_SECONDS:
+            self._last_prune = now
+            try:
+                self.tape_pruner(self.today)
+            except Exception as exc:  # noqa: BLE001
+                self.stats.tape_prune_errors += 1
+                self.stats.tape_error = f"prune: {type(exc).__name__}: {exc}"[:200]
+
     def flush(self, force: bool = False) -> None:
+        self._flush_tape(force)
         if not force and self.mono() - self._last_flush < self.flush_seconds:
             return
         self._last_flush = self.mono()
@@ -556,6 +649,9 @@ class Recorder:
                f"blind {s.blind_seconds:.1f} s over {s.gaps} drops, {s.recovered} trades won back from snapshots; "
                f"rows written {s.rows_written:,} in {s.flushes} flushes; size-count rows {s.lot_rows_written:,}"
                + (f" ({s.lot_write_errors} failed writes)" if s.lot_write_errors else "")
+               + f"; tape rows {s.tape_rows_written:,}"
+               + (f" ({s.tape_write_errors} failed writes, {c.tape_dropped} dropped: {s.tape_error})" if s.tape_write_errors or c.tape_dropped else "")
+               + (f" ({s.tape_prune_errors} failed prunes: {s.tape_error})" if s.tape_prune_errors else "")
                + f"; stopped: {s.stopped or 'end of run'}")
         if self.tape is not None:
             out += f"; raw frames kept {self.tape.frames:,}" + (f" ({self.tape.error})" if self.tape.error else "")
