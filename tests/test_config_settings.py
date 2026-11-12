@@ -33,7 +33,7 @@ def test_defaults_match_the_pre_pydantic_values(monkeypatch):
     assert c.database_url == "postgresql://vg:vg@localhost:5432/vektorgauss"
     assert (c.http_timeout, c.request_delay_seconds, c.feed_delay_seconds) == (30.0, 4.0, 1.0)
     assert c.idx_base_url == "https://www.idx.co.id" and c.feed_base_url == "" and c.healthcheck_url == ""
-    assert c.digest_trade_calls is True and c.account_balance == 0.0
+    assert c.digest_trade_calls is False and c.account_balance == 0.0   # BL-03: a fresh install must not produce trade calls
     assert c.web_user == "vg" and c.web_password == ""
     assert (c.atr_sl_mult, c.target_r) == (2.0, 2.5)
 

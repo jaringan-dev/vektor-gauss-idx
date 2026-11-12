@@ -10,7 +10,7 @@ from __future__ import annotations
 import html
 from datetime import date
 
-from . import calc, engine, paper
+from . import engine, paper
 from .config import CONFIG
 from .db import connect
 
@@ -93,57 +93,23 @@ def _primary(tags: set[str]) -> str | None:
     return None
 
 
-def _action(prim: str | None, tags: set[str], held: bool) -> str:
+def _reading(prim: str | None, tags: set[str]) -> str | None:
+    """One neutral line about what the flow tags say; None when there is nothing to say.
+
+    A description of the data, never an instruction: no BUY/SELL/ADD/REDUCE/AVOID, no stop-loss, no target, no lot size
+    (audit BL-03, 12 Nov 2026: the digest must not read as investment advice; a regression test scans for those words).
+    """
     if prim == "AKUM-ASING":
-        return "ADD" if held else "BUY"
+        return "bacaan data: arus asing masuk bersih"
     if prim == "MARKUP":
-        return "HOLD" if held else "WATCH"           # already running — don't chase
-    if prim in ("DISTRIBUSI-ASING", "MARKDOWN"):
-        return "REDUCE/SELL" if held else "AVOID"
+        return "bacaan data: harga naik bersama arus asing"
+    if prim == "DISTRIBUSI-ASING":
+        return "bacaan data: arus asing keluar bersih"
+    if prim == "MARKDOWN":
+        return "bacaan data: harga turun bersama arus asing keluar"
     if "KSEI-DIVERGEN" in tags:
-        return "HATI-HATI"
-    return "HOLD" if held else "WATCH"
-
-
-def _trade_line(
-    close: float | None, atr: float | None, prim: str | None, tags: set[str], held: bool
-) -> str | None:
-    """One-line trade call. Config-gated (VG_DIGEST_TRADE_CALLS). ATR-mechanical,
-    not a forecast — MUST be reworked/removed if the digest is ever sold."""
-    if not CONFIG.digest_trade_calls or close is None:
-        return None
-    action = _action(prim, tags, held)
-
-    if action in ("BUY", "ADD") and atr:
-        p = calc.plan(
-            close, calc.atr_stop(close, atr, CONFIG.atr_sl_mult),
-            target_r=CONFIG.target_r, balance=CONFIG.account_balance,
-            risk_pct=CONFIG.risk_pct, fee_pct=CONFIG.fee_pct,
-        )
-        parts = [
-            f"aksi <b>{action}</b>",
-            f"SL {_price(p.stop_loss)} ({_pct(p.stop_loss / close - 1)})",
-        ]
-        if p.target:
-            parts.append(f"target {_price(p.target)} ({_pct(p.target / close - 1)})")
-        if p.rr:
-            parts.append(f"R:R {p.rr:.1f}".replace(".", ","))
-        if p.lots:
-            parts.append(f"~{p.lots} lot (risiko {_pct(p.risk_pct_of_balance)} akun)")
-        basis = (
-            f"\n   dasar: SL = close − {CONFIG.atr_sl_mult:g}×ATR14"
-            f" ({_price(atr)}); target = {CONFIG.target_r:g}R · mekanis, bukan prediksi"
-        )
-        return " · ".join(parts) + basis
-
-    if action == "HOLD" and atr:
-        ts = calc.atr_stop(close, atr, CONFIG.atr_sl_mult)
-        return f"aksi <b>HOLD</b> · trailing SL {_price(ts)} ({_pct(ts / close - 1)})"
-    if action == "REDUCE/SELL":
-        return "aksi <b>REDUCE/SELL</b> · pemicu: asing distribusi / markdown"
-    if action == "HATI-HATI":
-        return "aksi <b>HATI-HATI</b> · flow harian vs kepemilikan KSEI bertentangan"
-    return f"aksi {action}"
+        return "bacaan data: arus harian dan kepemilikan KSEI bertentangan"
+    return None
 
 
 _QUAD_EMOJI = {
@@ -304,9 +270,9 @@ def build_daily(session_date: date | None = None) -> str:
                 if marks:
                     L.append("   " + "  ·  ".join(marks))
 
-                tl = _trade_line(_f(close), _f(atr), prim, tset, t in held)
-                if tl:
-                    L.append("   " + tl)
+                rd = _reading(prim, tset)
+                if rd:
+                    L.append("   " + rd)
 
         # -- radar ----------------------------------------------------
         radar_tags = list(CONFIG.radar_tags)
@@ -336,8 +302,8 @@ def build_daily(session_date: date | None = None) -> str:
                 L.append("")
                 L.append(_hr("RADAR"))
                 L.append("<i>" + " / ".join(radar_tags) + "  ·  di luar watchlist</i>")
-                for t, tags, nff1, atr, close, prv, bkr_net, bkr_cr3 in radar:
-                    cf, af = _f(close), _f(atr)
+                for t, tags, nff1, _atr, close, prv, bkr_net, bkr_cr3 in radar:
+                    cf = _f(close)
                     chg1 = (cf / float(prv) - 1) if (cf and prv) else None
                     L.append("")
                     L.append(f"<b>{t}</b>   {_price(close)}   <b>{_pct(chg1)}</b>")
@@ -351,10 +317,6 @@ def build_daily(session_date: date | None = None) -> str:
                         if cr is not None:
                             line += f"  ·  CR3 {cr * 100:.0f}%"
                         sub += line
-                    if CONFIG.digest_trade_calls and cf and af:
-                        p = calc.plan(cf, calc.atr_stop(cf, af, CONFIG.atr_sl_mult),
-                                      target_r=CONFIG.target_r, fee_pct=CONFIG.fee_pct)
-                        sub += f"\n   SL {_price(p.stop_loss)}  →  target {_price(p.target)}"
                     L.append(sub)
 
         # -- totals ---------------------------------------------------
@@ -380,11 +342,6 @@ def build_daily(session_date: date | None = None) -> str:
         "<i>Analisis data publik IDX/KSEI untuk pemakaian pribadi. "
         "Sinyal masih tahap uji (bobot 0)."
     )
-    if CONFIG.digest_trade_calls:
-        foot += (
-            " Aksi/SL/target = aturan mekanis (ATR), bukan prediksi — "
-            "keputusan di tangan Anda."
-        )
     foot += "</i>"
     L.append(foot)
     return "\n".join(L)
@@ -444,7 +401,7 @@ def build_weekly_eval() -> str:
 
     paper_rows = paper.report()
     if any(r["n_open"] + r["n_win"] + r["n_loss"] + r["n_timeout"] for r in paper_rows):
-        parts.append("\n<b>PAPER TRADING</b> (entry/SL/target mekanis, bukan sinyal aksi)")
+        parts.append("\n<b>PAPER TRADING</b> (simulasi mekanis berbasis ATR, bukan sinyal aksi)")
         parts.append(f"<pre>{_paper_table(paper_rows)}</pre>")
         parts.append(
             "<i>winrate = win/(win+loss), timeout tak dihitung. avgR = realized "

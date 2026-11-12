@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import ast
+import re
 from datetime import date
+from pathlib import Path
 
 from vg import digest
 from vg.telegram import _split
@@ -69,35 +72,37 @@ def test_weekly_eval_empty(monkeypatch):
     assert "Belum ada" in out
 
 
-def test_action_logic():
-    assert digest._action("AKUM-ASING", set(), held=False) == "BUY"
-    assert digest._action("AKUM-ASING", set(), held=True) == "ADD"
-    assert digest._action("MARKUP", set(), held=True) == "HOLD"
-    assert digest._action("MARKUP", set(), held=False) == "WATCH"
-    assert digest._action("DISTRIBUSI-ASING", set(), held=True) == "REDUCE/SELL"
-    assert digest._action("DISTRIBUSI-ASING", set(), held=False) == "AVOID"
-    assert digest._action(None, {"KSEI-DIVERGEN"}, held=True) == "HATI-HATI"
-    assert digest._action(None, set(), held=False) == "WATCH"
+def test_reading_describes_the_flow_and_stays_quiet_otherwise():
+    assert digest._reading("AKUM-ASING", set()) == "bacaan data: arus asing masuk bersih"
+    assert digest._reading("MARKUP", set()) == "bacaan data: harga naik bersama arus asing"
+    assert digest._reading("DISTRIBUSI-ASING", set()) == "bacaan data: arus asing keluar bersih"
+    assert digest._reading("MARKDOWN", set()) == "bacaan data: harga turun bersama arus asing keluar"
+    assert digest._reading(None, {"KSEI-DIVERGEN"}) == "bacaan data: arus harian dan kepemilikan KSEI bertentangan"
+    assert digest._reading(None, set()) is None
 
 
-def test_trade_line_buy(monkeypatch):
-    monkeypatch.setattr(digest.CONFIG, "digest_trade_calls", True)
-    monkeypatch.setattr(digest.CONFIG, "atr_sl_mult", 2.0)
-    monkeypatch.setattr(digest.CONFIG, "target_r", 2.5)
-    monkeypatch.setattr(digest.CONFIG, "account_balance", 0.0)
-    monkeypatch.setattr(digest.CONFIG, "fee_pct", 0.0)
-    monkeypatch.setattr(digest.CONFIG, "risk_pct", 0.01)
-
-    line = digest._trade_line(3390.0, 105.0, "AKUM-ASING", set(), held=False)
-    assert "aksi <b>BUY</b>" in line
-    assert "SL 3.180" in line             # 3390 - 2*105
-    assert "R:R 2,5" in line
-    assert "mekanis, bukan prediksi" in line
+# Words that turn a description into an instruction or a trade plan (audit BL-03).
+_ADVICE = re.compile(r"(BUY|SELL|ADD|REDUCE|AVOID|HOLD|WATCH|SL|AKSI)|stop-?loss|target|lots?|trailing", re.IGNORECASE)
 
 
-def test_trade_line_disabled(monkeypatch):
-    monkeypatch.setattr(digest.CONFIG, "digest_trade_calls", False)
-    assert digest._trade_line(3390.0, 105.0, "AKUM-ASING", set(), held=False) is None
+def test_no_reading_contains_advice_words():
+    for prim in (None, "AKUM-ASING", "MARKUP", "DISTRIBUSI-ASING", "MARKDOWN"):
+        for tags in (set(), {"KSEI-DIVERGEN"}):
+            text = digest._reading(prim, tags) or ""
+            assert not _ADVICE.search(text), (prim, tags, text)
+
+
+def test_digest_module_has_no_trade_call_machinery_and_no_advice_strings():
+    """Regression guard for BL-03: the digest must never again build BUY/SELL/stop-loss/target/lot text. Every non-docstring string
+    constant in digest.py (f-string parts included) is scanned, and the old helpers must be gone."""
+    assert not hasattr(digest, "_trade_line") and not hasattr(digest, "_action") and not hasattr(digest, "calc")
+    tree = ast.parse(Path(digest.__file__).read_text(encoding="utf-8"))
+    docstrings = {id(n.body[0].value) for n in ast.walk(tree)
+                  if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body
+                  and isinstance(n.body[0], ast.Expr) and isinstance(getattr(n.body[0], "value", None), ast.Constant)}
+    bad = [n.value for n in ast.walk(tree)
+           if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings and _ADVICE.search(n.value)]
+    assert bad == [], bad
 
 
 def _fake_stats(tag="AKUM-ASING", n=63):

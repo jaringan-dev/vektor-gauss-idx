@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import date
 
-from vg.config import DEFAULT_RADAR_TAGS, Config
+import pytest
+
+from vg.config import DEFAULT_RADAR_TAGS, Config, ConfigError
 
 _KEYS = ("VG_RADAR_TAGS", "VG_FORWARD_SINCE", "VG_WATCHLIST", "VG_HOLDINGS")
 
@@ -40,5 +42,12 @@ def test_forward_since_parses_iso_date(monkeypatch):
     assert _load(monkeypatch, VG_FORWARD_SINCE="2026-09-04").forward_since == date(2026, 9, 4)
 
 
-def test_forward_since_garbage_is_none(monkeypatch):
-    assert _load(monkeypatch, VG_FORWARD_SINCE="not-a-date").forward_since is None
+def test_forward_since_garbage_is_a_config_error(monkeypatch):
+    """BL-23: a typo used to switch the forward test off silently (garbage -> None). It must stop the run with one clear line."""
+    with pytest.raises(ConfigError) as ei:
+        _load(monkeypatch, VG_FORWARD_SINCE="not-a-date")
+    assert "VG_FORWARD_SINCE" in str(ei.value) and "2026-09-04" in str(ei.value)
+
+
+def test_forward_since_blank_is_unset(monkeypatch):
+    assert _load(monkeypatch, VG_FORWARD_SINCE="   ").forward_since is None

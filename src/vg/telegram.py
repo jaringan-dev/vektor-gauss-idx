@@ -33,6 +33,14 @@ def _split(text: str, limit: int = _LIMIT) -> list[str]:
     return out
 
 
+class TelegramError(RuntimeError):
+    """A Telegram send failed. The message carries the HTTP status or the exception class ONLY.
+
+    The request URL is https://api.telegram.org/bot<TOKEN>/sendMessage, and httpx puts that URL in the text of its errors; every caller
+    prints `type(exc).__name__: exc`, so the bot token landed in eod.log (audit BL-07 / VG-SEC-005). Never chain the original error either.
+    """
+
+
 class TelegramSender:
     def __init__(self, token: str | None = None, chat_id: str | None = None) -> None:
         self.token = token or CONFIG.telegram_bot_token
@@ -51,15 +59,20 @@ class TelegramSender:
         chunks = _split(text)
         with httpx.Client(timeout=CONFIG.http_timeout) as client:
             for chunk in chunks:
-                resp = client.post(
-                    url,
-                    json={
-                        "chat_id": self.chat_id,
-                        "text": chunk,
-                        "parse_mode": parse_mode,
-                        "disable_web_page_preview": True,
-                        "disable_notification": silent,
-                    },
-                )
-                resp.raise_for_status()
+                try:
+                    resp = client.post(
+                        url,
+                        json={
+                            "chat_id": self.chat_id,
+                            "text": chunk,
+                            "parse_mode": parse_mode,
+                            "disable_web_page_preview": True,
+                            "disable_notification": silent,
+                        },
+                    )
+                    resp.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    raise TelegramError(f"Telegram sendMessage failed: HTTP {exc.response.status_code}") from None
+                except httpx.HTTPError as exc:
+                    raise TelegramError(f"Telegram sendMessage failed: {type(exc).__name__}") from None
         return len(chunks)

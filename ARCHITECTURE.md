@@ -113,8 +113,9 @@ flowchart LR
 | EOD bayangan (VPS) | 19:25 Sen–Jum | `deploy/vps/crontab.shadow` → `VG_EOD_MODE=shadow scripts/eod.sh` ke DB `vektorgauss_shadow` | Tanpa kuota feed, Telegram, backup, replica; dibandingkan pagi hari dengan `scripts/compare_shadow.sh` |
 | Setup server | sekali / idempoten | `scripts/provision_vps.sh user@host [--cron prod\|shadow] [--harden]` | TZ, swap, paket, tuning Postgres, ufw, fail2ban, logrotate, unit systemd/Caddy |
 
-GitHub Actions (`.github/workflows/eod.yml`) tinggal jalur manual: runner self-hosted tidak bisa stabil di WSL2, jadi penjadwal utamanya
-Windows Task Scheduler. `ci.yml` menjalankan tes dan lint.
+GitHub Actions hanya tinggal `.github/workflows/ci.yml` (tes dan lint). Workflow `eod.yml` dan runner self-hosted dihapus 12 Nov 2026
+(audit BL-06; runner tidak pernah stabil di WSL2 dan terdaftar ke akun yang sudah ditangguhkan). Penjadwal EOD sekarang cron di VPS
+(`deploy/vps/crontab`), bukan Windows Task Scheduler.
 
 Keempat skrip yang dijalankan Task (`eod.sh`, `deep_backfill.sh`, `record_trades.sh`, `status.sh`) memuat `scripts/_detach.sh`
 sebagai langkah pertama: pekerjaan dijalankan ulang di sesi baru (`setsid -w`, SIGHUP diabaikan). Task berjalan "Interactive",

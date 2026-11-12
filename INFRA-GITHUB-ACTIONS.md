@@ -1,5 +1,9 @@
 # GitHub Actions — CI + EOD orchestration
 
+> **HISTORIS (12 Nov 2026).** Rencana EOD lewat GitHub Actions + runner self-hosted ditinggalkan: runner tidak bisa stabil di WSL2, terdaftar
+> ke akun yang sudah ditangguhkan, dan EOD kini berjalan lewat cron di VPS Helipod (`deploy/vps/crontab`, `RENCANA-MIGRASI-VPS.md` rev 4).
+> Workflow `eod.yml` dihapus (audit BL-06). Yang masih aktif hanya `ci.yml` (tes + lint). Sisa dokumen ini disimpan sebagai catatan sejarah.
+
 Replaces the fragile Windows Task Scheduler cron ([HANDOFF.md](HANDOFF.md) gotcha:
 a `nohup`'d job dies when the last WSL session exits) with GitHub's scheduler:
 run history, logs, a manual **Run workflow** button, and failure email.

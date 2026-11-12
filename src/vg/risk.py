@@ -19,6 +19,7 @@ STOP_ATR_MULT = 2.0
 R_MULTIPLES = (1.0, 2.0, 3.0)
 DEFAULT_FEE = 0.003          # round-trip fee fraction; the dashboard passes CONFIG.fee_pct (same value the digest uses)
 WIDE_STOP_PCT = 0.15         # a stop further than this from the reference price is flagged as very wide
+MAX_STOP_PCT = 0.25          # a stop further than this gets no plan at all (build_plan returns None)
 
 # IDX tick size by price band: (upper bound exclusive, tick)
 _TICKS = ((200.0, 1), (500.0, 2), (2000.0, 5), (5000.0, 10), (math.inf, 25))
@@ -70,7 +71,8 @@ class LotPlan:
 
 def build_plan(ref: float | None, atr: float | None, *, k: float = STOP_ATR_MULT,
                r_multiples: tuple[float, ...] = R_MULTIPLES) -> RiskPlan | None:
-    """None when there is nothing honest to compute (no price/ATR, or the stop would be at or below zero)."""
+    """None when there is nothing honest to compute: no price/ATR, the stop would be at or below zero, or the stop is more than
+    MAX_STOP_PCT below the reference price (a "plan" that wide is noise, not a plan: audit BL-14, 12 Nov 2026)."""
     if not ref or ref <= 0 or not atr or atr <= 0:
         return None
     raw_stop = ref - k * atr
@@ -80,6 +82,8 @@ def build_plan(ref: float | None, atr: float | None, *, k: float = STOP_ATR_MULT
     if stop <= 0 or stop >= ref:
         return None
     risk = ref - stop
+    if risk / ref > MAX_STOP_PCT:
+        return None
     warnings: list[str] = []
     if risk / ref > WIDE_STOP_PCT:
         warnings.append(f"The stop level is {risk / ref * 100:.0f}% below the reference price: this stock is very volatile, "

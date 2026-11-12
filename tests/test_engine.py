@@ -77,6 +77,35 @@ def test_components_accumulation_shape():
     assert abs(c.atr14 - 20.0) < 1e-6          # high/low span 2% of 1000
 
 
+def _no_trade_bar(d: date, price: float = 1000.0) -> _Bar:
+    """A session with no trade: the price is carried, high == low == close, volume 0."""
+    return _Bar(
+        d=d, close=price, prev=price, high=price, low=price, volume=0.0, value=0.0, fbuy=0.0, fsell=0.0, nonreg_value=0.0,
+        frequency=0.0, bid_volume=None, offer_volume=None, tradable_shares=None, listed_shares=None,
+    )
+
+
+def test_atr_skips_days_without_trades():
+    """BL-14: zero-range no-trade days used to count in the 14-day average and made an illiquid stock look calm."""
+    cal = _calendar(40, date(2026, 9, 1))
+    ihsg = {d: 100.0 for d in cal}
+    active = {d: _bar(d, close=1000.0, fnet=100.0) for d in cal}                   # 2% high-low span every day
+    # the same stock trading only every other session, the last session included
+    sparse = {d: (_bar(d, close=1000.0, fnet=100.0) if (len(cal) - 1 - i) % 2 == 0 else _no_trade_bar(d)) for i, d in enumerate(cal)}
+    ca = _components("AAAA", cal, active, ihsg, splits=[])
+    cs = _components("SSSS", cal, sparse, ihsg, splits=[])
+    assert abs(ca.atr14 - 20.0) < 1e-6
+    assert abs(cs.atr14 - ca.atr14) < 1e-6          # nothing drags the average down; the old code gave ~10 here
+
+
+def test_atr_needs_ten_traded_days_not_ten_sessions():
+    cal = _calendar(40, date(2026, 9, 1))
+    ihsg = {d: 100.0 for d in cal}
+    # one traded session in four: only 7 traded days fall inside the 28-session window -> no ATR rather than a made-up one
+    rare = {d: (_bar(d, close=1000.0, fnet=100.0) if (len(cal) - 1 - i) % 4 == 0 else _no_trade_bar(d)) for i, d in enumerate(cal)}
+    assert _components("RARE", cal, rare, ihsg, splits=[]).atr14 is None
+
+
 def test_components_split_adjusted_return():
     cal = _calendar(10, date(2026, 9, 1))
     d0, d5 = cal[-1], cal[-6]
