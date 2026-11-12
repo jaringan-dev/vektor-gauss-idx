@@ -294,6 +294,11 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
     rc.add_argument("--save", action="store_true", help="store the result in analysis_snapshot for the dashboard (/research)")
 
+    ei = sub.add_parser("edge-inference",
+                        help="per pattern and horizon (H+1/3/5/10): is the market-adjusted edge of first-flag episodes more than luck? block-bootstrap CI + BH q over all tests")
+    ei.add_argument("--reps", type=int, default=1000, help="bootstrap replicates")
+    ei.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (edge_inference_v1)")
+
     rp = sub.add_parser("research-patterns",
                         help="retrospective test of the home-screen badges (compression, volume surge) with the research machinery")
     rp.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
@@ -1089,6 +1094,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.save:
             research.save_snapshot(result)
             print("saved to analysis_snapshot (dashboard: /research)")
+        return 0
+
+    if args.cmd == "edge-inference":
+        from . import edge_inference
+
+        payload = edge_inference.run(reps=args.reps)
+        for scope in edge_inference.SCOPES:
+            print(edge_inference.format_text(payload, scope))
+            print()
+        if args.save:
+            edge_inference.save_snapshot(payload)
+            print("saved to analysis_snapshot (name edge_inference_v1)")
         return 0
 
     if args.cmd == "serve":

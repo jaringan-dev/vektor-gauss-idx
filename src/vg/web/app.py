@@ -351,7 +351,7 @@ async def watchlist_remove(request: Request):
 
 @app.get("/track-record", response_class=HTMLResponse)
 @app.get("/eval", response_class=HTMLResponse)
-def forward_tracker(fresh: bool = False) -> HTMLResponse:
+def forward_tracker(fresh: bool = False, scope: str = "all") -> HTMLResponse:
     ctx: dict = {
         "active_page": "tracker",
         "forward_since": CONFIG.forward_since,
@@ -386,6 +386,23 @@ def forward_tracker(fresh: bool = False) -> HTMLResponse:
             ctx["edge_cmp"] = edge.compare(data)
         except Exception as exc:  # noqa: BLE001 — the extra panel must never take the page down
             ctx["edge_error"] = f"{type(exc).__name__}: {exc}"
+        try:  # distribution + de-duplicated view: its own try, so a failure here keeps the table above
+            stats, _w, _h = _EVAL_CACHE.get_or_compute(("edge-stats",), edge.load_stats, version=_eval_version(), fresh=fresh)
+            ctx["edge_stats"] = edge.stats_view(stats, order=[r["tag"] for r in ctx["insample"]])
+        except Exception as exc:  # noqa: BLE001
+            ctx["edge_stats_error"] = f"{type(exc).__name__}: {exc}"
+        try:  # saved `vg edge-inference --save`; absent = the panel says how to produce it
+            from .. import edge_inference
+
+            snap, _w, _h = _EVAL_CACHE.get_or_compute(("edge-inference",), lambda: edge_inference.load_snapshot() or (None, None),
+                                                      version=_eval_version(), fresh=fresh)
+            scope = "liquid" if scope == "liquid" else "all"
+            payload, computed = snap
+            ctx["edge_inf"] = edge.inference_view(payload, scope, order=[r["tag"] for r in ctx["insample"]])
+            ctx["edge_inf_scope"] = scope
+            ctx["edge_inf_at"] = computed.strftime("%d %b %Y %H:%M") if computed else None
+        except Exception as exc:  # noqa: BLE001
+            ctx["edge_inf_error"] = f"{type(exc).__name__}: {exc}"
     return _render("forward_test.html", ctx)
 
 

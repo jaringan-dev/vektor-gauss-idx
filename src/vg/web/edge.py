@@ -53,6 +53,139 @@ def load(tags: list[str] | None = None) -> dict[str, dict]:
         return load_cur(cur, tags)
 
 
+# --- distribution and de-duplicated view (audit steps 1-2) ------------------------------------------------------------
+# The mean above hides the shape. Per horizon this adds the median, the 5th percentile, the worst case, the average
+# win, the average loss, the payoff ratio and the profit factor, once over EVERY signal and once over EPISODES only.
+# An episode is the first flag of a run: a ticker flagged on ten consecutive sessions is one episode, not ten. Sessions
+# are counted on the market calendar (market_breadth2), so a weekend or a holiday does not break a run.
+STAT_KEYS = ("n", "win", "mean", "median", "p5", "worst", "avg_win", "avg_loss", "payoff", "pf")
+_NSTAT = len(STAT_KEYS)
+
+
+def _agg(c: str) -> str:
+    """The aggregates of one return column, in STAT_KEYS order. `c` comes from _COLS, never from user input."""
+    return (f"count({c}), avg(({c} > 0)::int)::float, avg({c})::float, "
+            f"percentile_cont(0.5) WITHIN GROUP (ORDER BY {c})::float, "
+            f"percentile_cont(0.05) WITHIN GROUP (ORDER BY {c})::float, min({c})::float, "
+            f"(avg({c}) FILTER (WHERE {c} > 0))::float, (avg({c}) FILTER (WHERE {c} <= 0))::float, "
+            f"(sum({c}) FILTER (WHERE {c} > 0))::float, (sum({c}) FILTER (WHERE {c} <= 0))::float")
+
+
+def derive(vals) -> dict:
+    """One horizon's raw aggregate row -> the STAT_KEYS dict, plus payoff (avg win / |avg loss|) and the profit factor
+    (gross profit / gross loss). A ratio with no loss (or no win) has no meaning: it is None, never infinity."""
+    n, win, mean, med, p5, worst, aw, al, sp, sl = vals
+    n = int(n or 0)
+    payoff = aw / abs(al) if aw is not None and al not in (None, 0) else None
+    pf = sp / abs(sl) if sp is not None and sl not in (None, 0) else None
+    return {"n": n, "win": win, "mean": mean, "median": med, "p5": p5, "worst": worst,
+            "avg_win": aw, "avg_loss": al, "payoff": payoff, "pf": pf}
+
+
+def _stats_sql(source: str, where: str) -> str:
+    cols = ", ".join(_agg(c) for c in _COLS)
+    return f"SELECT tag, {cols} FROM {source} s {where} GROUP BY tag ORDER BY tag"
+
+
+def episodes_source(eval_source: str) -> str:
+    """`eval_source` reduced to the first signal of each run per (tag, ticker). A signal is kept when the same pair was
+    not flagged on the previous session of the market calendar."""
+    return f"""(
+    WITH ses AS (SELECT session_date, row_number() OVER (ORDER BY session_date) AS rn
+                 FROM (SELECT DISTINCT session_date FROM market_breadth2) d),
+    src AS (SELECT e.*, ses.rn FROM {eval_source} e JOIN ses USING (session_date)),
+    ep AS (SELECT src.*, lag(rn) OVER (PARTITION BY tag, ticker ORDER BY rn) AS prev_rn FROM src)
+    SELECT session_date, ticker, tag, ret2_h1, ret2_h3, ret2_h5, ret2_h10
+    FROM ep WHERE prev_rn IS NULL OR prev_rn < rn - 1
+)"""
+
+
+def load_stats_cur(cur, tags: list[str] | None = None) -> dict[str, dict]:
+    """{tag: {h: {"all": stats, "ep": stats}}} for `tags` (None = every tag). READ-ONLY, two aggregate queries."""
+    from ..engine import EVAL_SOURCE
+
+    where = "" if tags is None else "WHERE tag = ANY(%s)"
+    params = (list(tags),) if tags is not None else None
+    out: dict[str, dict] = {}
+    for label, source in (("all", EVAL_SOURCE), ("ep", episodes_source(EVAL_SOURCE))):
+        cur.execute(_stats_sql(source, where), params)
+        for row in cur.fetchall():
+            tag, vals = row[0], row[1:]
+            per_h = out.setdefault(tag, {h: {} for h in HORIZONS})
+            for i, h in enumerate(HORIZONS):
+                per_h[h][label] = derive(vals[_NSTAT * i:_NSTAT * (i + 1)])
+    return out
+
+
+def load_stats(tags: list[str] | None = None) -> dict[str, dict]:
+    from ..db import connect
+
+    with connect() as conn, conn.cursor() as cur:
+        return load_stats_cur(cur, tags)
+
+
+_VERDICT_CLS = {"Survives costs": "pos", "Real before costs, not after": "warn", "Looks good alone, not after correcting for all tests": "warn"}
+
+
+def inference_view(payload: dict | None, scope: str = "all", order: list[str] | None = None) -> dict | None:
+    """The saved `edge_inference` result for one scope, as a matrix: {family, rows: [{tag, cells: [per horizon]}]}.
+    Every cell reads net edge (after costs), its 95% interval, the q-value over all tests and the verdict. None when nothing
+    is saved yet (the page then says how to produce it). Pure."""
+    if not payload:
+        return None
+    res = (payload.get("results") or {}).get(scope) or {}
+    tags = [t for t in (order or []) if t in res] + sorted(t for t in res if t not in (order or []))
+    rows = []
+    for t in tags:
+        cells = []
+        for h in HORIZONS:
+            r = res[t].get(str(h)) or res[t].get(h)
+            if not r:
+                cells.append({"h": h, "n": 0, "net": NA, "gross": NA, "ci": NA, "q": NA, "cost": NA, "verdict": NA, "cls": "", "tested": False})
+                continue
+            net, gross = r["net"], r["gross"]
+            ci = NA if net["lo"] is None else f"{fmt.pct(net['lo'], 2)} … {fmt.pct(net['hi'], 2)}"
+            cells.append({"h": h, "n": r["n"], "net": NA if net["point"] is None else fmt.pct(net["point"], 2),
+                          "net_c": fmt.signcls(net["point"]), "gross": NA if gross["point"] is None else fmt.pct(gross["point"], 2),
+                          "ci": ci, "q": NA if net["q"] is None else f"{net['q']:.3f}", "cost": fmt.pct_plain(r["mean_cost"], 2),
+                          "verdict": r["verdict"], "cls": _VERDICT_CLS.get(r["verdict"], ""), "tested": net["p"] is not None})
+        rows.append({"tag": t, "cells": cells})
+    n_pass = sum(1 for r in rows for c in r["cells"] if c["verdict"] == "Survives costs")
+    return {"scope": scope, "family": (payload.get("family_size") or {}).get(scope), "rows": rows, "n_pass": n_pass,
+            "params": payload.get("params") or {}}
+
+
+def _ratio(x) -> str:
+    return NA if x is None else f"{x:.2f}"
+
+
+def _stat_cell(s: dict | None) -> dict:
+    """Display strings for one stats dict; every missing number reads N/A."""
+    if not s or not s.get("n"):
+        return {"n": 0, "mean": NA, "median": NA, "median_c": "", "p5": NA, "worst": NA, "avg_win": NA, "avg_loss": NA,
+                "payoff": NA, "pf": NA, "win": NA, "thin": False}
+    p = lambda k: NA if s.get(k) is None else fmt.pct(s[k], 2)  # noqa: E731
+    return {"n": s["n"], "mean": p("mean"), "median": p("median"), "median_c": fmt.signcls(s.get("median")),
+            "p5": p("p5"), "worst": p("worst"), "avg_win": p("avg_win"), "avg_loss": p("avg_loss"),
+            "payoff": _ratio(s.get("payoff")), "pf": _ratio(s.get("pf")),
+            "win": NA if s.get("win") is None else fmt.pct_plain(s["win"], 0), "thin": s["n"] < SMALL_N}
+
+
+def stats_view(stats: dict[str, dict], order: list[str] | None = None) -> list[dict]:
+    """Rows for the distribution table: {tag, cells: [{h, all, ep, dup}]}. `dup` = signals per episode (how repeated the
+    flags are). Same ordering rule as `view`."""
+    tags = [t for t in (order or []) if t in stats] + sorted(t for t in stats if t not in (order or []))
+    rows = []
+    for t in tags:
+        cells = []
+        for h in HORIZONS:
+            a, e = stats[t].get(h, {}).get("all"), stats[t].get(h, {}).get("ep")
+            dup = (a["n"] / e["n"]) if a and e and e["n"] else None
+            cells.append({"h": h, "all": _stat_cell(a), "ep": _stat_cell(e), "dup": NA if dup is None else f"{dup:.1f}x"})
+        rows.append({"tag": t, "cells": cells})
+    return rows
+
+
 def _cell(n: int, win, exp) -> dict:
     """One horizon: text for the win rate and the expectancy, sign classes, and whether the sample is thin."""
     if not n or win is None or exp is None:
