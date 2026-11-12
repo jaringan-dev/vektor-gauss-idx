@@ -138,6 +138,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from vg.web import app as webapp  # noqa: E402
 from vg.web import freshness as fresh_mod  # noqa: E402
+from vg.web import tape as tape_mod  # noqa: E402
 from vg.web.narrative import FORBIDDEN  # noqa: E402
 
 
@@ -148,8 +149,11 @@ def client(monkeypatch):
     healthy = fresh_mod.FreshInputs(today=date(2026, 10, 31), eod_date=eod, price_counts={d: 962 for d in days}, broker_counts={d: 190 for d in days},
                                     ksei_month_end=date(2026, 9, 30))
     monkeypatch.setattr(fresh_mod, "load_inputs", lambda today=None: healthy)
+    monkeypatch.setattr(tape_mod, "load", lambda *a, **k: {"day": None, "rows": [], "last_id": 0, "updated": None})     # the tape has its own tests
+    monkeypatch.setattr(tape_mod, "load_big", lambda *a, **k: {"day": None, "rows": [], "n": 0})
     webapp._STRIP_CACHE.clear()
     webapp._LIVE_CACHE.clear()
+    webapp._TAPE_CACHE.clear()
     return TestClient(webapp.app)
 
 

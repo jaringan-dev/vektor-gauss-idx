@@ -26,7 +26,7 @@ from ..config import CONFIG
 from ..db import connect
 from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, listing, movers as moversmod, rotation as rotmod, runlog, watchlist as watchlistmod
-from . import balance as balancemod, inventory as inventorymod, runtrade as runtrademod, seasonal as seasonalmod, stalker as stalkermod
+from . import balance as balancemod, inventory as inventorymod, runtrade as runtrademod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from .auth import AuthMiddleware
 from . import status as gate
 from . import pattern as patternmod
@@ -584,17 +584,46 @@ def stalker(broker: str = "", window: str = "", foreign: str = "0") -> HTMLRespo
 _LIVE_CACHE = TTLCache(ttl_seconds=10)       # the recorder flushes every ~10 s; a longer cache would make a "live" page lie
 
 
+_TAPE_CACHE = TTLCache(ttl_seconds=1)         # the page polls every ~2 s; one second keeps several open tabs from multiplying the queries
+
+
 @app.get("/running-trade", response_class=HTMLResponse)
-def running_trade(day: str = "", window: str = "", sort: str = "", ticker: str = "", refresh: str = "") -> HTMLResponse:
-    """The exchange's running trade, minute by minute, from what the recorder stored (it never connects to the feed itself)."""
+def running_trade(day: str = "", window: str = "", sort: str = "", ticker: str = "", refresh: str = "",
+                  tmin: str = Query("", alias="min"), tside: str = Query("", alias="side")) -> HTMLResponse:
+    """The exchange's running trade: minute by minute, and trade by trade, from what the recorder stored (it never connects to the feed itself)."""
     w, s, t, r = runtrademod.clean_window(window), runtrademod.clean_sort(sort), runtrademod.clean_ticker(ticker), runtrademod.clean_refresh(refresh)
+    mk, sd = tapemod.clean_min(tmin), tapemod.clean_side(tside)
 
     def work():
         days = _LIVE_CACHE.get_or_compute(("rt-days",), runtrademod.load_days)[0]
         d = runtrademod.clean_day(day, days)
         raw = _LIVE_CACHE.get_or_compute(("rt", d, w, t), lambda: runtrademod.load(d, w, t))[0]
-        return runtrademod.build_view(raw, days, w, s, t, datetime.now(runtrademod.WIB))
+        now = datetime.now(runtrademod.WIB)
+        v = runtrademod.build_view(raw, days, w, s, t, now)
+        if not v["empty"]:
+            try:                                  # the tape must never take the minute view down with it (e.g. the table is not there yet)
+                traw = _TAPE_CACHE.get_or_compute(("first", mk, sd, t), lambda: tapemod.load(0, tapemod.min_value(mk), sd, t, tapemod.FIRST_ROWS))[0]
+                big = _TAPE_CACHE.get_or_compute(("big", d, t), lambda: tapemod.load_big(d, t))[0]
+                v["ticks"] = tapemod.build_view(traw, big, now, minimum=mk, side=sd, ticker=t)
+            except Exception as exc:  # noqa: BLE001
+                v["ticks"] = {"error": f"{type(exc).__name__}: {exc}"}
+        return v
     return _analysis({"active_page": "runtrade", "error": None, "v": None, "refresh": r}, "running_trade.html", work)
+
+
+@app.get("/api/running-trade/tape")
+def api_running_trade_tape(after: str = "", ticker: str = "", limit: str = "",
+                           tmin: str = Query("", alias="min"), tside: str = Query("", alias="side")) -> JSONResponse:
+    """New trades for the live list: rows with an id above `after`, newest first. The page asks about every two seconds. Never a 500: a
+    database failure answers with `error` set and no rows, and the page keeps what it has."""
+    a, mk, sd, t, n = tapemod.clean_after(after), tapemod.clean_min(tmin), tapemod.clean_side(tside), tapemod.clean_stock(ticker), tapemod.clean_limit(limit, tapemod.MAX_ROWS)
+    try:
+        raw = _TAPE_CACHE.get_or_compute(("api", a, mk, sd, t, n), lambda: tapemod.load(a, tapemod.min_value(mk), sd, t, n))[0]
+        body = tapemod.build_api(raw, datetime.now(runtrademod.WIB))
+    except Exception as exc:  # noqa: BLE001
+        body = {"rows": [], "last_id": a, "day": None, "live": False, "state": "error", "text": "Cannot read the tape", "delay": None,
+                "error": f"{type(exc).__name__}: {exc}"}
+    return JSONResponse(body)                     # the app already marks every response no-store
 
 
 @app.get("/inventory", response_class=HTMLResponse)

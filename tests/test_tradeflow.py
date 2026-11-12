@@ -574,3 +574,143 @@ def test_the_cli_knows_the_command(monkeypatch):
     monkeypatch.setattr(tradeflow, "record", lambda **k: seen.update(k) or 0)
     assert cli.main(["record-trades", "--max-seconds", "5", "--dry-run", "--flush-seconds", "2"]) == 0
     assert seen == {"max_seconds": 5.0, "flush_seconds": 2.0, "dry_run": True}
+
+
+# ---- the trade tape (live list on /running-trade) ---------------------------------------------------------------------------------
+
+def test_every_accepted_trade_goes_to_the_tape_with_its_clock_side_and_big_flag():
+    book = MinuteBook(FRI)
+    book.add(trade(a="09:15:32", c="buy", p=10250, l=50, v=512_500_000, tn="20261106001"))          # big: 512.5 M
+    book.add(trade(a="09:15:33", c="sell", p=10200, l=1, v=1_020_000, tn="20261106002"))
+    rows = book.drain_tape()
+    assert rows == [(FRI, "20261106001", "BBCA", "B", time(9, 15, 32), 10250.0, 50.0, 512_500_000.0, True),
+                    (FRI, "20261106002", "BBCA", "S", time(9, 15, 33), 10200.0, 1.0, 1_020_000.0, False)]
+    assert book.tape == type(book.tape)() and book.drain_tape() == []                              # drained: empty
+
+
+def test_the_big_line_is_at_the_threshold_not_above_it():
+    book = MinuteBook(FRI)
+    book.add(trade(v=tradeflow.TAPE_BIG_VALUE - 1, tn="20261106001"))
+    book.add(trade(v=tradeflow.TAPE_BIG_VALUE, tn="20261106002"))
+    assert [r[-1] for r in book.drain_tape()] == [False, True]
+
+
+def test_a_repeated_or_rejected_trade_is_not_on_the_tape():
+    book = MinuteBook(FRI)
+    book.add(trade(tn="20261106001"))
+    book.add(trade(tn="20261106001"))                              # repeat
+    book.add({"t": "BBCA", "c": "hold"})                           # rejected
+    assert [r[1] for r in book.drain_tape()] == ["20261106001"]
+
+
+def test_a_failed_tape_write_is_put_back_in_front_of_what_arrived_meanwhile_and_the_buffer_is_capped():
+    book = MinuteBook(FRI)
+    book.tape_max = 3
+    for i in (1, 2):
+        book.add(trade(tn=f"2026110600{i}"))
+    waiting = book.drain_tape()
+    book.add(trade(tn="20261106003"))
+    book.restore_tape(waiting)
+    assert [r[1] for r in book.tape] == ["20261106001", "20261106002", "20261106003"]
+    book.add(trade(tn="20261106004"))                              # over the cap: the OLDEST goes, and it is counted
+    assert [r[1] for r in book.tape] == ["20261106002", "20261106003", "20261106004"] and book.counts.tape_dropped == 1
+
+
+def test_the_tape_is_written_every_two_seconds_and_the_minute_rows_every_ten():
+    w = World()
+    tape = []
+    rec = w.recorder(flush_seconds=10, tape_writer=lambda rows: tape.extend(rows) or len(rows))
+    rec.handle(msg(tn=n(1)))
+    rec.flush()
+    assert tape == [] and w.written == []                          # nothing is due yet
+    w.offset = 2
+    rec.flush()
+    assert len(tape) == 1 and w.written == []                      # the tape is due, the minute row is not
+    w.offset = 10
+    rec.handle(msg(tn=n(2)))
+    rec.flush()
+    assert len(tape) == 2 and len(w.written) == 1 and rec.stats.tape_rows_written == 2
+
+
+def test_a_failed_tape_write_never_touches_the_minute_rows():
+    w = World()
+
+    def bad(rows):
+        raise RuntimeError("tape table is not there")
+
+    rec = w.recorder(flush_seconds=0, tape_seconds=0, tape_writer=bad)
+    rec.handle(msg(tn=n(1)))
+    rec.flush(force=True)
+    assert len(w.written) == 1 and rec.stats.write_errors == 0                       # the minute row went out
+    assert rec.stats.tape_write_errors == 1 and "tape table is not there" in rec.stats.tape_error
+    assert len(rec.book.tape) == 1                                                   # and the trade waits for the next try
+    assert "1 failed writes" in rec.summary() and "tape table is not there" in rec.summary()
+
+
+def test_the_ring_is_pruned_about_once_a_minute_and_a_failed_prune_is_counted_not_raised():
+    w = World()
+    pruned = []
+
+    def prune(day):
+        pruned.append(day)
+        if len(pruned) == 2:
+            raise RuntimeError("locked")
+
+    rec = w.recorder(flush_seconds=0, tape_seconds=0, tape_pruner=prune)
+    rec.flush(force=True)
+    assert pruned == []                                            # the first minute has not passed
+    w.offset = 61
+    rec.flush(force=True)
+    w.offset = 130
+    rec.flush(force=True)
+    assert pruned == [FRI, FRI] and rec.stats.tape_prune_errors == 1 and "locked" in rec.stats.tape_error
+
+
+def test_an_injected_writer_never_writes_the_tape_to_the_real_table():
+    clock = lambda: datetime(2026, 11, 6, 9, 0, tzinfo=WIB)  # noqa: E731
+    rec = Recorder(writer=lambda rows: len(rows), clock=clock)
+    assert rec.tape_writer is not tradeflow.write_tape and rec.tape_pruner is not tradeflow.prune_tape
+    real = Recorder(clock=clock)
+    assert real.tape_writer is tradeflow.write_tape and real.tape_pruner is tradeflow.prune_tape
+
+
+def test_the_tape_insert_matches_its_table_and_skips_a_repeated_trade_number():
+    ddl = (ROOT / "db" / "schema.sql").read_text(encoding="utf-8")
+    table = re.search(r"CREATE TABLE IF NOT EXISTS trade_tape \((.*?)\n\);", ddl, re.DOTALL).group(1)
+    cols = re.findall(r"^\s{4}([a-z_0-9]+)\s", table, re.MULTILINE)
+    insert_cols = [c.strip() for c in re.search(r"INSERT INTO trade_tape \((.*?)\) VALUES", tradeflow._INSERT_TAPE).group(1).split(",")]
+    assert insert_cols == cols[1:1 + len(insert_cols)] == ["session_date", "tn", "ticker", "side", "at", "price", "lots", "value", "big"]
+    assert tradeflow._INSERT_TAPE.count("%s") == len(insert_cols) == 9
+    assert "UNIQUE (session_date, tn)" in table and "ON CONFLICT (session_date, tn) DO NOTHING" in tradeflow._INSERT_TAPE
+    assert "NOT big" in tradeflow._PRUNE_TAPE                      # the keeper part is never pruned
+
+
+def test_writing_the_tape_is_one_executemany_and_nothing_for_an_empty_list(monkeypatch):
+    log = []
+
+    class Cur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def executemany(self, sql, rows):
+            log.append((sql, list(rows)))
+
+    class Conn(Cur):
+        def cursor(self):
+            return Cur()
+
+    monkeypatch.setattr(tradeflow, "connect", lambda: Conn())
+    assert tradeflow.write_tape([]) == 0 and log == []
+    row = (FRI, "20261106001", "BBCA", "B", time(9, 15, 32), 10250.0, 50.0, 1.0, False)
+    assert tradeflow.write_tape([row]) == 1 and log == [(tradeflow._INSERT_TAPE, [row])]
+
+
+def test_the_summary_says_how_many_tape_rows_were_written():
+    w = World()
+    rec = w.recorder(flush_seconds=0, tape_seconds=0, tape_writer=lambda rows: len(rows))
+    rec.handle(msg(tn=n(1)))
+    rec.flush(force=True)
+    assert "tape rows 1" in rec.summary() and "failed writes" not in rec.summary()

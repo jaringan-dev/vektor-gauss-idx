@@ -151,7 +151,7 @@ DeepBackfill, TradeRecorder). Detail dan rollback: `RENCANA-MIGRASI-VPS.md` revi
 | Feed: riwayat broker saham TIDAK likuid (yang tak pernah diambil K7; > Rp0,1 M per hari, sejak 2023) | `brokerfull.py` (`plan_illiquid`, `backfill_illiquid`) | `broker-illiquid` (dijalankan `deep_backfill.sh` dengan sisa budget K7; berhenti sendiri bila drive host < 10 GB) | `broker_flows_full` (tabel lengkap + arsip mentah). Keputusan user 10 Nov sebelum kuota feed turun ≈ 6 Des: ±260k panggilan. Tidak dibaca engine/sinyal |
 | Feed: inventori broker | `collect.py` | `collect-broker-inventory` | `broker_inventory` |
 | Feed: done details (HAKA/HAKI) | `collect.py` | `collect-done-details` | `done_by_price` |
-| Feed: running trade (WebSocket) | `tradeflow.py` | `record-trades` | `trade_flow_1m`, `trade_lots_daily` (hitungan fill ≥ 50 lot per harga/ukuran/sisi untuk proxy iceberg; forward-only sejak 2026-11-07) |
+| Feed: running trade (WebSocket) | `tradeflow.py` | `record-trades` | `trade_flow_1m`, `trade_lots_daily` (hitungan fill ≥ 50 lot per harga/ukuran/sisi untuk proxy iceberg; forward-only sejak 2026-11-07), `trade_tape` (tiap transaksi: ring 60 menit + yang ≥ Rp 500 jt permanen; ditulis tiap 2 dtk, terpisah dari baris menit, kegagalannya tidak menyentuh baris menit) |
 | Recorder vs done-details | `flow_check.py` | `compare-flow` | baca `trade_flow_1m` + `done_by_price`; hanya saham-hari lengkap (≥ 95% volume reguler) yang dinilai; hasilnya juga di Telegram checkpoint |
 | Koreksi harga | `repair.py`, `adjust.py` | `repair-prices`, `compute-adj`, `adj-report` | `adj_factor`, `price_adj` |
 
@@ -200,7 +200,7 @@ flowchart LR
 | Pasar | `price_bars`, `index_bars`, `adj_factor`, `price_adj`, `market_breadth`, `market_breadth2`, `ret2_daily` |
 | Kepemilikan dan filing | `ownership_monthly`, `free_float_monthly`, `corp_actions`, `disclosure_filings`, `disclosure_holdings`, `trading_halts`, `hsc_events` |
 | Broker | `broker_flows`, `broker_levels`, `broker_flows_full`, `broker_inventory`, `done_by_price`, `broker_affiliation_groups` |
-| Aliran trade | `trade_flow_1m`, `trade_lots_daily` |
+| Aliran trade | `trade_flow_1m`, `trade_lots_daily`, `trade_tape` |
 | Sinyal | `signal_components`, `signal_log`, `signal_snapshot`, `signal_flags`, `paper_trades` |
 | Operasional | `run_log`, `raw_artifacts`, `analysis_snapshot`, `user_watchlist` |
 
@@ -232,6 +232,7 @@ membandingkannya dengan baris DB yang berasal dari byte itu (`raw_sha`) — hany
 | Seasonality | `/seasonality` | `seasonal.py`, `season.py` |
 | Broker stalker | `/stalker` | `stalker.py`; `broker_flows_full` |
 | Running trade per menit | `/running-trade` | `runtrade.py`; `trade_flow_1m` (hanya BACA: halaman TIDAK pernah membuka koneksi ke feed, karena feed hanya mengizinkan satu koneksi per akun dan recorder yang memegangnya). Tape pasar 30 menit, papan saham per jendela (5/15/30/60 mnt atau sesi penuh), satu saham per menit, replay 8 sesi terakhir; cache 10 dtk; segarkan otomatis (`?refresh=`) hanya saat sesi live. Label "beli/jual" = sisi yang ditempel feed (belum diverifikasi sebagai agresor). Bahasa deskriptif, bukan saran |
+| Daftar transaksi hidup | `/running-trade` (panel "Latest trades") + JSON `/api/running-trade/tape` | `tape.py`; `trade_tape` (hanya BACA, tidak pernah membuka feed). Recorder menulis tiap transaksi ±2 dtk; halaman polling "id > N" ±2 dtk lewat JS kecil (hanya `textContent`), filter nilai (≥100 jt/≥500 jt), sisi, saham; Jeda; sesi lampau tidak di-polling; panel "Big trades" = transaksi ≥ Rp 500 jt permanen per sesi. Urutan = urutan kedatangan (transaksi dari snapshot setelah putus bisa terlambat). Gagal baca → panel menit tetap tampil, JSON menjawab `error` bukan 500 |
 | Broker inventory | `/inventory` | `inventory.py`; `broker_flows_full` |
 | System health | `/health`, `/system` | `status.py`, `watch.py`, `runlog.py` |
 | Coverage | `/coverage`, `/coverage/missing` | `coverage.py` |

@@ -680,6 +680,27 @@ CREATE TABLE IF NOT EXISTS trade_lots_daily (
     PRIMARY KEY (session_date, ticker, side, price, lots)
 );
 
+-- The trade tape (13 Nov 2026): the same stream trade by trade, for the live list on /running-trade. A RING plus a keeper: trades that are
+-- not `big` live only tradeflow.TAPE_RING_MINUTES (pruned by the recorder), trades of at least tradeflow.TAPE_BIG_VALUE rupiah stay for
+-- research. `id` is the arrival order (the page polls "after id"); `tn` is the exchange trade number, unique per session so a trade
+-- the feed repeats after a reconnect is stored once. `at` is the exchange clock, `recv_at` when we stored it (the page's delay).
+CREATE TABLE IF NOT EXISTS trade_tape (
+    id           BIGSERIAL PRIMARY KEY,
+    session_date DATE NOT NULL,
+    tn           TEXT NOT NULL,
+    ticker       TEXT NOT NULL,
+    side         CHAR(1) NOT NULL CHECK (side IN ('B', 'S')),
+    at           TIME NOT NULL,
+    price        NUMERIC NOT NULL,
+    lots         NUMERIC NOT NULL,
+    value        NUMERIC NOT NULL,
+    big          BOOLEAN NOT NULL DEFAULT false,
+    recv_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (session_date, tn)
+);
+CREATE INDEX IF NOT EXISTS idx_trade_tape_big ON trade_tape (session_date, id) WHERE big;
+CREATE INDEX IF NOT EXISTS idx_trade_tape_ticker ON trade_tape (ticker, id);
+
 -- Research only (`vg research-patterns`, src/vg/pattern_research.py): every stock-day on which a home-screen badge (web/patterns.py)
 -- WOULD have been drawn, over the whole price history. Rebuilt whole on every run; nothing reads it for signals. Labels are P-*, not tags.
 CREATE UNLOGGED TABLE IF NOT EXISTS pattern_events (
