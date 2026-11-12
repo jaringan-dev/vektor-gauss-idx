@@ -439,6 +439,27 @@
     select, input[type=number], input[type=date] { background:var(--prob-bg); color:var(--fg); border:1px solid var(--glass-edge); border-radius:10px;
                                                    padding:6px 10px; font:inherit; font-size:13px; }
     select:focus, input[type=number]:focus, input[type=date]:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(57,255,20,.18); }
+    /* ---- Filter forms (Inventory, Running trade, Seasonality, Balance, Stalker, Movers): one look for every control ----
+       Same height, same font as the rest of the page, a custom arrow instead of the browser's, and the row wraps instead of scrolling sideways. */
+    form.filterbar:not(:has(.filter)) { flex-wrap:wrap; align-items:center; gap:10px 14px; max-width:none; }
+    form.filterbar label { font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.02em; white-space:nowrap; }
+    form.filterbar select, form.filterbar input:not([type=checkbox]):not([type=hidden]):not(.filter) {
+      box-sizing:border-box; height:36px; padding:0 12px; margin:0; font:inherit; font-size:14px; line-height:1.2;
+      background-color:var(--prob-bg); color:var(--fg); border:1px solid var(--glass-edge); border-radius:10px; }
+    form.filterbar input:not([type=checkbox]):not([type=hidden]):not(.filter) { width:9ch; text-transform:uppercase; letter-spacing:.04em; font-weight:600; }
+    form.filterbar input#se-ticker { width:12ch; }
+    form.filterbar input::placeholder { color:var(--muted); font-weight:400; opacity:.7; }
+    form.filterbar select { -webkit-appearance:none; appearance:none; padding-right:32px; cursor:pointer; max-width:100%;
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238b92b3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat:no-repeat; background-position:right 12px center; }
+    form.filterbar select:hover, form.filterbar input:not([type=checkbox]):not([type=hidden]):not(.filter):hover { border-color:rgba(57,255,20,.45); }
+    form.filterbar select:focus, form.filterbar input:not([type=checkbox]):not([type=hidden]):not(.filter):focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(57,255,20,.18); outline:none; }
+    form.filterbar select option { background:var(--panel); color:var(--fg); }
+    form.filterbar button.menu-btn { height:36px; padding:0 20px; margin:0; font:inherit; font-size:14px; font-weight:600; cursor:pointer;
+      background:var(--accent); color:var(--accent-fg); border:1px solid transparent; border-radius:10px; }
+    form.filterbar button.menu-btn:hover { box-shadow:0 0 20px rgba(57,255,20,.32); }
+    form.filterbar label:has(input[type=checkbox]) { display:inline-flex; align-items:center; gap:8px; color:var(--fg); font-weight:500; cursor:pointer; }
+    form.filterbar input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:var(--accent); cursor:pointer; }
     a.fchip.on { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }
     nav.nav a.active { background:var(--accent-soft); color:var(--accent-text); border-color:var(--accent); }
     .badge, .strip li { border-radius:8px; }
