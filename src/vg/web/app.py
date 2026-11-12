@@ -942,7 +942,7 @@ def risk_test(scope: str = "all", r: str = "2") -> HTMLResponse:
     if payload:
         ctx.update(exit_rows=riskview.exit_rows(payload, scope, r), ambiguity=riskview.ambiguity(payload, scope, r),
                    path_rows=riskview.path_rows(payload, scope), inference=riskview.inference_view(payload, scope),
-                   cost_mode=payload.get("cost_mode", "flat"))
+                   cost_mode=payload.get("cost_mode", "flat"), entry_mode=payload.get("entry_mode", "close"))
         rows = _risk_rows(payload, scope)
         base = next((r for r in payload["scopes"][scope] if r["tag"] == payload["baseline"]), None)
         big = [r for r in payload["scopes"][scope] if r["tag"] != payload["baseline"] and r["n"] >= 200]

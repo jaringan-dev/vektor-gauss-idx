@@ -307,3 +307,66 @@ def test_the_excess_is_before_cost_so_a_cheaper_to_trade_pattern_does_not_look_s
     assert abs(cheap["excess"]["point"]) < 0.01                                  # no return advantage over the market ...
     assert cheap["net"]["point"] > -0.02                                         # ... though its own net is far better (cost 0.5% vs 6%)
     assert cheap["verdict"] != risk_eval.BEATS_ONLY
+
+
+# ---- step 5: entry at the next session's VWAP ----------------------------------------------------------------
+
+def _rows(n):
+    """n (date, Bar) pairs with closes 100, 101, 102 ... so every bar is recognisable."""
+    from datetime import timedelta
+    return [(date(2026, 1, 1) + timedelta(days=k), B(100 + k, 101 + k, 99 + k, 100 + k)) for k in range(n)]
+
+
+def test_close_entry_uses_the_signal_close_and_the_next_horizon_bars():
+    rows = _rows(15)
+    entry, j, later = risk_eval.entry_and_path(rows, None, 2, "close")
+    assert (entry, j) == (102, 2) and len(later) == risk_eval.HORIZON and later[0] is rows[3][1] and later[-1] is rows[12][1]
+
+
+def test_vwap_entry_uses_the_next_sessions_vwap_and_replays_the_bars_after_that_session():
+    rows = _rows(15)
+    vwap = [None] * 15
+    vwap[3] = 103.4
+    entry, j, later = risk_eval.entry_and_path(rows, vwap, 2, "vwap")
+    assert (entry, j) == (103.4, 3) and len(later) == risk_eval.HORIZON
+    assert later[0] is rows[4][1] and later[-1] is rows[13][1]         # starts AFTER the entry session
+
+
+def test_vwap_entry_needs_a_usable_vwap_and_enough_later_sessions():
+    rows = _rows(15)
+    vwap = [None] * 15
+    assert risk_eval.entry_and_path(rows, vwap, 2, "vwap") is None                  # nobody traded / impossible bar: no entry, no result
+    assert risk_eval.entry_and_path(rows, None, 2, "vwap") is None
+    vwap[13] = 113.0
+    assert risk_eval.entry_and_path(rows, vwap, 12, "vwap") is None                 # entry session 13 + 10 later sessions do not exist
+    vwap[3] = 103.0
+    assert risk_eval.entry_and_path(rows, vwap, 2, "vwap") is not None
+
+
+def test_close_entry_matures_one_session_earlier_than_vwap_entry():
+    rows = _rows(13)
+    vwap = [100.0] * 13
+    assert risk_eval.entry_and_path(rows, vwap, 2, "close") is not None             # 2 + 10 = 12 < 13
+    assert risk_eval.entry_and_path(rows, vwap, 2, "vwap") is None                  # 2 + 1 + 10 = 13, not < 13
+
+
+def test_the_stop_and_targets_follow_the_entry_price_not_the_signal_close():
+    # entry 100 (VWAP) while the signal close was 104: with ATR 5 the stop is 90 and the 1R target 110, both from 100
+    bars = _flat(2) + [B(100, 112, 99, 111)] + _flat(7, 111)
+    g = risk_eval.evaluate([(_sig(), 100.0, 5.0, bars)])[("T", "all")]
+    assert g.by_r[1.0].row()["target_pct"] == 1.0
+
+
+def test_snapshot_records_the_entry_mode_and_the_text_header_names_it():
+    import json
+
+    groups = risk_eval.evaluate([(_sig(), 100.0, 5.0, _flat(10))])
+    assert json.loads(json.dumps(risk_eval.snapshot_payload(groups, (D, D), min_n=1, reps=None, entry_mode="vwap")))["entry_mode"] == "vwap"
+    assert risk_eval.snapshot_payload(groups, (D, D), min_n=1, reps=None)["entry_mode"] == "close"
+    rows = risk_eval.table(groups, "all")
+    assert "next session's VWAP" in risk_eval.format_text(rows, (D, D), "vwap") and "signal-day close" in risk_eval.format_text(rows, (D, D))
+
+
+def test_an_unknown_entry_mode_is_refused_before_touching_the_database():
+    with pytest.raises(ValueError):
+        risk_eval.load_inputs(entry_mode="open")

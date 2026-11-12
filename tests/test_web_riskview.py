@@ -139,3 +139,14 @@ def test_new_glossary_terms_exist_and_are_in_the_risk_group():
 
     for key in ("mae", "mfe", "ambiguous_bar"):
         assert glossary.TERMS[key].group == "risk"
+
+
+def test_page_wording_follows_the_snapshots_entry_mode(client, monkeypatch, payload):
+    close = dict(payload)
+    vw = dict(payload, entry_mode="vwap")
+    monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (vw, dt.datetime(2026, 11, 13, 9, 0)))
+    t = client.get("/risk-test").text
+    assert "average price of the <i>next</i> session" in t and "after the signal, which is what an end-of-day signal allows" in t
+    monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (close, dt.datetime(2026, 11, 13, 9, 0)))
+    t = client.get("/risk-test").text
+    assert "the signal day's close" in t and "vg risk-eval --entry vwap" in t

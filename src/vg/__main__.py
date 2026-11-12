@@ -239,6 +239,8 @@ def build_parser() -> argparse.ArgumentParser:
     rv.add_argument("--cost", choices=("flat", "model"), default="flat",
                     help="flat = 1.7%% round trip for every trade; model = each signal's own cost (commission + tick + sqrt impact, research.py)")
     rv.add_argument("--reps", type=int, default=1000, help="bootstrap replicates for the inference block (0 = skip it)")
+    rv.add_argument("--entry", choices=("close", "vwap"), default="close",
+                    help="close = the signal day's close (default, the price the UI shows); vwap = the next session's VWAP, which an end-of-day signal allows")
 
     rt = sub.add_parser(
         "record-trades",
@@ -931,13 +933,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "risk-eval":
         from . import risk_eval
 
-        groups, window = risk_eval.run(args.since, args.cost)
+        groups, window = risk_eval.run(args.since, args.cost, args.entry)
         shown = risk_eval.table(groups, args.scope, args.min_n)
-        print(risk_eval.format_text(shown, window))
+        print(risk_eval.format_text(shown, window, args.entry))
         print()
         print(risk_eval.format_detail(shown))
         want = args.save or bool(args.reps)
-        payload = (risk_eval.snapshot_payload(groups, window, min_n=args.min_n, cost_mode=args.cost, reps=args.reps or None)
+        payload = (risk_eval.snapshot_payload(groups, window, min_n=args.min_n, cost_mode=args.cost, reps=args.reps or None, entry_mode=args.entry)
                    if want else None)
         if payload and payload["inference"]:
             for sc in (args.scope, *(s for s in ("all", "liquid") if s != args.scope)):

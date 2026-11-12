@@ -7,7 +7,8 @@ nothing special? The same rule is also applied to ALL stocks on the same days, b
 because the market went up.
 
 Replay rules (all conservative):
-  * entry = the signal day's close (the same reference price the UI uses); bars after it are replayed one by one
+  * entry = the signal day's close (the same reference price the UI uses); bars after it are replayed one by one. The
+    alternative entry_mode 'vwap' enters at the VWAP of the NEXT session instead (what an end-of-day signal allows; see load_inputs)
   * a gap through the stop exits at the open (worse than planned); a gap through the target exits at the open
   * if stop and target are both inside one bar's range, the STOP is assumed to hit first
   * no hit within HORIZON trading days -> exit at that day's close
@@ -386,12 +387,43 @@ def format_inference(inf: dict, scope: str = "all") -> str:
 # DB part
 # ---------------------------------------------------------------------------------------
 
-def load_inputs(since: date | None = None, *, with_baseline: bool = True, cost_mode: str = "flat"):
+ENTRY_MODES = ("close", "vwap")
+
+
+def entry_and_path(rows: list, vwap: list | None, i: int, mode: str = "close") -> tuple[float, int, list[Bar]] | None:
+    """For the signal on bar `i` of one stock's (date, Bar) list `rows`: (entry price, index of the entry bar, the HORIZON bars
+    replayed after the entry), or None when there is no honest trade. `vwap` = the stock's split-adjusted VWAP per bar (only
+    read in 'vwap' mode).
+
+    'close': enter at the signal day's close (bar i) and replay the next HORIZON bars; needs i + HORIZON bars to exist.
+    'vwap': enter at the VWAP of the next session (bar i + 1) and replay the HORIZON bars AFTER that session; needs the entry
+    session plus HORIZON later ones, and a usable VWAP on the entry session. Never judged on partial data, never guessed."""
+    if mode == "vwap":
+        if i + 1 + HORIZON >= len(rows) or vwap is None:
+            return None
+        entry = vwap[i + 1]
+        if entry is None:
+            return None
+        return entry, i + 1, [b for _d, b in rows[i + 2:i + 2 + HORIZON]]
+    if i + HORIZON >= len(rows):
+        return None
+    return rows[i][1].c, i, [b for _d, b in rows[i + 1:i + 1 + HORIZON]]
+
+
+def load_inputs(since: date | None = None, *, with_baseline: bool = True, cost_mode: str = "flat", entry_mode: str = "close"):
     """(signals, window) where signals feed `evaluate`. Window = (first_day, last_day) actually used.
     cost_mode 'flat' = ROUND_TRIP_COST for every trade; 'model' = each signal's own cost from `research.round_trip_cost`
-    (commission and tax + the tick spread + square-root impact for an order of QTY_IDR, from that day's price, traded value and ATR)."""
+    (commission and tax + the tick spread + square-root impact for an order of QTY_IDR, from that day's price, traded value and ATR).
+    entry_mode 'close' = the signal day's close (the reference price the UI shows; not a price anyone could have traded at when the
+    signal appeared); 'vwap' = the average price of the NEXT session (value / volume, the same rule as outcome v2 in `outcomes2.py`),
+    which is what an end-of-day signal allows. With 'vwap' the stop and targets are built from that entry price (with the signal
+    day's ATR), the replay starts on the session AFTER the entry day (what happens inside the entry day after the fill is not
+    modelled, which understates early stops), and a signal with no usable VWAP on the next session has no trade."""
+    from . import outcomes2
     from .db import connect
 
+    if entry_mode not in ENTRY_MODES:
+        raise ValueError(f"entry_mode must be one of {ENTRY_MODES}")
     with connect() as conn, conn.cursor() as cur:
         if since is None:
             cur.execute("SELECT min(session_date) FROM signal_log")
@@ -399,14 +431,18 @@ def load_inputs(since: date | None = None, *, with_baseline: bool = True, cost_m
         if since is None:
             return [], None
         cur.execute(
-            "SELECT b.ticker, b.session_date, b.open, b.high, b.low, b.close, COALESCE(a.split_factor, 1) "
+            "SELECT b.ticker, b.session_date, b.open, b.high, b.low, b.close, COALESCE(a.split_factor, 1), b.value, b.volume "
             "FROM price_bars b LEFT JOIN price_adj a USING (session_date, ticker) "
             "WHERE b.session_date >= %s AND b.close > 0 AND b.high > 0 AND b.low > 0 ORDER BY b.ticker, b.session_date",
             (since,))
         bars: dict[str, list[tuple[date, Bar]]] = {}
-        for tk, d, o, h, l, c, f in cur.fetchall():
+        vwap: dict[str, list[float | None]] = {}                      # split-adjusted VWAP of each bar (entry_mode 'vwap')
+        for tk, d, o, h, l, c, f, value, volume in cur.fetchall():
             f = float(f)
             bars.setdefault(tk, []).append((d, Bar(float(o) * f if o else None, float(h) * f, float(l) * f, float(c) * f)))
+            if entry_mode == "vwap":
+                v = outcomes2.entry_vwap(float(value) if value else None, float(volume) if volume else None, float(l), float(h))
+                vwap.setdefault(tk, []).append(v * f if v is not None else None)
         index = {tk: {d: i for i, (d, _b) in enumerate(rows)} for tk, rows in bars.items()}
         factor: dict[tuple[str, date], float] = {}
         cur.execute("SELECT ticker, session_date, split_factor FROM price_adj WHERE session_date >= %s", (since,))
@@ -432,27 +468,30 @@ def load_inputs(since: date | None = None, *, with_baseline: bool = True, cost_m
         if i is None:
             continue
         rows = bars[tk]
-        if i + HORIZON >= len(rows):
-            continue                                                   # not matured: never judged on partial data
         f = factor.get((tk, d), 1.0)
-        entry = rows[i][1].c
-        cost = research.round_trip_cost(entry / f, val, atr) if cost_mode == "model" else None   # raw (unadjusted) price and ATR
-        sigs.append((Sig(d, tk, tag, val >= LIQUID_VALUE_IDR, cost), entry, atr * f, [b for _d, b in rows[i + 1:i + 1 + HORIZON]]))
+        picked = entry_and_path(rows, vwap.get(tk), i, entry_mode)
+        if picked is None:
+            continue
+        entry, j, later = picked
+        f_entry = factor.get((tk, rows[j][0]), 1.0)
+        cost = research.round_trip_cost(entry / f_entry, val, atr) if cost_mode == "model" else None   # raw (unadjusted) price and ATR
+        sigs.append((Sig(d, tk, tag, val >= LIQUID_VALUE_IDR, cost), entry, atr * f, later))
         first = d if first is None or d < first else first
         last = d if last is None or d > last else last
     return sigs, ((first, last) if first else None)
 
 
-def run(since: date | None = None, cost_mode: str = "flat") -> tuple[dict, tuple | None]:
-    sigs, window = load_inputs(since, cost_mode=cost_mode)
+def run(since: date | None = None, cost_mode: str = "flat", entry_mode: str = "close") -> tuple[dict, tuple | None]:
+    sigs, window = load_inputs(since, cost_mode=cost_mode, entry_mode=entry_mode)
     return evaluate(sigs), window
 
 
-def format_text(rows: list[dict], window: tuple | None) -> str:
+def format_text(rows: list[dict], window: tuple | None, entry_mode: str = "close") -> str:
     """Plain-text table for the CLI."""
     lines = []
     if window:
-        lines.append(f"signals {window[0]} .. {window[1]} (matured: {HORIZON} later trading days); "
+        entry = "entry = next session's VWAP" if entry_mode == "vwap" else "entry = signal-day close"
+        lines.append(f"signals {window[0]} .. {window[1]} (matured: {HORIZON} later trading days); {entry}; "
                      f"cost {ROUND_TRIP_COST * 100:.1f}% round trip; stop = entry - {risk.STOP_ATR_MULT:g} x ATR14")
     lines.append(f"{'group':26} {'n':>7} {'hold10':>8} | " + " | ".join(f"{f'{r:g}R: stop/tgt/time  net  win' :>34}" for r in TARGET_R))
     for r in rows:
@@ -495,7 +534,7 @@ SNAPSHOT_NAME = "risk_eval_v1"
 
 
 def snapshot_payload(groups: dict, window: tuple | None, *, min_n: int = 30, cost_mode: str = "flat",
-                     reps: int | None = 1000) -> dict:
+                     reps: int | None = 1000, entry_mode: str = "close") -> dict:
     """JSON-safe, self-describing result for both scopes (float R keys become '1', '2', '3'). `reps` = bootstrap replicates for
     the inference block (None = skip it); `cost_mode` is recorded so the page says which cost the numbers carry."""
     def rows(scope: str) -> list[dict]:
@@ -507,7 +546,7 @@ def snapshot_payload(groups: dict, window: tuple | None, *, min_n: int = 30, cos
         "horizon": HORIZON, "cost": ROUND_TRIP_COST, "stop_atr": risk.STOP_ATR_MULT,
         "targets": [f"{r:g}" for r in TARGET_R], "baseline": BASELINE, "min_n": min_n,
         "scopes": {"all": rows("all"), "liquid": rows("liquid")},
-        "cost_mode": cost_mode,
+        "cost_mode": cost_mode, "entry_mode": entry_mode,
         "inference": ({sc: inference(groups, sc, reps=reps) for sc in ("all", "liquid")} if reps else {}),
     }
 

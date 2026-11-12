@@ -17,7 +17,7 @@
     </div>
   {% else %}
     <div class="answer"><span class="q">Does the stop-and-target rule make the patterns pay?</span>
-      The test enters at the {{ term('ref_price', 'reference price') }}, places a stop {{ stop_atr }} × {{ term('atr', 'ATR') }} below and a target at 1R, 2R or 3R above,
+      The test enters at {% if entry_mode == 'vwap' %}the average price of the <i>next</i> session (what an end-of-day signal actually allows){% else %}the {{ term('ref_price', 'reference price') }} (the signal day's close){% endif %}, places a stop {{ stop_atr }} × {{ term('atr', 'ATR') }} below and a target at 1R, 2R or 3R above,
       and closes the trade at whichever comes first: stop, target, or a {{ term('time_exit', 'time exit') }} after {{ horizon }} trading days.
       Applied to <i>every</i> stock on <b>{{ '{:,}'.format(n_total) }}</b> past stock-days ({{ window[0] }} to {{ window[1] }}; the first row of the table), the average trade with a 2R target ended at
       <b class="{{ 'pos' if base_net.startswith('+') else 'neg' }}">{{ base_net }}</b> after {{ cost_text }}, versus
@@ -170,7 +170,14 @@
     <div class="panel">
       <h2>How the test works, and its limits</h2>
       <ul>
-        <li>Entry is the signal day's close, which is not a price anyone could have traded at when the signal appeared; each later day is replayed in order. A gap through the stop exits at the open (worse than planned).
+        {% if entry_mode == 'vwap' %}
+        <li>Entry is the average price (value ÷ volume) of the session after the signal, which is what an end-of-day signal allows; the stop and targets are built from that price with the signal day's ATR, and the replay
+            starts on the session after the entry day. What the price does inside the entry day after the fill is not modelled, which understates early stops. A signal with no usable average price that day has no trade.
+            Each later day is replayed in order.</li>
+        {% else %}
+        <li>Entry is the signal day's close, which is not a price anyone could have traded at when the signal appeared (a run with entry at the next session's average price exists: <code>vg risk-eval --entry vwap</code>); each later day is replayed in order.</li>
+        {% endif %}
+        <li>A gap through the stop exits at the open (worse than planned).
             If the stop and the target both fall inside one day's range, the stop is assumed to hit first, and the panel above measures how often that happens and what the other assumption would give.</li>
         <li>Worst dip and best run stop at the bar before the exit (plus the exit fill): inside the exit bar the order of the high and the low is unknown.</li>
         <li>The result is in percent of the entry price; "result in R" divides it by the stop distance. There is no position sizing, no portfolio and no limit on how many trades are open at once.</li>
