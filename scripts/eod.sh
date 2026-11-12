@@ -143,8 +143,8 @@ fi
 if [ "$(date +%u)" -eq 7 ] && [ "$MODE" != shadow ]; then
   echo "-- Sunday: backup if due (encrypted pg_dump + new raw files -> GitHub Releases; also tried every morning by status.sh) --"
   bash "$VG_HOME/scripts/backup.sh" --if-due || true
-  echo "-- Sunday: refresh the stop/target test shown at /risk-test (~3 min, best-effort) --"
-  vg risk-eval --save > /dev/null || true
+  echo "-- Sunday: refresh the stop/target test shown at /risk-test (~10-15 min since the 13 Nov 2026 audit: exit kinds, MAE/MFE, inference; bounded, best-effort) --"
+  nice -n 10 timeout 2400 vg risk-eval --save > /dev/null || echo "risk-eval FAILED or timed out (the page keeps the previous snapshot)"
   echo "-- Sunday: refresh the edge analysis shown at /research (~3 min, best-effort) --"
   vg research --save > /dev/null || true
 fi
