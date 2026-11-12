@@ -929,7 +929,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import risk_eval
 
         groups, window = risk_eval.run(args.since)
-        print(risk_eval.format_text(risk_eval.table(groups, args.scope, args.min_n), window))
+        shown = risk_eval.table(groups, args.scope, args.min_n)
+        print(risk_eval.format_text(shown, window))
+        print()
+        print(risk_eval.format_detail(shown))
         if args.save:
             risk_eval.save_snapshot(risk_eval.snapshot_payload(groups, window, min_n=args.min_n))
             print("saved to analysis_snapshot (dashboard: /risk-test)")
