@@ -193,3 +193,117 @@ def test_detail_text_lists_every_exit_kind_and_never_prints_none():
     rows = risk_eval.table(risk_eval.evaluate([(_sig(), 100.0, 5.0, [B(100, 130, 85, 100)] + _flat(9))]), "all")
     text = risk_eval.format_detail(rows)
     assert "stop" in text and "target" in text and "time" in text and "ambig" in text and "None" not in text
+
+
+# ---- step 3: results in R, per-signal cost -------------------------------------------------------------------
+
+def test_net_in_r_divides_the_net_by_the_stop_distance_as_a_fraction_of_entry():
+    # entry 100, ATR 5 -> stop 90, R = 10 = 10% of entry. A flat stock loses the 1.7% cost = -0.17R.
+    g = risk_eval.evaluate([(_sig(), 100.0, 5.0, _flat(10))])[("T", "all")]
+    assert g.by_r[1.0].row()["net_r"] == pytest.approx(-risk_eval.ROUND_TRIP_COST / 0.10)
+    assert g.hold_r_sum == pytest.approx(-risk_eval.ROUND_TRIP_COST / 0.10)
+    assert g.by_r[1.0].row()["exits"]["time"]["net_r"] == pytest.approx(-0.17)
+
+
+def test_a_target_hit_is_worth_its_r_minus_the_cost_in_r():
+    bars = _flat(2) + [B(100, 140, 99, 138)] + _flat(7, 138)
+    row = risk_eval.evaluate([(_sig(), 100.0, 5.0, bars)])[("T", "all")].by_r[2.0].row()
+    assert row["net_r"] == pytest.approx(2.0 - risk_eval.ROUND_TRIP_COST / 0.10)           # +2R target, 0.17R of cost
+
+
+def test_a_signal_carries_its_own_cost_and_the_flat_cost_is_the_default():
+    flat = risk_eval.evaluate([(Sig(D, "A", "T", True), 100.0, 5.0, _flat(10))])[("T", "all")]
+    own = risk_eval.evaluate([(Sig(D, "A", "T", True, 0.05), 100.0, 5.0, _flat(10))])[("T", "all")]
+    assert flat.hold_net_sum == pytest.approx(-0.017) and own.hold_net_sum == pytest.approx(-0.05)
+    assert own.by_r[1.0].row()["net"] == pytest.approx(-0.05)
+
+
+# ---- step 4: inference against the market-wide rule ----------------------------------------------------------
+
+def _universe(days, mean_ret, noise, n_base=5, n_pat=2, seed=1):
+    """Baseline signals every day with a price drift of `mean_ret` over the 10 bars, and a pattern with the same plus an edge."""
+    import random
+    rng = random.Random(seed)
+    sigs = []
+    for i, d in enumerate(days):
+        for tag, n, extra in ((risk_eval.BASELINE, n_base, 0.0), ("EDGE", n_pat, 0.03), ("NOISE", n_pat, 0.0)):
+            for _ in range(n):
+                end = 100.0 * (1 + mean_ret + extra + rng.gauss(0, noise))
+                bars = [B(100, 100.5, 99.5, 100)] * 9 + [B(100, max(100.5, end), min(99.5, end), end)]
+                sigs.append((Sig(d, "T%d" % i, tag, True), 100.0, 5.0, bars))
+    return sigs
+
+
+def _days(n):
+    from datetime import timedelta
+    return [date(2024, 1, 1) + timedelta(days=i) for i in range(n)]
+
+
+def test_inference_flags_a_pattern_that_beats_the_market_rule_and_not_pure_noise():
+    inf = risk_eval.inference(risk_eval.evaluate(_universe(_days(200), 0.0, 0.01)), "all", reps=300)
+    hold = inf["EDGE"]["hold"]
+    assert hold["excess"]["lo"] > 0 and hold["excess"]["q"] < risk_eval.Q_MAX
+    assert hold["verdict"] in (risk_eval.BEATS_ONLY, risk_eval.POSITIVE)
+    assert inf["NOISE"]["hold"]["verdict"] in (risk_eval.NONE_, risk_eval.LUCK)
+    assert inf["EDGE"]["hold"]["excess"]["point"] == pytest.approx(0.03, abs=0.01)
+
+
+def test_the_excess_is_zero_for_a_pattern_identical_to_the_baseline():
+    inf = risk_eval.inference(risk_eval.evaluate(_universe(_days(100), 0.0, 0.0)), "all", reps=100)
+    assert inf["NOISE"]["hold"]["excess"]["point"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_net_below_zero_is_not_called_positive_even_if_it_beats_the_baseline():
+    inf = risk_eval.inference(risk_eval.evaluate(_universe(_days(200), -0.05, 0.01)), "all", reps=300)
+    assert inf["EDGE"]["hold"]["net"]["point"] < 0 and inf["EDGE"]["hold"]["verdict"] != risk_eval.POSITIVE
+
+
+def test_thin_patterns_are_reported_but_not_tested_nor_in_the_family():
+    sigs = _universe(_days(200), 0.0, 0.01)
+    sigs.append((Sig(_days(200)[0], "ZZ", "TINY", True), 100.0, 5.0, _flat(10)))
+    inf = risk_eval.inference(risk_eval.evaluate(sigs), "all", reps=100)
+    assert inf["TINY"]["hold"]["verdict"] == risk_eval.THIN and inf["TINY"]["hold"]["net"]["q"] is None
+    assert inf["TINY"]["hold"]["net"]["point"] == pytest.approx(-0.017)
+
+
+def test_q_values_never_fall_below_their_p_and_every_key_is_tested_per_pattern():
+    inf = risk_eval.inference(risk_eval.evaluate(_universe(_days(120), 0.0, 0.01)), "all", reps=100)
+    for by_k in inf.values():
+        assert set(by_k) == set(risk_eval.KEYS)
+        for r in by_k.values():
+            for kind in ("net", "excess"):
+                assert r[kind]["p"] is None or r[kind]["q"] >= r[kind]["p"]
+
+
+def test_inference_without_a_baseline_is_empty_and_the_text_never_prints_none():
+    assert risk_eval.inference(risk_eval.evaluate([(_sig(), 100.0, 5.0, _flat(10))]), "all") == {}
+    inf = risk_eval.inference(risk_eval.evaluate(_universe(_days(120), 0.0, 0.01)), "all", reps=100)
+    text = risk_eval.format_inference(inf, "all")
+    assert "EDGE" in text and "None" not in text and "verdict" in text
+
+
+def test_snapshot_carries_the_cost_mode_and_the_inference_for_both_scopes():
+    import json
+
+    groups = risk_eval.evaluate(_universe(_days(120), 0.0, 0.01))
+    payload = json.loads(json.dumps(risk_eval.snapshot_payload(groups, (D, D), min_n=1, cost_mode="model", reps=100)))
+    assert payload["cost_mode"] == "model" and set(payload["inference"]) == {"all", "liquid"}
+    assert "excess" in payload["inference"]["all"]["EDGE"]["2"] and "hold_r" in payload["scopes"]["all"][0]
+    assert risk_eval.snapshot_payload(groups, (D, D), min_n=1, reps=None)["inference"] == {}
+
+
+def test_the_excess_is_before_cost_so_a_cheaper_to_trade_pattern_does_not_look_skilful():
+    """Same returns as the market, but each pattern trade carries a much lower cost than the baseline trades."""
+    import random
+    rng = random.Random(5)
+    sigs = []
+    for i, d in enumerate(_days(150)):
+        for tag, cost in ((risk_eval.BASELINE, 0.06), ("CHEAP", 0.005)):
+            for _ in range(3):
+                end = 100.0 * (1 + rng.gauss(0, 0.01))
+                bars = [B(100, 100.5, 99.5, 100)] * 9 + [B(100, max(100.5, end), min(99.5, end), end)]
+                sigs.append((Sig(d, "T%d" % i, tag, True, cost), 100.0, 5.0, bars))
+    cheap = risk_eval.inference(risk_eval.evaluate(sigs), "all", reps=200)["CHEAP"]["hold"]
+    assert abs(cheap["excess"]["point"]) < 0.01                                  # no return advantage over the market ...
+    assert cheap["net"]["point"] > -0.02                                         # ... though its own net is far better (cost 0.5% vs 6%)
+    assert cheap["verdict"] != risk_eval.BEATS_ONLY

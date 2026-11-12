@@ -32,7 +32,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
-from . import risk
+from . import research, risk
 
 HORIZON = 10                  # trading days a trade may stay open
 ROUND_TRIP_COST = 0.017       # same assumption as the forward-test gate (web/status.py)
@@ -55,6 +55,7 @@ class Sig:
     ticker: str
     tag: str
     liquid: bool
+    cost: float | None = None        # round-trip cost of THIS signal (cost model); None = the flat ROUND_TRIP_COST
 
 
 KINDS = ("stop", "target", "time")
@@ -120,6 +121,7 @@ class KindStats:
     mfe_r_sum: float = 0.0
     mae_sum: float = 0.0
     mfe_sum: float = 0.0
+    net_r_sum: float = 0.0
 
 
 @dataclass
@@ -136,6 +138,7 @@ class Stats:
     opt_wins: int = 0
     mae_r_sum: float = 0.0
     mfe_r_sum: float = 0.0
+    net_r_sum: float = 0.0           # net result in units of R: (exit/entry - 1 - cost) / ((entry - stop) / entry)
     by_kind: dict = field(default_factory=lambda: {k: KindStats() for k in KINDS})
 
     def add(self, trade: Trade, entry: float, stop_price: float, cost: float, optimistic: Trade | None = None) -> None:
@@ -145,7 +148,9 @@ class Stats:
         self.n += 1
         setattr(self, kind, getattr(self, kind) + 1)
         net = exit_price / entry - 1 - cost
+        net_r = net * entry / risk_px
         self.net_sum += net
+        self.net_r_sum += net_r
         self.gross_r_sum += (exit_price - entry) / risk_px
         self.wins += net > 0
         opt = optimistic or trade
@@ -159,6 +164,7 @@ class Stats:
         k = self.by_kind[kind]
         k.n += 1
         k.net_sum += net
+        k.net_r_sum += net_r
         k.mae_r_sum += mae_r
         k.mfe_r_sum += mfe_r
         k.mae_sum += trade.lo / entry - 1
@@ -170,10 +176,11 @@ class Stats:
         for kind, k in self.by_kind.items():
             m = k.n or 1
             exits[kind] = {"n": k.n, "share": k.n / n, "net": k.net_sum / m if k.n else None,
+                           "net_r": k.net_r_sum / m if k.n else None,
                            "mae_r": k.mae_r_sum / m if k.n else None, "mfe_r": k.mfe_r_sum / m if k.n else None,
                            "mae": k.mae_sum / m if k.n else None, "mfe": k.mfe_sum / m if k.n else None}
         return {"n": self.n, "stop_pct": self.stop / n, "target_pct": self.target / n, "time_pct": self.time / n,
-                "net": self.net_sum / n, "win": self.wins / n, "exp_r": self.gross_r_sum / n,
+                "net": self.net_sum / n, "net_r": self.net_r_sum / n, "win": self.wins / n, "exp_r": self.gross_r_sum / n,
                 "ambiguous_pct": self.ambiguous / n, "net_target_first": self.opt_net_sum / n, "win_target_first": self.opt_wins / n,
                 "mae_r": self.mae_r_sum / n, "mfe_r": self.mfe_r_sum / n, "exits": exits}
 
@@ -204,11 +211,23 @@ class PathStats:
 
 
 @dataclass
+class DayAcc:
+    """One group's signals of ONE session: what the block bootstrap needs to resample whole days."""
+    n: int = 0
+    hold: float = 0.0                # sum of net (after cost) ten-day hold returns
+    net: dict = field(default_factory=lambda: {r: 0.0 for r in TARGET_R})
+    hold_gross: float = 0.0          # the same BEFORE cost: the excess is built from these, so a cost difference between a
+    gross: dict = field(default_factory=lambda: {r: 0.0 for r in TARGET_R})      # pattern and the market is never mistaken for skill
+
+
+@dataclass
 class Group:
     n: int = 0
     hold_net_sum: float = 0.0
+    hold_r_sum: float = 0.0
     by_r: dict = field(default_factory=lambda: {r: Stats() for r in TARGET_R})
     path: PathStats = field(default_factory=PathStats)
+    days: dict = field(default_factory=dict)             # session date -> DayAcc
 
 
 def evaluate(signals: list[tuple[Sig, float, float, list[Bar]]], *, k: float = risk.STOP_ATR_MULT,
@@ -225,7 +244,9 @@ def evaluate(signals: list[tuple[Sig, float, float, list[Bar]]], *, k: float = r
         if plan is None:
             continue
         scopes = ("all", "liquid") if sig.liquid else ("all",)
-        hold = bars[HORIZON - 1].c / entry - 1 - cost
+        c = cost if sig.cost is None else sig.cost
+        hold = bars[HORIZON - 1].c / entry - 1 - c
+        hold_r = hold * entry / (entry - plan.stop)
         window = bars[:HORIZON]
         hi, lo = excursion(entry, window)
         trades = []
@@ -237,9 +258,16 @@ def evaluate(signals: list[tuple[Sig, float, float, list[Bar]]], *, k: float = r
             g = out.setdefault((sig.tag, scope), Group())
             g.n += 1
             g.hold_net_sum += hold
+            g.hold_r_sum += hold_r
             g.path.add(entry, plan.stop, hi, lo)
+            day = g.days.setdefault(sig.day, DayAcc())
+            day.n += 1
+            day.hold += hold
+            day.hold_gross += hold + c
             for r, tr, opt in trades:
-                g.by_r[r].add(tr, entry, plan.stop, cost, opt)
+                g.by_r[r].add(tr, entry, plan.stop, c, opt)
+                day.net[r] += tr.price / entry - 1 - c
+                day.gross[r] += tr.price / entry - 1
     return out
 
 
@@ -249,18 +277,119 @@ def table(groups: dict, scope: str = "all", min_n: int = 1) -> list[dict]:
     for (tag, sc), g in groups.items():
         if sc != scope or g.n < min_n:
             continue
-        rows.append({"tag": tag, "n": g.n, "hold": g.hold_net_sum / g.n,
+        rows.append({"tag": tag, "n": g.n, "hold": g.hold_net_sum / g.n, "hold_r": g.hold_r_sum / g.n,
                      "r": {r: s.row() for r, s in g.by_r.items()}, "path": g.path.row()})
     rows.sort(key=lambda r: (r["tag"] != BASELINE, -r["n"]))
     return rows
 
 
 # ---------------------------------------------------------------------------------------
+# Inference: does a pattern beat the whole market under the same rule, and is its own net above zero? (audit stage 2)
+# ---------------------------------------------------------------------------------------
+
+MIN_N = 100                      # trades; below this (or MIN_DAYS signal days) a pattern is reported, not tested
+MIN_DAYS = 40
+Q_MAX = 0.10
+KEYS = ("hold", *(f"{r:g}" for r in TARGET_R))          # the ten-day hold and the three targets
+
+POSITIVE = "Positive after costs"
+BEATS_ONLY = "Beats the market before costs, not after"
+LUCK = "Looks good alone, not after correcting for all tests"
+NONE_ = "No evidence of an edge"
+THIN = "Too little data"
+
+
+def _verdict(r: dict) -> str:
+    net, exc = r["net"], r["excess"]
+    if net["p"] is None:
+        return THIN
+    if net["lo"] is not None and net["lo"] > 0 and net["q"] is not None and net["q"] < Q_MAX:
+        return POSITIVE
+    if exc["lo"] is not None and exc["lo"] > 0 and exc["q"] is not None and exc["q"] < Q_MAX:
+        return BEATS_ONLY
+    if min(x for x in (net["p"], exc["p"]) if x is not None) < research.ALPHA:
+        return LUCK
+    return NONE_
+
+
+def inference(groups: dict, scope: str = "all", *, reps: int = research.REPS, block: int = research.BLOCK) -> dict:
+    """{tag: {key: {"n", "days", "net": iv, "excess": iv, "verdict"}}} for the patterns of `scope`, key in KEYS.
+
+    Per trade the NET result is exit/entry - 1 - cost (percent of the entry price). The EXCESS is the BEFORE-COST return minus the
+    average before-cost return of ALL STOCKS on the same session under the same rule: "did the rule work on this pattern better
+    than on any stock that day". It is taken before costs on purpose: with per-signal costs a pattern that happens to flag
+    large, liquid stocks would otherwise look skilful merely because it is cheaper to trade. It is NOT size- or
+    liquidity-matched (that is `research.py` / `edge_inference.py`): a pattern that flags large caps can differ from the market
+    for that reason alone.
+    Both come with a 95% interval and a one-sided p (H0: mean <= 0) from the circular block bootstrap over trading days used by
+    `research.py` (trades on one session, and trades on neighbouring sessions, are not independent), and a Benjamini-Hochberg
+    q-value over EVERY test of that kind in the scope (patterns x 4 keys). A pattern with fewer than MIN_N trades or MIN_DAYS
+    sessions is reported, not tested, and is not counted in the family."""
+    base = groups.get((BASELINE, scope))
+    if base is None or not base.days:
+        return {}
+    cal = sorted(base.days)
+    pos = {d: i for i, d in enumerate(cal)}
+    base_gross = {k: {d: (a.hold_gross if k == "hold" else a.gross[float(k)]) / a.n for d, a in base.days.items()} for k in KEYS}
+    out: dict[str, dict] = {}
+    for (tag, sc), g in groups.items():
+        if sc != scope or tag == BASELINE:
+            continue
+        for k in KEYS:
+            n = [0.0] * len(cal)
+            net = [0.0] * len(cal)
+            exc = [0.0] * len(cal)
+            for d, a in g.days.items():
+                i = pos.get(d)
+                if i is None:
+                    continue
+                s_net = a.hold if k == "hold" else a.net[float(k)]
+                s_gross = a.hold_gross if k == "hold" else a.gross[float(k)]
+                n[i], net[i], exc[i] = a.n, s_net, s_gross - a.n * base_gross[k][d]
+            total, ndays = sum(n), sum(1 for x in n if x > 0)
+            blank = {"point": None, "lo": None, "hi": None, "p": None, "q": None}
+            r = {"n": int(total), "days": ndays, "net": dict(blank), "excess": dict(blank)}
+            if total >= MIN_N and ndays >= MIN_DAYS:
+                r["net"].update(research.interval(net, n, block=block, reps=reps))
+                r["excess"].update(research.interval(exc, n, block=block, reps=reps))
+            elif total:
+                r["net"]["point"], r["excess"]["point"] = sum(net) / total, sum(exc) / total
+            out.setdefault(tag, {})[k] = r
+    keys = [(t, k) for t, by_k in out.items() for k in by_k]
+    for kind in ("net", "excess"):
+        for (t, k), q in zip(keys, research.bh_qvalues([out[t][k][kind]["p"] for t, k in keys])):
+            out[t][k][kind]["q"] = q
+    for by_k in out.values():
+        for r in by_k.values():
+            r["verdict"] = _verdict(r)
+    return out
+
+
+def format_inference(inf: dict, scope: str = "all") -> str:
+    """Plain-text table of `inference` for the CLI: one line per pattern and key."""
+    f = lambda x: "     n/a" if x is None else f"{x * 100:+7.2f}%"  # noqa: E731
+    g = lambda x: "  n/a" if x is None else f"{x:5.3f}"  # noqa: E731
+    fam = sum(1 for by_k in inf.values() for r in by_k.values() if r["net"]["p"] is not None)
+    lines = [f"Inference [{scope}]: {fam} tests per kind (patterns x hold/1R/2R/3R), BH over all of them; net = after cost, "
+             f"excess = before-cost return minus ALL STOCKS the same day under the same rule (not size/liquidity matched)",
+             f"{'tag':26} {'key':>4} {'n':>8} {'days':>5} {'net':>8} {'low':>8} {'high':>8} {'q':>5} | {'excess':>8} {'low':>8} {'high':>8} {'q':>5}  verdict"]
+    for tag, by_k in sorted(inf.items(), key=lambda kv: -max(r["n"] for r in kv[1].values())):
+        for k in KEYS:
+            r = by_k[k]
+            n, e = r["net"], r["excess"]
+            lines.append(f"{tag:26} {k:>4} {r['n']:8d} {r['days']:5d} {f(n['point'])} {f(n['lo'])} {f(n['hi'])} {g(n['q'])} | "
+                         f"{f(e['point'])} {f(e['lo'])} {f(e['hi'])} {g(e['q'])}  {r['verdict']}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------------
 # DB part
 # ---------------------------------------------------------------------------------------
 
-def load_inputs(since: date | None = None, *, with_baseline: bool = True):
-    """(signals, window) where signals feed `evaluate`. Window = (first_day, last_day) actually used."""
+def load_inputs(since: date | None = None, *, with_baseline: bool = True, cost_mode: str = "flat"):
+    """(signals, window) where signals feed `evaluate`. Window = (first_day, last_day) actually used.
+    cost_mode 'flat' = ROUND_TRIP_COST for every trade; 'model' = each signal's own cost from `research.round_trip_cost`
+    (commission and tax + the tick spread + square-root impact for an order of QTY_IDR, from that day's price, traded value and ATR)."""
     from .db import connect
 
     with connect() as conn, conn.cursor() as cur:
@@ -307,14 +436,15 @@ def load_inputs(since: date | None = None, *, with_baseline: bool = True):
             continue                                                   # not matured: never judged on partial data
         f = factor.get((tk, d), 1.0)
         entry = rows[i][1].c
-        sigs.append((Sig(d, tk, tag, val >= LIQUID_VALUE_IDR), entry, atr * f, [b for _d, b in rows[i + 1:i + 1 + HORIZON]]))
+        cost = research.round_trip_cost(entry / f, val, atr) if cost_mode == "model" else None   # raw (unadjusted) price and ATR
+        sigs.append((Sig(d, tk, tag, val >= LIQUID_VALUE_IDR, cost), entry, atr * f, [b for _d, b in rows[i + 1:i + 1 + HORIZON]]))
         first = d if first is None or d < first else first
         last = d if last is None or d > last else last
     return sigs, ((first, last) if first else None)
 
 
-def run(since: date | None = None) -> tuple[dict, tuple | None]:
-    sigs, window = load_inputs(since)
+def run(since: date | None = None, cost_mode: str = "flat") -> tuple[dict, tuple | None]:
+    sigs, window = load_inputs(since, cost_mode=cost_mode)
     return evaluate(sigs), window
 
 
@@ -364,10 +494,12 @@ def format_detail(rows: list[dict], r: float = 2.0) -> str:
 SNAPSHOT_NAME = "risk_eval_v1"
 
 
-def snapshot_payload(groups: dict, window: tuple | None, *, min_n: int = 30) -> dict:
-    """JSON-safe, self-describing result for both scopes (float R keys become '1', '2', '3')."""
+def snapshot_payload(groups: dict, window: tuple | None, *, min_n: int = 30, cost_mode: str = "flat",
+                     reps: int | None = 1000) -> dict:
+    """JSON-safe, self-describing result for both scopes (float R keys become '1', '2', '3'). `reps` = bootstrap replicates for
+    the inference block (None = skip it); `cost_mode` is recorded so the page says which cost the numbers carry."""
     def rows(scope: str) -> list[dict]:
-        return [{"tag": r["tag"], "n": r["n"], "hold": r["hold"], "r": {f"{k:g}": v for k, v in r["r"].items()},
+        return [{"tag": r["tag"], "n": r["n"], "hold": r["hold"], "hold_r": r["hold_r"], "r": {f"{k:g}": v for k, v in r["r"].items()},
                  "path": r["path"]} for r in table(groups, scope, min_n)]
 
     return {
@@ -375,6 +507,8 @@ def snapshot_payload(groups: dict, window: tuple | None, *, min_n: int = 30) -> 
         "horizon": HORIZON, "cost": ROUND_TRIP_COST, "stop_atr": risk.STOP_ATR_MULT,
         "targets": [f"{r:g}" for r in TARGET_R], "baseline": BASELINE, "min_n": min_n,
         "scopes": {"all": rows("all"), "liquid": rows("liquid")},
+        "cost_mode": cost_mode,
+        "inference": ({sc: inference(groups, sc, reps=reps) for sc in ("all", "liquid")} if reps else {}),
     }
 
 

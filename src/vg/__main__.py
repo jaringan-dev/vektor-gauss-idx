@@ -236,6 +236,9 @@ def build_parser() -> argparse.ArgumentParser:
     rv.add_argument("--scope", choices=("all", "liquid"), default="all", help="liquid = signals on stocks trading > Rp5B that day")
     rv.add_argument("--min-n", type=int, default=30)
     rv.add_argument("--save", action="store_true", help="store both scopes in analysis_snapshot for the dashboard (/risk-test)")
+    rv.add_argument("--cost", choices=("flat", "model"), default="flat",
+                    help="flat = 1.7%% round trip for every trade; model = each signal's own cost (commission + tick + sqrt impact, research.py)")
+    rv.add_argument("--reps", type=int, default=1000, help="bootstrap replicates for the inference block (0 = skip it)")
 
     rt = sub.add_parser(
         "record-trades",
@@ -928,13 +931,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "risk-eval":
         from . import risk_eval
 
-        groups, window = risk_eval.run(args.since)
+        groups, window = risk_eval.run(args.since, args.cost)
         shown = risk_eval.table(groups, args.scope, args.min_n)
         print(risk_eval.format_text(shown, window))
         print()
         print(risk_eval.format_detail(shown))
+        want = args.save or bool(args.reps)
+        payload = (risk_eval.snapshot_payload(groups, window, min_n=args.min_n, cost_mode=args.cost, reps=args.reps or None)
+                   if want else None)
+        if payload and payload["inference"]:
+            for sc in (args.scope, *(s for s in ("all", "liquid") if s != args.scope)):
+                print()
+                print(risk_eval.format_inference(payload["inference"][sc], sc))
         if args.save:
-            risk_eval.save_snapshot(risk_eval.snapshot_payload(groups, window, min_n=args.min_n))
+            risk_eval.save_snapshot(payload)
             print("saved to analysis_snapshot (dashboard: /risk-test)")
         return 0
 
