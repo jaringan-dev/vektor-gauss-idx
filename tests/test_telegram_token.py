@@ -10,6 +10,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from vg import telegram as telegram_module
 from vg.telegram import TelegramError, TelegramSender
 
 TOKEN = "123456789:AAH-secret-token-value_xyz"
@@ -55,7 +56,11 @@ def test_a_successful_send_returns_the_chunk_count(monkeypatch):
     assert _sender().send("hello") == 1
 
 
-def test_unconfigured_sender_does_not_mention_a_token_value():
+def test_unconfigured_sender_does_not_mention_a_token_value(monkeypatch):
+    # TelegramSender(token="") falls back to CONFIG; on a machine whose .env has real credentials the sender would then be configured and this
+    # test would SEND a real message (it did on the VPS, 12 Nov 2026). Blank the fallback so the test can never reach the network.
+    monkeypatch.setattr(telegram_module.CONFIG, "telegram_bot_token", "")
+    monkeypatch.setattr(telegram_module.CONFIG, "telegram_chat_id", "")
     with pytest.raises(RuntimeError) as ei:
         TelegramSender(token="", chat_id="").send("x")
     assert TOKEN not in str(ei.value)
