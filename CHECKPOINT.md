@@ -8,6 +8,16 @@ Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: 
 
 ## 2026-11-12 (Kamis)
 
+### ✅ DEPLOY PR #4 + #5 KE HELIPOD + SINKRON REPO — 12 Nov ±11:00-11:20 (atas permintaan user)
+- PR #4 (file ops: crontab, remind.sh, AGENDA) sudah identik di VPS; tidak ada yang dikirim. PR #5 (`trade_tape`, daftar transaksi live `/running-trade`): kirim tradeflow.py, web/app.py, web/tape.py (baru),
+  running_trade.html, db/schema.sql, ARCHITECTURE.md + 4 tes; cadangan lama di `~/vg-src-before-pr5/`; `vg init-db` membuat `trade_tape` (0 baris); 144 tes terkait lulus di VPS; `vg-web` di-restart (healthz 200,
+  /running-trade, /api/running-trade/tape, /screener, /health 200; /stalker 14 dtk cache dingin; 0 error di log). Login dashboard: user `vg`.
+- Recorder TIDAK di-restart (sedang jalan, kode lama, selesai ±16:05): `trade_tape` mulai terisi Jumat 13 Nov 08:55. Tampilan halaman saat tape kosong belum diperiksa.
+- Repo VPS `~/vektor-gauss` di-`git reset --hard origin/main` (tertinggal 32 commit; selisih hanya dokumen + komentar eod.sh + sync_replica.sh lama); file tak terlacak (.env, .env.shadow, backup.log) utuh.
+  Clone WSL juga di-reset ke main (3 file lokal identik dengan main). Semua salinan = `6dabb11` (+ commit catatan ini). Efek samping: ruleset BL-01 + 2 kolom snapshot kini aktif di VPS; BELUM diverifikasi
+  bahwa `compute` mencatat id aturan -> cek setelah EOD 19:15.
+- Berikutnya: EOD live 19:15 (PC harus menyala 19:00-22:30), cek 21:37 (hasil EOD, ruleset id di compute, OOM/error vg-web), K7 00:10.
+
 ### ✅ CUTOVER KE HELIPOD SELESAI — 12 Nov 2026 ±04:05 (user: "lanjut cutover sekarang", dipercepat dari jadwal malam)
 - Urutan yang terjadi: 03:07 Disable 4 Task PC (EOD, Status, DeepBackfill, TradeRecorder; Relay TETAP Ready) -> 03:08-03:58 sync final PC->Helipod
   (sync_replica.sh, 3014 dtk: kode + data/ + DB; vg-web di-restart) -> 11 tabel utama IDENTIK (broker_levels 13.328.814, price_bars 1.401.461, signal_log 2.432.348,
