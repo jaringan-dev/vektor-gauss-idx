@@ -26,7 +26,7 @@ from .. import status as sysstatus
 from ..config import CONFIG
 from ..db import connect
 from . import charts, coverage as cov
-from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, rotation as rotmod, runlog, tradingcal, watchlist as watchlistmod
+from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, watchlist as watchlistmod
 from . import balance as balancemod, inventory as inventorymod, runtrade as runtrademod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from .auth import AuthMiddleware
 from . import status as gate
@@ -934,11 +934,15 @@ def system_health(runs: str = "all") -> HTMLResponse:
 
 
 @app.get("/risk-test", response_class=HTMLResponse)
-def risk_test(scope: str = "all") -> HTMLResponse:
+def risk_test(scope: str = "all", r: str = "2") -> HTMLResponse:
     scope = "liquid" if scope == "liquid" else "all"
+    r = riskview.pick_r(r)
     payload, computed = _risk_snapshot()
-    ctx: dict = {"active_page": "risk", "scope": scope, "payload": payload, "error": None}
+    ctx: dict = {"active_page": "risk", "scope": scope, "payload": payload, "error": None, "r": r, "r_keys": riskview.R_KEYS}
     if payload:
+        ctx.update(exit_rows=riskview.exit_rows(payload, scope, r), ambiguity=riskview.ambiguity(payload, scope, r),
+                   path_rows=riskview.path_rows(payload, scope), inference=riskview.inference_view(payload, scope),
+                   cost_mode=payload.get("cost_mode", "flat"))
         rows = _risk_rows(payload, scope)
         base = next((r for r in payload["scopes"][scope] if r["tag"] == payload["baseline"]), None)
         big = [r for r in payload["scopes"][scope] if r["tag"] != payload["baseline"] and r["n"] >= 200]
@@ -946,6 +950,8 @@ def risk_test(scope: str = "all") -> HTMLResponse:
         ctx.update(
             rows=rows, window=payload["window"], computed_at=computed.strftime("%d %b %Y %H:%M") if computed else None,
             cost_pct=f"{payload['cost'] * 100:.1f}%", horizon=payload["horizon"], stop_atr=f"{payload['stop_atr']:g}",
+            cost_text=("each trade's own modelled cost (commission and tax, the tick spread and market impact for an order of Rp100 million)"
+                       if payload.get("cost_mode") == "model" else f"the {payload['cost'] * 100:.1f}% trading cost"),
             n_total=base["n"] if base else None,
             base_net=fmt.pct(two(base)) if base else None, base_hold=fmt.pct(base["hold"]) if base else None,
             n_big=len(big), n_positive=sum(1 for r in big if two(r) > 0),

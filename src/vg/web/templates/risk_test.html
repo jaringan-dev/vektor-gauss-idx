@@ -19,13 +19,17 @@
     <div class="answer"><span class="q">Does the stop-and-target rule make the patterns pay?</span>
       The test enters at the {{ term('ref_price', 'reference price') }}, places a stop {{ stop_atr }} × {{ term('atr', 'ATR') }} below and a target at 1R, 2R or 3R above,
       and closes the trade at whichever comes first: stop, target, or a {{ term('time_exit', 'time exit') }} after {{ horizon }} trading days.
-      Across <b>{{ '{:,}'.format(n_total) }}</b> past stock-days ({{ window[0] }} to {{ window[1] }}), the average trade with a 2R target ended at
-      <b class="{{ 'pos' if base_net.startswith('+') else 'neg' }}">{{ base_net }}</b> after the {{ cost_pct }} trading cost, versus
+      Applied to <i>every</i> stock on <b>{{ '{:,}'.format(n_total) }}</b> past stock-days ({{ window[0] }} to {{ window[1] }}; the first row of the table), the average trade with a 2R target ended at
+      <b class="{{ 'pos' if base_net.startswith('+') else 'neg' }}">{{ base_net }}</b> after {{ cost_text }}, versus
       <b>{{ base_hold }}</b> for simply {{ term('hold_10', 'holding for 10 days') }} with no stop.
       {{ n_positive }} of the {{ n_big }} patterns with at least 200 signals had a positive average result at 2R{% if best %};
       the best was {{ tag_chip(best.tag) }} at <b>{{ best_net }}</b>{% endif %}.
       <br><b>Read this as:</b> the stop and target are risk management, not a source of profit. Where the average is below zero, the typical trade lost money.
-      This is a replay of history, not a forward test.</div>
+      This is a replay of history, not a forward test.
+      <br><b>Status: <span class="badge warn">Exploratory</span></b> An exit rule cannot create an edge that the signal does not have, so tuning stops and targets on a pattern
+      that does not beat the market before costs is wasted effort. Below, the test also shows where trades end, how much the price moved for and against them,
+      whether the unknowable order of stop and target inside one day matters, and whether any pattern beats the market-wide rule at all, with the corrections that
+      testing many patterns requires. Nothing here is validated, and nothing here is ready to trade.</div>
 
     <div class="panel">
       <h2>Results by pattern</h2>
@@ -33,7 +37,7 @@
         <a href="/risk-test?scope=all"{% if scope == 'all' %} class="active" aria-current="true"{% endif %}>All stocks</a>
         <a href="/risk-test?scope=liquid"{% if scope == 'liquid' %} class="active" aria-current="true"{% endif %}>Liquid stocks only</a>
       </nav>
-      <p class="note" style="margin-top:8px">{{ term('liquid', 'Liquid') }} = traded more than Rp5 billion that day. Calculated {{ computed_at }}. Cost {{ cost_pct }} round trip. The first row applies the same rule to
+      <p class="note" style="margin-top:8px">{{ term('liquid', 'Liquid') }} = traded more than Rp5 billion that day. Calculated {{ computed_at }}. Cost: {{ cost_text }}. The first row applies the same rule to
          <i>every</i> stock on the same days: a pattern only means something if it does better than that row.</p>
       <p class="scrollhint">Swipe the table sideways to see every column →</p>
       <table class="sticky" aria-label="Stop and target results by pattern">
@@ -62,11 +66,114 @@
       </table>
     </div>
 
+    {% if not exit_rows %}
+    <div class="panel">
+      <h2>Where the trades ended, and what the price did</h2>
+      <p class="note">This saved result predates the exit-kind, worst-dip and best-run, ambiguity and significance blocks. Run <code>vg risk-eval --save</code> to compute them.</p>
+    </div>
+    {% else %}
+    <div class="panel" id="exits">
+      <h2>Where the trades ended (target {{ r }}R)</h2>
+      <nav class="nav" aria-label="Target">
+        {% for k in r_keys %}<a href="/risk-test?scope={{ scope }}&amp;r={{ k }}#exits"{% if k == r %} class="active" aria-current="true"{% endif %}>{{ k }}R</a>{% endfor %}
+      </nav>
+      <p class="note" style="margin-top:8px">The headline table blends three very different groups of trades into one average. Here each group is shown on its own: the share of trades that ended there,
+         their average result after costs, and how far the price went against ({{ term('mae', 'worst dip') }}) and for ({{ term('mfe', 'best run') }}) them, in units of R (R = entry minus stop).
+         <b>Result in R</b> is the whole test's average, after costs, measured in stop distances instead of percent, so a wide stop and a narrow stop count the same.</p>
+      <p class="scrollhint">Swipe the table sideways to see every column →</p>
+      <table class="sticky" aria-label="Exit kinds by pattern">
+        <thead>
+          <tr><th scope="col" rowspan="2" style="text-align:left">Pattern</th><th scope="col" rowspan="2">n</th><th scope="col" rowspan="2">Net</th><th scope="col" rowspan="2">Result in R</th>
+              <th scope="colgroup" colspan="4" style="text-align:center;border-left:1px solid var(--border)">Stopped out</th>
+              <th scope="colgroup" colspan="3" style="text-align:center;border-left:1px solid var(--border)">Target reached</th>
+              <th scope="colgroup" colspan="4" style="text-align:center;border-left:1px solid var(--border)">Time exit</th></tr>
+          <tr><th scope="col" style="border-left:1px solid var(--border)">share</th><th scope="col">avg</th><th scope="col">dip</th><th scope="col">run</th>
+              <th scope="col" style="border-left:1px solid var(--border)">share</th><th scope="col">avg</th><th scope="col">dip</th>
+              <th scope="col" style="border-left:1px solid var(--border)">share</th><th scope="col">avg</th><th scope="col">dip</th><th scope="col">run</th></tr>
+        </thead>
+        <tbody>
+          {% for x in exit_rows %}
+          <tr{% if x.is_baseline %} style="font-weight:600;background:var(--prob-bg)"{% endif %}>
+            <td style="text-align:left">{% if x.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(x.tag) }}{% endif %}</td><td>{{ '{:,}'.format(x.n) }}</td>
+            <td class="{{ x.net.c }}">{{ x.net.t }}</td><td class="{{ x.net_r.c }}">{{ x.net_r.t }}</td>
+            <td style="border-left:1px solid var(--border)">{{ x.kinds.stop.share }}</td><td class="{{ x.kinds.stop.net.c }}">{{ x.kinds.stop.net.t }}</td><td>{{ x.kinds.stop.mae }}</td><td>{{ x.kinds.stop.mfe }}</td>
+            <td style="border-left:1px solid var(--border)">{{ x.kinds.target.share }}</td><td class="{{ x.kinds.target.net.c }}">{{ x.kinds.target.net.t }}</td><td>{{ x.kinds.target.mae }}</td>
+            <td style="border-left:1px solid var(--border)">{{ x.kinds.time.share }}</td><td class="{{ x.kinds.time.net.c }}">{{ x.kinds.time.net.t }}</td><td>{{ x.kinds.time.mae }}</td><td>{{ x.kinds.time.mfe }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if ambiguity %}
+    <div class="panel" id="ambiguity">
+      <h2>Does the order of stop and target matter?</h2>
+      <p class="note">A daily candle holds a high and a low but not the order they happened in. When a day's range contains both the stop and the target (an {{ term('ambiguous_bar', 'ambiguous day') }}), the
+         headline numbers assume the stop came first. To see whether that assumption matters, every such trade is also replayed with the target first.</p>
+      <p>At {{ r }}R, only <b>{{ ambiguity.base_pct }}</b> of the market-wide trades sat on such a day (at most <b>{{ ambiguity.max_pct }}</b> for any pattern, {{ tag_chip(ambiguity.max_tag) }}).
+         The market-wide average is <b>{{ ambiguity.base_stop }}</b> with the stop first and <b>{{ ambiguity.base_target }}</b> with the target first; across the {{ ambiguity.n_big }} patterns with at least 200 signals
+         the largest difference is <b>{{ ambiguity.max_gap }}</b> percentage points ({{ tag_chip(ambiguity.max_gap_tag) }}).
+         {% if ambiguity.flips %}The sign of the average changes for {{ ambiguity.flips|length }} pattern{{ 's' if ambiguity.flips|length != 1 else '' }}: {% for t in ambiguity.flips %}{{ t }}{{ ', ' if not loop.last }}{% endfor %}.
+         {% elif ambiguity.any_positive_target_first %}Some patterns turn positive with the target first.
+         {% else %}No pattern changes sign, so the unknowable order does not change the conclusion.{% endif %}</p>
+    </div>
+    {% endif %}
+
+    {% if path_rows %}
+    <div class="panel" id="path">
+      <h2>Left alone: what the price did with no exit at all</h2>
+      <p class="note">Independent of any stop or target: over the {{ horizon }} days after each signal, the share of cases where the price touched +1R, +2R or +3R at any moment, the share that reached the stop level,
+         and the average best and worst point in R. It separates a signal that points the wrong way from an exit that is merely badly placed.</p>
+      <p class="scrollhint">Swipe the table sideways to see every column →</p>
+      <table class="sticky" aria-label="Price path with no exit, by pattern">
+        <thead><tr><th scope="col" style="text-align:left">Pattern</th><th scope="col">n</th><th scope="col">reached +1R</th><th scope="col">+2R</th><th scope="col">+3R</th><th scope="col">touched the stop</th><th scope="col">avg best</th><th scope="col">avg worst</th></tr></thead>
+        <tbody>
+          {% for x in path_rows %}
+          <tr{% if x.is_baseline %} style="font-weight:600;background:var(--prob-bg)"{% endif %}>
+            <td style="text-align:left">{% if x.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(x.tag) }}{% endif %}</td><td>{{ '{:,}'.format(x.n) }}</td>
+            <td>{{ x.r1 }}</td><td>{{ x.r2 }}</td><td>{{ x.r3 }}</td><td>{{ x.stop }}</td><td>{{ x.mfe }}</td><td>{{ x.mae }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% endif %}
+
+    <div class="panel" id="inference">
+      <h2>Does a pattern beat the market-wide rule, and does it pay after costs?</h2>
+      {% if inference %}
+      <p class="note">For each pattern and each way of exiting (hold 10 days, or the 1R, 2R, 3R target), two tests. <b>After costs</b>: is the average trade above zero? <b>Better than the market</b>: is it better than the same rule
+         applied to every stock on the same days, <i>before</i> costs (taken before costs so that a pattern which merely flags cheaper-to-trade stocks is not mistaken for skill)? Each shows the average, a
+         {{ term('ci95', '95% interval') }} that allows for trades on the same and neighbouring days moving together, and a {{ term('fdr_q', 'q-value') }} that corrects for the
+         {{ inference.family }} tests run in this view: with that many, a few look good by luck alone. A test passes only if its whole range is above zero <i>and</i> q is below 0.10.
+         Not matched on size or liquidity: a pattern that flags large stocks can differ from the market for that reason alone (the <a href="/research">edge analysis</a> does match). In-sample.</p>
+      <p><b>{{ inference.n_positive }}</b> test{{ '' if inference.n_positive == 1 else 's' }} pass{{ 'es' if inference.n_positive == 1 else '' }} after costs; <b>{{ inference.n_beats }}</b> beat{{ 's' if inference.n_beats == 1 else '' }} the market before costs but not after.</p>
+      <p class="scrollhint">Swipe the table sideways to see every column →</p>
+      <table class="sticky" aria-label="Significance by pattern and exit">
+        <thead><tr><th scope="col" style="text-align:left">Pattern</th>{% for k in inference.cols %}<th scope="col">{{ 'Hold 10d' if k == 'hold' else 'Target ' ~ k ~ 'R' }}<br><span class="note">after costs · better than market</span></th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for x in inference.rows %}
+          <tr><td style="text-align:left">{{ tag_chip(x.tag) }}</td>
+            {% for c in x.cells %}<td>{% if c.ok %}<span class="{{ c.net_c }}">{{ c.net }}</span>{% if c.tested %} <span class="note">q {{ c.net_q }}</span><br><span class="note">{{ c.net_ci }}</span>
+              <br><span class="{{ c.exc_c }}">{{ c.exc }}</span> <span class="note">q {{ c.exc_q }}</span><br><span class="note">{{ c.exc_ci }}</span>{% if c.cls %}<br><span class="badge {{ c.cls }}" title="{{ c.verdict }}">{{ c.verdict }}</span>{% endif %}
+              {% else %}<br><span class="badge warn" title="Fewer than 100 trades or 40 sessions: shown, not tested">thin</span>{% endif %}{% else %}n/a{% endif %}</td>{% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="note">Not computed yet. Run <code>vg risk-eval --save</code> (about ten minutes) and reload.</p>
+      {% endif %}
+    </div>
+
     <div class="panel">
       <h2>How the test works, and its limits</h2>
       <ul>
-        <li>Entry is the signal day's close; each later day is replayed in order. A gap through the stop exits at the open (worse than planned). If the stop and
-            the target both fall inside one day's range, the stop is assumed to hit first.</li>
+        <li>Entry is the signal day's close, which is not a price anyone could have traded at when the signal appeared; each later day is replayed in order. A gap through the stop exits at the open (worse than planned).
+            If the stop and the target both fall inside one day's range, the stop is assumed to hit first, and the panel above measures how often that happens and what the other assumption would give.</li>
+        <li>Worst dip and best run stop at the bar before the exit (plus the exit fill): inside the exit bar the order of the high and the low is unknown.</li>
+        <li>The result is in percent of the entry price; "result in R" divides it by the stop distance. There is no position sizing, no portfolio and no limit on how many trades are open at once.</li>
         <li>Only signals with {{ horizon }} later trading days are used, so nothing is judged on partial information. Prices are adjusted for splits and bonus
             issues; cash dividends are not.</li>
         <li>Signals from the newer broker patterns (BROKER2) only exist since June 2026 and were computed backwards. Several patterns have few independent

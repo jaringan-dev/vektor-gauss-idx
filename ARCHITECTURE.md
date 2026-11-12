@@ -228,7 +228,7 @@ membandingkannya dengan baris DB yang berasal dari byte itu (`raw_sha`) — hany
 | Indices | `/indices` | `indices.py`; `index_bars` (1d/1w/1m/YTD dihitung dari close sendiri; indeks yang berhenti dipisah; konstituen indeks TIDAK ada di data) |
 | Exchange calendar | `/calendar` | `tradingcal.py` (holiday dates from `tradeflow.NON_TRADING_DAYS`, sessions from `trading_calendar`) |
 | Track record | `/track-record`, `/eval` | `edge.py`, `status.py`; `signal_log` |
-| Stop dan target | `/risk-test` | `risk_eval.py` |
+| Stop dan target | `/risk-test` (`?scope=all\|liquid&r=1\|2\|3`) | `risk_eval.py`, `web/riskview.py` (panel alasan keluar + MAE/MFE, bar ambigu, harga dibiarkan tanpa exit, signifikansi vs pasar; label status **Exploratory**; snapshot lama tanpa blok baru tetap tampil dan diberi petunjuk `vg risk-eval --save`) |
 | Apakah edge nyata | `/research` | `research.py` |
 | Halaman pola | `/pattern/{tag}` | `pattern.py` |
 | Cari saat mengetik (kotak cari atas) | `/api/suggest` (JSON) | `suggest.py`: saham (kode persis → awalan kode → awal kata nama, harga + %chg terakhir), lalu pola dan istilah; daftar saham di-cache 10 menit (`tickers` + `price_bars`); JS combobox di `base.html` |

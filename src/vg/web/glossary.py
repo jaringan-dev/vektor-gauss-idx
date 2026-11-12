@@ -203,6 +203,16 @@ _T = [
     Term("target_hit", "Target reached", "The share of trades where price reached the target within 10 trading days before touching the stop. "
          "If both fall inside one day's range, the test assumes the stop was hit first.", "risk"),
     Term("time_exit", "Time exit", "Neither the stop nor the target was touched in 10 trading days, so the trade is closed at that day's close.", "risk"),
+    Term("mae", "Worst dip (MAE)", "How far the price went against a trade before it closed, in units of R (R = the distance from the entry down to the stop). "
+         "-1R means it reached the stop level; beyond -1R means a gap took it through the stop.", "risk",
+         how="(lowest price before the exit - entry) / (entry - stop), averaged over the trades of one exit kind",
+         caveat="Measured up to the bar before the exit plus the exit fill: a daily candle does not say whether its low or its high came first."),
+    Term("mfe", "Best run (MFE)", "How far the price went in the trade's favour before it closed, in units of R. +2R means it got as far as the 2R target.", "risk",
+         how="(highest price before the exit - entry) / (entry - stop), averaged over the trades of one exit kind",
+         caveat="Same measuring limit as the worst dip."),
+    Term("ambiguous_bar", "Ambiguous day", "A day whose high-to-low range contained both the stop and the target. A daily candle cannot say which came first, so the test "
+         "replays those trades twice: stop first (the cautious case) and target first (the generous case).", "risk",
+         caveat="If both cases give the same sign, the order does not matter for the conclusion."),
     Term("avg_net", "Average result after costs", "The average return of all the trades in the test after subtracting the round-trip trading cost "
          "(about 1.7%). Below zero means the typical trade lost money.", "risk"),
     Term("win_rate", "Winning trades", "The share of trades that ended above the reference price after costs.", "risk"),
