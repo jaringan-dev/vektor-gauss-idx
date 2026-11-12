@@ -399,6 +399,7 @@ def forward_tracker(fresh: bool = False, scope: str = "all") -> HTMLResponse:
             scope = "liquid" if scope == "liquid" else "all"
             payload, computed = snap
             ctx["edge_inf"] = edge.inference_view(payload, scope, order=[r["tag"] for r in ctx["insample"]])
+            ctx["edge_pf"] = edge.portfolio_view(payload, scope, order=[r["tag"] for r in ctx["insample"]])
             ctx["edge_inf_scope"] = scope
             ctx["edge_inf_at"] = computed.strftime("%d %b %Y %H:%M") if computed else None
         except Exception as exc:  # noqa: BLE001

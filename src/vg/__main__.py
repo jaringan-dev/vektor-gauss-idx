@@ -1103,6 +1103,8 @@ def main(argv: list[str] | None = None) -> int:
         for scope in edge_inference.SCOPES:
             print(edge_inference.format_text(payload, scope))
             print()
+            print(edge_inference.format_portfolio(payload, scope))
+            print()
         if args.save:
             edge_inference.save_snapshot(payload)
             print("saved to analysis_snapshot (name edge_inference_v1)")

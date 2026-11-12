@@ -100,14 +100,32 @@ def episodes_source(eval_source: str) -> str:
 )"""
 
 
+def insample_source(eval_source: str) -> str:
+    """`eval_source` restricted to the history the rules were designed on: sessions BEFORE engine.FREEZE_SINCE. The date is a
+    code constant (a `date`), never user input."""
+    from ..engine import FREEZE_SINCE
+
+    return f"(SELECT * FROM {eval_source} z WHERE z.session_date < DATE '{FREEZE_SINCE.isoformat()}')"
+
+
+def frozen_source(eval_source: str) -> str:
+    """The frozen forward rows: first-seen tags captured on time from engine.FREEZE_SINCE on. Their results fill in as the
+    sessions pass, so this is the only slice that is not in-sample."""
+    from ..engine import FREEZE_SINCE
+
+    return f"(SELECT * FROM {eval_source} z WHERE z.session_date >= DATE '{FREEZE_SINCE.isoformat()}')"
+
+
 def load_stats_cur(cur, tags: list[str] | None = None) -> dict[str, dict]:
-    """{tag: {h: {"all": stats, "ep": stats}}} for `tags` (None = every tag). READ-ONLY, two aggregate queries."""
+    """{tag: {h: {"all": stats, "ep": stats, "frozen": stats}}} for `tags` (None = every tag). "all" and "ep" are IN-SAMPLE
+    only (before FREEZE_SINCE); "frozen" is the forward slice, kept apart. READ-ONLY, three aggregate queries."""
     from ..engine import EVAL_SOURCE
 
     where = "" if tags is None else "WHERE tag = ANY(%s)"
     params = (list(tags),) if tags is not None else None
     out: dict[str, dict] = {}
-    for label, source in (("all", EVAL_SOURCE), ("ep", episodes_source(EVAL_SOURCE))):
+    ins = insample_source(EVAL_SOURCE)
+    for label, source in (("all", ins), ("ep", episodes_source(ins)), ("frozen", frozen_source(EVAL_SOURCE))):
         cur.execute(_stats_sql(source, where), params)
         for row in cur.fetchall():
             tag, vals = row[0], row[1:]
@@ -155,6 +173,40 @@ def inference_view(payload: dict | None, scope: str = "all", order: list[str] | 
             "params": payload.get("params") or {}}
 
 
+def _spark(curve: list[float], w: int = 90, h: int = 24) -> str:
+    """SVG polyline points for a curve, scaled to its own min/max. Empty for fewer than two points."""
+    if len(curve) < 2:
+        return ""
+    lo, hi = min(curve), max(curve)
+    span = (hi - lo) or 1.0
+    return " ".join(f"{i * w / (len(curve) - 1):.1f},{h - (v - lo) / span * (h - 2) - 1:.1f}" for i, v in enumerate(curve))
+
+
+def portfolio_view(payload: dict | None, scope: str = "all", order: list[str] | None = None) -> dict | None:
+    """The saved rolling-portfolio results for one scope: {rows: [{tag, cells: [per horizon 5 and 10]}]}. None if absent."""
+    if not payload or not (payload.get("portfolio") or {}).get(scope):
+        return None
+    res = payload["portfolio"][scope]
+    tags = [t for t in (order or []) if t in res] + sorted(t for t in res if t not in (order or []))
+    rows = []
+    for t in tags:
+        cells = []
+        for h in (5, 10):
+            b = res[t].get(str(h)) or res[t].get(h)
+            if not b:
+                cells.append({"h": h, "ok": False})
+                continue
+            s, m = b["strategy"], b["market"]
+            p = lambda x, d=1: NA if x is None else fmt.pct(x, d)  # noqa: E731
+            cells.append({"h": h, "ok": True, "total": p(s["total"]), "total_c": fmt.signcls(s["total"]), "annual": p(s["annual"]),
+                          "max_dd": p(s["max_dd"]), "dd_days": s["dd_days"] if s["dd_days"] is not None else NA,
+                          "calmar": NA if s["calmar"] is None else f"{s['calmar']:.2f}", "mkt_dd": p(m["max_dd"]),
+                          "worst": p(b["worst_cohort"]), "exposure": fmt.pct_plain(b["exposure"], 0),
+                          "spark": _spark(b["curve"]), "spark_m": _spark(b["market_curve"])})
+        rows.append({"tag": t, "cells": cells})
+    return {"scope": scope, "rows": rows}
+
+
 def _ratio(x) -> str:
     return NA if x is None else f"{x:.2f}"
 
@@ -180,8 +232,10 @@ def stats_view(stats: dict[str, dict], order: list[str] | None = None) -> list[d
         cells = []
         for h in HORIZONS:
             a, e = stats[t].get(h, {}).get("all"), stats[t].get(h, {}).get("ep")
+            fz = stats[t].get(h, {}).get("frozen")
             dup = (a["n"] / e["n"]) if a and e and e["n"] else None
-            cells.append({"h": h, "all": _stat_cell(a), "ep": _stat_cell(e), "dup": NA if dup is None else f"{dup:.1f}x"})
+            cells.append({"h": h, "all": _stat_cell(a), "ep": _stat_cell(e), "fz": _stat_cell(fz),
+                          "dup": NA if dup is None else f"{dup:.1f}x"})
         rows.append({"tag": t, "cells": cells})
     return rows
 

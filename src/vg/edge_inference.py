@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import research
+from . import edge_portfolio, research
 from .web import edge
 
 HORIZONS = edge.HORIZONS
@@ -35,7 +35,7 @@ MIN_DAYS = 40             # distinct signal days
 SCOPES = ("all", "liquid")
 SNAPSHOT_NAME = "edge_inference_v1"
 Q_MAX = research.Q_MAX
-BASIS = "episodes, excess over market, winsorized 1/99, costs: fee + tick + impact"
+BASIS = "in-sample episodes, excess over market, winsorized 1/99, costs: fee + tick + impact"
 
 PASS_NET = "Survives costs"
 PASS_GROSS = "Real before costs, not after"
@@ -111,8 +111,9 @@ SELECT e.tag, e.session_date, (p.value >= %(liq)s) AS liq, count(*),
        sum(LEAST(GREATEST(e.{c}, pc.lo), pc.hi) - m.{c}_all),
        sum(LEAST(%(cap)s, %(fee)s
              + (CASE WHEN p.close < 200 THEN 1 WHEN p.close < 500 THEN 2 WHEN p.close < 2000 THEN 5 WHEN p.close < 5000 THEN 10 ELSE 25 END) / p.close
-             + 2 * %(kappa)s * COALESCE(sc.atr14 / p.close, 0.03) * sqrt(%(qty)s / GREATEST(p.value, 1))))
-FROM {edge.episodes_source(EVAL_SOURCE)} e
+             + 2 * %(kappa)s * COALESCE(sc.atr14 / p.close, 0.03) * sqrt(%(qty)s / GREATEST(p.value, 1)))),
+       sum(e.{c}), sum(m.{c}_all)
+FROM {edge.episodes_source(edge.insample_source(EVAL_SOURCE))} e
 JOIN market_breadth2 m ON m.session_date = e.session_date
 JOIN pc ON pc.session_date = e.session_date
 JOIN price_bars p ON p.session_date = e.session_date AND p.ticker = e.ticker
@@ -135,32 +136,56 @@ def load_series():
         rows = {}
         for h in HORIZONS:
             cur.execute(_sql(h), params)
-            rows[h] = [(t, d, bool(lq), int(n), float(g), float(c)) for t, d, lq, n, g, c in cur.fetchall()]
+            rows[h] = [(t, d, bool(lq), int(n), float(g), float(c), float(r), float(mk))
+                       for t, d, lq, n, g, c, r, mk in cur.fetchall()]
     return calendar, rows
 
 
 def arrays(calendar: list[date], rows: dict, *, scope: str) -> dict:
+    """{tag: {h: {"n", "g", "c", "r", "mk": per-day lists}}}; r = sum of raw returns, mk = sum of the market's return."""
     pos = {d: i for i, d in enumerate(calendar)}
     per: dict[str, dict] = {}
     for h, lst in rows.items():
-        for tag, day, liq, n, g, c in lst:
+        for tag, day, liq, n, g, c, r, mk in lst:
             if day not in pos or (scope == "liquid" and not liq):
                 continue
-            a = per.setdefault(tag, {}).setdefault(h, {k: [0.0] * len(calendar) for k in ("n", "g", "c")})
+            a = per.setdefault(tag, {}).setdefault(h, {k: [0.0] * len(calendar) for k in ("n", "g", "c", "r", "mk")})
             i = pos[day]
             a["n"][i] += n
             a["g"][i] += g
             a["c"][i] += c
+            a["r"][i] += r
+            a["mk"][i] += mk
     return per
+
+
+PORTFOLIO_HORIZONS = (5, 10)      # H+1 would roll the whole book every session: all cost, no information
+
+
+def portfolios(per: dict) -> dict:
+    """{tag: {h: portfolio block}} for PORTFOLIO_HORIZONS (see edge_portfolio.portfolio)."""
+    out: dict[str, dict] = {}
+    for tag, by_h in per.items():
+        for h in PORTFOLIO_HORIZONS:
+            a = by_h.get(h)
+            blk = edge_portfolio.portfolio(a["n"], a["r"], a["c"], a["mk"], h) if a else None
+            if blk:
+                out.setdefault(tag, {})[h] = blk
+    return out
 
 
 def run(*, reps: int = research.REPS) -> dict:
     calendar, rows = load_series()
-    results, family = {}, {}
+    results, family, books = {}, {}, {}
     for scope in SCOPES:
-        results[scope] = analyze(calendar, arrays(calendar, rows, scope=scope), reps=reps)
+        per = arrays(calendar, rows, scope=scope)
+        results[scope] = analyze(calendar, per, reps=reps)
+        books[scope] = portfolios(per)
         family[scope] = sum(1 for by_h in results[scope].values() for r in by_h.values() if r["gross"]["p"] is not None)
+    from .engine import FREEZE_SINCE
+
     return {"window": [calendar[0].isoformat(), calendar[-1].isoformat()] if calendar else None,
+            "in_sample_before": FREEZE_SINCE.isoformat(), "portfolio": books,
             "params": {"block": research.BLOCK, "reps": reps, "alpha": research.ALPHA, "q_max": Q_MAX, "min_n": MIN_N,
                        "min_days": MIN_DAYS, "basis": BASIS, "fee": research.FEE, "kappa": research.KAPPA,
                        "qty_idr": research.QTY_IDR, "winsor": research.WINSOR, "liquid_idr": research.LIQUID_VALUE_IDR},
@@ -186,6 +211,19 @@ def load_snapshot():
         cur.execute("SELECT payload, computed_at FROM analysis_snapshot WHERE name = %s", (SNAPSHOT_NAME,))
         row = cur.fetchone()
     return (row[0], row[1]) if row else None
+
+
+def format_portfolio(payload: dict, scope: str = "all") -> str:
+    """The rolling-portfolio results as text: one line per pattern and horizon."""
+    f = lambda x: "    n/a" if x is None else f"{x * 100:+6.1f}%"  # noqa: E731
+    lines = [f"Rolling portfolio [{scope}] (see edge_portfolio.py: exits booked on exit days, no capacity check)",
+             f"{'tag':26} {'H':>3} {'total':>7} {'annual':>7} {'maxDD':>7} {'DD days':>7} {'mkt maxDD':>9} {'worst cohort':>12}"]
+    for tag, by_h in sorted((payload.get("portfolio", {}).get(scope) or {}).items()):
+        for h in sorted(by_h, key=int):
+            b = by_h[h]
+            s, m = b["strategy"], b["market"]
+            lines.append(f"{tag:26} {h:>3} {f(s['total'])} {f(s['annual'])} {f(s['max_dd'])} {s['dd_days'] or 0:>7} {f(m['max_dd']):>9} {f(b['worst_cohort']):>12}")
+    return "\n".join(lines)
 
 
 def format_text(payload: dict, scope: str = "all") -> str:

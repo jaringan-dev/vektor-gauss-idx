@@ -42,11 +42,15 @@ def test_ratios_without_a_loss_or_a_win_are_none_not_infinity():
 def test_load_stats_runs_all_signals_and_episodes_for_every_horizon():
     row_all = ("T",) + _agg(200, 0.4, 0.001, -0.005, -0.07, -0.2, 0.05, -0.03, 4.0, -3.6) * 4
     row_ep = ("T",) + _agg(50, 0.4, 0.002, -0.004, -0.07, -0.2, 0.05, -0.03, 1.0, -0.9) * 4
-    cur = _Cur([[row_all], [row_ep]])
+    row_fz = ("T",) + _agg(7, 0.5, 0.001, 0.0, -0.01, -0.02, 0.01, -0.01, 0.07, -0.07) * 4
+    cur = _Cur([[row_all], [row_ep], [row_fz]])
     out = edge.load_stats_cur(cur, ["T"])
     assert set(out["T"]) == set(edge.HORIZONS)
-    assert out["T"][5]["all"]["n"] == 200 and out["T"][5]["ep"]["n"] == 50
+    assert out["T"][5]["all"]["n"] == 200 and out["T"][5]["ep"]["n"] == 50 and out["T"][5]["frozen"]["n"] == 7
     assert "lag(rn)" in cur.sqls[1] and "market_breadth2" in cur.sqls[1] and "lag(rn)" not in cur.sqls[0]
+    # in-sample slice for all/episodes, the frozen forward slice kept apart
+    assert "z.session_date <" in cur.sqls[0] and "z.session_date <" in cur.sqls[1] and "z.session_date >=" in cur.sqls[2]
+    assert "z.session_date >=" not in cur.sqls[0] and "z.session_date <" not in cur.sqls[2]
     assert "tag = ANY(%s)" in cur.sqls[0] and "percentile_cont(0.5)" in cur.sqls[0]
 
 
@@ -58,6 +62,9 @@ def test_stats_view_shows_repeat_factor_and_never_prints_none():
     assert cell["dup"] == "4.0x" and cell["all"]["payoff"] == "1.67" and cell["ep"]["payoff"] == "N/A"
     assert cell["all"]["median_c"] == "neg" and cell["ep"]["thin"] is False
     assert "None" not in repr(edge.stats_view(stats))
+    assert cell["fz"]["n"] == 0                       # no frozen results yet: the page shows no third row
+    stats["T"][1]["frozen"] = edge.derive(_agg(40, 0.5, 0.002, 0.0, -0.01, -0.02, 0.01, -0.01, 0.4, -0.4))
+    assert edge.stats_view(stats)[0]["cells"][0]["fz"]["n"] == 40
 
 
 def test_stats_view_handles_a_missing_horizon():

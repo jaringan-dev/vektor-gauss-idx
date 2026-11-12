@@ -65,7 +65,7 @@ def test_q_is_corrected_over_every_pattern_and_horizon_together_and_never_lowers
 
 def test_liquid_scope_drops_the_illiquid_rows():
     days = _days(5)
-    rows = {5: [("A", days[0], True, 2, 0.1, 0.01), ("A", days[1], False, 3, 0.3, 0.02)]}
+    rows = {5: [("A", days[0], True, 2, 0.1, 0.01, 0.2, 0.05), ("A", days[1], False, 3, 0.3, 0.02, 0.4, 0.06)]}
     assert sum(ei.arrays(days, rows, scope="all")["A"][5]["n"]) == 5
     assert sum(ei.arrays(days, rows, scope="liquid")["A"][5]["n"]) == 2
 
@@ -73,6 +73,8 @@ def test_liquid_scope_drops_the_illiquid_rows():
 def test_sql_winsorizes_uses_episodes_the_same_horizon_market_column_and_costs():
     sql = ei._sql(10)
     assert "lag(rn)" in sql and "m.ret2_h10_all" in sql and "e.ret2_h10" in sql
+    assert "z.session_date <" in sql and "z.session_date >=" not in sql    # in-sample only: the frozen slice is kept out
+    assert "sum(e.ret2_h10), sum(m.ret2_h10_all)" in sql                   # the raw and market sums the portfolio needs
     assert "ret2_daily" in sql and "LEAST(GREATEST(e.ret2_h10, pc.lo), pc.hi)" in sql and "%(fee)s" in sql and "%(liq)s" in sql
 
 
