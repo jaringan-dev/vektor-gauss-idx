@@ -22,6 +22,34 @@ Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: 
 - PELAJARAN cutover: setelah pg_restore DB TANPA statistik planner -> /stalker 1738 dtk; `vacuumdb --analyze-only -d vektorgauss -j 2` (9 dtk) -> 4,6 dtk. Sudah dijalankan di Helipod 04:33;
   sync_replica.sh kini menjalankan ANALYZE sebelum swap (clone WSL + Windows). DB `vektorgauss_shadow` di Helipod (±6 GB) dibiarkan sampai EOD live stabil, lalu `dropdb` (aman).
 - K7 per 04:31: 90% (78 dari 805 hari, ~11,1 rb panggilan, ~0,7 malam) -> selesai di VPS malam ini 00:10 Jum.
+- 12 Nov 07:20 `gh auth login` di VPS SELESAI (akun jaringan-dev; token di ~/.config/gh/hosts.yml, scope gist/read:org/repo/workflow karena izin GitHub CLI lama ikut terbawa).
+  BUG dicegah: state backup (~/.local/state/vg: backup_last_ok + backup_artifacts.manifest 223.105 baris, path relatif) ada di PC, bukan di repo; VPS kosong = backup dianggap jatuh tempo
+  dan status.sh 08:00 akan mengunggah ulang semua arsip mentah (±4,3 GB). Sudah disalin dari PC ke VPS (backup.sh --if-due -> 'not due 2 d < 6 d'). Backup berikutnya jatuh tempo 16 Nov
+  (dump baru + file arsip baru saja). Rollback ke PC: state PC masih ada di /home/vg/.local/state/vg.
+- 12 Nov 07:25-07:30 OPTIMASI/UPGRADE Helipod: `apt-get dist-upgrade` 217 paket (0 dihapus; kernel 6.8.0-138 -> 6.8.0-149, libc6, systemd, openssl, openssh, sudo) selesai 2 mnt,
+  reboot terkontrol sebelum status 08:00 (±50 dtk): semua layanan aktif, 0 gagal, DB utuh, situs publik 200. Juga: cache apt dibersihkan (223 MB -> 40 KB), journald dibatasi 200 MB
+  (/etc/systemd/journald.conf.d/99-vg.conf), NTP sinkron (chrony). Unattended-upgrades aktif (keamanan, TANPA reboot otomatis): kernel/libc baru = reboot MANUAL di jendela aman
+  (16:10-18:55 atau 22:30-00:05, bukan saat recorder 08:55-16:05 / EOD 19:15+ / K7 00:10+). Kernel lama 6.8.0-138 masih terpasang sebagai cadangan boot.
+- 12 Nov siang AUDIT M0 dikerjakan di cabang `m0` (commit d800860) = **PR #1** https://github.com/jaringan-dev/vektor-gauss-idx/pull/1 — BELUM di-merge (pengaman menolak merge tanpa review; user yang menggabungkan):
+  BL-02 CI merah sejak 11be21c = `tests/test_web_holders.py` impor `vg.web.app` (butuh fastapi, ekstra `web`) tanpa guard -> importorskip; CI GitHub di PR #1 HIJAU (replika CI venv bersih
+  `.[dev]` tanpa Postgres: 994 lulus/19 dilewati/0 gagal; suite penuh 1424 lulus). BL-03 digest tanpa trade call (digest_trade_calls default False + usang; tes AST). BL-07 TelegramError tanpa URL/token;
+  1 baris token di /home/vg/vektor-gauss/eod.log DISAMARKAN (VPS, git, data: bersih; token TIDAK diputar, D3b). BL-14 ATR melewati hari tanpa transaksi + build_plan tolak stop > 25%
+  (**mengubah signal_components.atr14 saham jarang diperdagangkan sejak deploy**; likuid tak berubah). BL-23 VG_FORWARD_SINCE rusak = ConfigError + .env.example dilengkapi. BL-24 sudah (93086be).
+  BL-06: `eod.yml` dihapus di PR #1; layanan systemd `actions.runner.jaringan-bot-vektor-gauss.vg-wsl-bogor` MASIH AKTIF di WSL + `/home/vg/actions-runner` (2,1 GB, kredensial akun mati)
+  — penghapusan ditolak pengaman (destruktif); MENUNGGU izin eksplisit user.
+  DEPLOY ke VPS belum: setelah PR #1 di-merge, kirim src/scripts/.env.example ke Helipod di jendela aman (Jum 16:20-18:55), restart vg-web, cek EOD berikutnya.
+- 12 Nov ±10:10 AUDIT M0 DI-MERGE + DI-DEPLOY: PR #1 merge `b700003` (rebase) + `dab4e6d` + `b7e5025`; CI main hijau 3x berturut-turut (BL-02 tuntas); kode dikirim ke Helipod (src+tests; cadangan lama
+  di ~/vg-src-before-m0), suite penuh di Helipod 1424 lulus (DB scratch vg_pytest, sudah dihapus), vg-web di-restart, `vg digest --dry-run` nyata = 0 kata saran. Uji ATR di DB bayangan: 812/832 sama, 18 turun,
+  2 jadi NULL. KOREKSI BL-14: baris tanpa transaksi IDX = high=low=open=0 (3.893 baris 1 Okt-11 Nov) -> ATR lama terlalu TINGGI utk saham jarang (DUTI 1476 -> 129), bukan terlalu rendah.
+  KECELAKAAN: tes `test_unconfigured_sender...` (buatan saya) memakai token nyata dari .env VPS lewat fallback CONFIG dan MENGIRIM pesan "x" ke Telegram user (1-2 pesan, 12 Nov ±09:20); diperbaiki (dab4e6d).
+  TEMUAN: `/stalker` ±200 dtk saat cache dingin di VPS 4 GB (agenda butir 32). BL-06 runner PC belum dihapus (menunggu izin). Clone WSL = main b7e5025 + dokumen lokal (CHECKPOINT, AGENDA, crontab, remind.sh) utk commit 21:53.
+- 12 Nov ±10:45 /stalker + BL-01: (A) /stalker 200 dtk = subquery berkorelasi `SELECT max(broker_name) FROM broker_levels WHERE broker_code = f.broker_code` (99 pindai penuh 2,6 GB; satu pindai penuh 3 dtk);
+  perbaikan = 1 agregat + join (±8 dtk, 99 kode + nama IDENTIK) di `main` bde0b4a, tes `tests/test_web_stalker_sql.py`; BELUM di-deploy (izin deploy diperlukan; file: src/vg/web/stalker.py, restart vg-web).
+  (B) BL-01 = PR #2 (cabang bl01, commit 206b96e, CI hijau 3.12; BELUM merge/deploy): ruleset.py (RULESET_VERSION 2026-11-12.1, sidik jari e8eecae4fae9a016...), kolom snapshot ruleset_version/ruleset_hash
+  (ALTER di schema.sql, diterapkan `vg init-db`), tes pembekuan, FORWARD-REGISTER.md (draf blok bootstrap). Merge/deploy PR #2 menunggu user.
+- 12 Nov ±11:00 DEPLOY /stalker + MERGE BL-01 (atas izin eksplisit user "merge PR #2 dan deploy stalker"): `main` = b8145f3 (PR #2 rebase-merge). Hanya `src/vg/web/stalker.py` + tes dikirim ke Helipod
+  (cadangan ~/vg-src-before-m0/stalker.py.before-fix), vg-web di-restart: /stalker 11,8 dtk cold (>200 dtk sebelumnya), 2 ms cached, 99 opsi broker; halaman lain 200, 0 OOM.
+  BL-01 BELUM di-deploy ke VPS (ruleset.py + 2 kolom snapshot): deploy = kirim src/vg/ruleset.py, src/vg/engine/__init__.py, db/schema.sql lalu `vg init-db` (otomatis di awal EOD); minta izin deploy lagi.
 - Pemeriksaan terjadwal (CronCreate, hanya hidup selama sesi Claude): Kam 09:13 (status+recorder), Kam 21:37 (EOD live pertama), Jum 00:41 (K7), Jum 09:13, Jum 21:37.
 
 ### ▶ CUTOVER DIJADWALKAN MALAM INI (Kam 12 Nov, ±20:23) — keputusan user "Cutover malam ini saja"
