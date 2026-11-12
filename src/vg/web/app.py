@@ -861,7 +861,11 @@ def _research_row(tag: str, r: dict) -> dict:
     folds = [{"label": f["label"], "n": f["n"], "edge": fmt.cell(f["edge"]) if f["edge"] is not None else None} for f in r["folds"]]
     regimes = {k: {"n": v["n"], "edge": fmt.cell(v["edge"]) if v["edge"] is not None else None} for k, v in r["regimes"].items()}
     return {"tag": tag, "n": r["n"], "days": r["days"], "eff": r["eff_blocks"], "raw": _ci_cell(r["edge_raw"]),
-            "neut": _ci_cell(r["edge_neut"]), "net": _ci_cell(r["edge_net"]), "cost": fmt.pct_plain(r["mean_cost"], 2),
+            "neut": _ci_cell(r["edge_neut"]), "net": _ci_cell(r["edge_net"]),
+            "fac": _ci_cell(r.get("edge_fac")), "q_fac": "-" if r.get("q_fac") is None else f"{r['q_fac']:.2f}",
+            "q_fac_ok": r.get("q_fac") is not None and r["q_fac"] < research.Q_MAX,
+            "folds_pos_fac": "-" if r.get("folds_pos_fac") is None else f"{r['folds_pos_fac'] * 100:.0f}%",
+            "has_fac": r.get("edge_fac") is not None, "cost": fmt.pct_plain(r["mean_cost"], 2),
             "q": "-" if r.get("q_net") is None else f"{r['q_net']:.2f}",
             "q_neut": "-" if r.get("q_neut") is None else f"{r['q_neut']:.2f}",
             "q_neut_ok": r.get("q_neut") is not None and r["q_neut"] < research.Q_MAX,

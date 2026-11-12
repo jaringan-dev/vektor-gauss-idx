@@ -39,7 +39,7 @@ def test_page_states_status_separates_signal_from_pays_and_flags_the_avoid_signa
     assert r.status_code == 200
     for needle in ("Exploratory", "separately for every pattern", "a statistically significant edge of a tenth of a percent",
                    "<b>Signal:</b>", "<b>Pays:</b>", "Does not pay", "Pays: ", "Avoid-signal", "reliable shortfall",
-                   "At least 0.5%", "retail short selling is not available", "a sector map exists"):
+                   "At least 0.5%", "retail short selling is not available", "The sector map covers about 99%"):
         if needle == "At least 0.5%":
             needle = "of at least 0.5% per trade after costs"
         assert needle in r.text, needle

@@ -190,7 +190,7 @@ def test_returns_are_clipped_each_day_before_the_matched_edge_but_the_raw_edge_i
     sql = rs._sql()
     assert "percentile_cont(%(wlo)s)" in sql and "percentile_cont(%(whi)s)" in sql
     assert "LEAST(GREATEST(b.r5, pc.lo), pc.hi) AS r5" in sql                     # the bucket rows AND the signal's own bk.r5
-    assert "sum(s.ret2_h5 - mb.ret2_h5_all) AS s_raw" in sql                       # raw: the unclipped Track record number
+    assert "sum(ret2_h5 - ret2_h5_all) AS s_raw" in sql                            # raw: the unclipped Track record number (never uses bk.r5)
     assert 0 < rs.WINSOR <= 0.05
 
 
@@ -213,9 +213,11 @@ def test_analyze_separates_a_real_edge_from_noise_and_applies_fdr():
 
 def test_analyze_skips_patterns_with_no_signals_and_arrays_respect_scope_and_window():
     days = _days(30)
-    rows = [("A", days[2], True, 2, 0.02, 0.01, 0.006), ("A", days[3], False, 3, 0.03, 0.02, 0.01), ("A", days[20], True, 1, 0.0, 0.0, 0.003)]
+    rows = [("A", days[2], True, 2, 0.02, 0.01, 0.006, 0.008), ("A", days[3], False, 3, 0.03, 0.02, 0.01, 0.015),
+            ("A", days[20], True, 1, 0.0, 0.0, 0.003, 0.001)]
     d_all, per = rs.arrays(days, rows, scope="all")
     assert per["A"]["n"][2] == 2 and per["A"]["n"][3] == 3 and sum(per["A"]["n"]) == 6
+    assert per["A"]["fac"][2] == pytest.approx(0.008) and sum(per["A"]["fac"]) == pytest.approx(0.024)
     d_liq, per_l = rs.arrays(days, rows, scope="liquid")
     assert per_l["A"]["n"][3] == 0 and sum(per_l["A"]["n"]) == 3
     d_since, per_s = rs.arrays(days, rows, scope="all", since=days[10])
@@ -299,3 +301,89 @@ def test_the_cli_text_marks_avoid_signals():
     res = rs.analyze(_days(700), {"BAD": _tag(rng, -0.01, 0.005)}, {}, reps=200)
     text = rs.format_text({"window": ["a", "b"], "results": {"all": {"full": res}}}, "all", "full")
     assert "AVOID-SIGNAL" in text and "None" not in text
+
+
+# ---- audit stage 3, step 2 (13 Nov 2026): sector + momentum adjusted edge -------------------------------------------------------
+
+def _res_fac(**over):
+    base = _res(edge_neut={"lo": 0.001}, q_neut=0.02, edge_fac={"lo": 0.001, "hi": 0.01}, q_fac=0.03)
+    base.update(over)
+    return base
+
+
+def test_the_sql_builds_leave_out_sector_and_momentum_benchmarks_from_the_same_clipped_returns():
+    sql = rs._sql()
+    for needle in ("tickers t ON t.ticker = r.ticker", "t.sector", "price_chg_5d", "rs_ihsg_20d", "ntile(3)", "fls AS", "fl5 AS", "fl20 AS", "fla AS",
+                   "(sm.s - fls.fs) / (sm.n - fls.fn)", "AS s_fac"):
+        assert needle in sql, needle
+    assert "COALESCE(lo_s - lo_a, 0) + COALESCE(lo_5 - lo_a, 0) + COALESCE(lo_20 - lo_a, 0)" in sql       # a group with no peers adds 0
+    assert "(bm.s5 - fl.fs) / (bm.n5 - fl.fn) AS lo_b" in sql and "WHERE bm.n5 > fl.fn" in sql              # the original matched edge is unchanged
+    assert sql.count("r5 - lo_b") >= 1 and "sum(r5 - lo_b) AS s_neut" in sql
+
+
+def test_factor_ok_is_none_when_the_result_predates_the_controls_and_otherwise_needs_a_positive_interval_and_q():
+    assert rs.factor_ok(_res()) is None
+    assert rs.factor_ok(_res_fac()) is True
+    assert rs.factor_ok(_res_fac(edge_fac={"lo": -0.001})) is False
+    assert rs.factor_ok(_res_fac(q_fac=0.4)) is False
+    assert rs.factor_ok(_res_fac(q_fac=None)) is False                                  # a missing q is never a pass here either
+
+
+def test_a_pattern_that_is_real_against_size_peers_but_not_against_sector_and_momentum_fades():
+    faded = _res_fac(edge_fac={"lo": -0.002}, q_fac=0.5)
+    assert rs.matched_ok(faded) is True and rs.signal_exists(faded) is False
+    assert rs.strength(faded) == "Fades after sector and momentum controls"
+    signal, econ = rs.layers(faded)
+    assert signal.startswith("No: real against size/liquidity peers") and econ.startswith("Does not pay")
+    assert rs.strength(_res_fac()) == "Real but too small to pay the costs"
+    assert "after sector and momentum controls" in rs.layers(_res_fac())[0]
+    # without the controls (old results) nothing changes
+    assert rs.strength(_res(edge_neut={"lo": 0.001}, q_neut=0.02)) == "Real but too small to pay the costs"
+
+
+def test_candidate_also_needs_the_factor_controls():
+    good = dict(edge_net={"lo": 0.002, "point": 0.01}, q_net=0.01, folds_pos=0.9)
+    assert rs.strength(_res_fac(**good)).startswith("Candidate")
+    assert not rs.strength(_res_fac(edge_fac={"lo": -0.002}, q_fac=0.5, **good)).startswith("Candidate")
+
+
+def test_an_avoid_signal_must_survive_the_factor_controls_too():
+    base = dict(edge_neut={"hi": -0.001, "point": -0.003}, q_neg=0.02, folds_neg_neut=0.9)
+    assert rs.avoid_signal(_res(**base)) is True                                                       # no controls available: the matched test decides
+    assert rs.avoid_signal(_res(edge_fac={"hi": -0.001, "point": -0.002}, q_neg_fac=0.03, folds_neg_fac=0.9, **base)) is True
+    assert rs.avoid_signal(_res(edge_fac={"hi": 0.002, "point": -0.0005}, q_neg_fac=0.03, folds_neg_fac=0.9, **base)) is False   # interval touches zero
+    assert rs.avoid_signal(_res(edge_fac={"hi": -0.001}, q_neg_fac=0.4, folds_neg_fac=0.9, **base)) is False
+    assert rs.avoid_signal(_res(edge_fac={"hi": -0.001}, q_neg_fac=0.03, folds_neg_fac=0.3, **base)) is False
+
+
+def _tag_fac(rng, neut_edge, fac_edge, cost, days=700, per_day=6, noise=0.02):
+    n = [float(per_day)] * days
+    raw = [per_day * (neut_edge + rng.gauss(0, noise / 3)) for _ in range(days)]
+    fac = [per_day * (fac_edge + rng.gauss(0, noise / 3)) for _ in range(days)]
+    return {"n": n, "raw": raw, "neut": list(raw), "cost": [per_day * cost] * days, "fac": fac}
+
+
+def test_analyze_computes_the_adjusted_edge_with_its_own_family_wide_q_and_the_fade_verdict():
+    rng = random.Random(33)
+    per = {"HOT-SECTOR": _tag_fac(rng, 0.004, 0.0, 0.017), "GENUINE": _tag_fac(rng, 0.03, 0.03, 0.005), "NOISE": _tag_fac(rng, 0.0, 0.0, 0.005)}
+    out = rs.analyze(_days(700), per, {}, reps=300)
+    hot = out["HOT-SECTOR"]
+    assert hot["q_neut"] < 0.05 and hot["strength"] == "Fades after sector and momentum controls"        # real vs size peers, gone after the controls
+    assert hot["edge_fac"]["lo"] <= 0 and hot["folds_pos_fac"] is not None and hot["q_fac"] is not None
+    assert out["GENUINE"]["strength"].startswith("Candidate") and out["GENUINE"]["q_fac"] < 0.05
+    for r in out.values():
+        assert r["q_fac"] >= r["p_fac"] and r["q_neg_fac"] >= r["p_neg_fac"]
+
+
+def test_analyze_without_the_factor_column_leaves_the_adjusted_fields_out():
+    rng = random.Random(34)
+    out = rs.analyze(_days(700), {"A": _tag(rng, 0.03, 0.005)}, {}, reps=100)
+    assert "edge_fac" not in out["A"] and "q_fac" not in out["A"] and out["A"]["strength"].startswith("Candidate")
+    assert "n/a" in rs.format_text({"window": ["a", "b"], "results": {"all": {"full": out}}}, "all", "full")
+
+
+def test_the_cli_text_shows_the_adjusted_column():
+    rng = random.Random(35)
+    res = rs.analyze(_days(700), {"A": _tag_fac(rng, 0.004, 0.0, 0.017)}, {}, reps=100)
+    text = rs.format_text({"window": ["a", "b"], "results": {"all": {"full": res}}}, "all", "full")
+    assert "sector+mom" in text and "Fades after sector and momentum controls" in text and "None" not in text

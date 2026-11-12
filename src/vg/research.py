@@ -12,8 +12,9 @@ day. That number hides four problems, and this module measures each one:
        edge to clear HURDLE_NET.
   K11  A pattern can "work" only because it flags small or illiquid stocks that move more. Each signal is compared with the
        average 5-day return of the stocks in the SAME size x liquidity bucket on the same day (25 buckets) that do NOT carry the
-       same tag (leave-out, 11 Nov 2026), not with the whole universe. (Beta, sector and past returns are not neutralised yet; a
-       sector map exists since the audit of 13 Nov 2026 (`tickers.sector`, 98.7% of tagged stocks) and neutralising it is planned;
+       same tag (leave-out, 11 Nov 2026), not with the whole universe. Since the audit of 13 Nov 2026 a FACTOR-ADJUSTED edge adds
+       the sector (`tickers.sector`, 98.7% of tagged stocks), the 5-day price change and the 20-day strength against IHSG as
+       additive leave-out corrections (not a joint regression: cells are too sparse); beta is still not controlled.
        PRICE_CONDITIONED lists the patterns whose rule itself depends on the 5-day price move.)
   K12  Walk-forward view: the edge in consecutive half-year folds (the last 10 trading days of every fold are purged so
        neighbouring folds do not share overlapping return windows), and by market regime (COMPOSITE 60-day trend up/flat/down).
@@ -235,14 +236,29 @@ def pays(r: dict) -> bool:
     net = r["edge_net"]
     q, pos = r.get("q_net"), r.get("folds_pos")
     return (not _thin(r) and net.get("lo") is not None and net["lo"] > 0 and q is not None and q < Q_MAX
-            and (net.get("point") or 0) >= HURDLE_NET and (pos or 0) >= 0.7)
+            and (net.get("point") or 0) >= HURDLE_NET and (pos or 0) >= 0.7 and factor_ok(r) is not False)
+
+
+def matched_ok(r: dict) -> bool:
+    """The size x liquidity matched edge (before costs) is above zero with its whole interval AND q is below Q_MAX after correcting
+    for testing many patterns. A missing q-value is never a pass (it used to be, before 13 Nov 2026)."""
+    neut, qn = r["edge_neut"], r.get("q_neut")
+    return not _thin(r) and neut.get("lo") is not None and neut["lo"] > 0 and qn is not None and qn < Q_MAX
+
+
+def factor_ok(r: dict) -> bool | None:
+    """Does the edge survive the sector + momentum controls (`edge_fac`)? None when the result predates them (nothing to test)."""
+    fac = r.get("edge_fac")
+    if fac is None:
+        return None
+    qf = r.get("q_fac")
+    return fac.get("lo") is not None and fac["lo"] > 0 and qf is not None and qf < Q_MAX
 
 
 def signal_exists(r: dict) -> bool:
-    """The STATISTICAL test: the matched edge (before costs) is above zero with its whole interval AND still below Q_MAX after
-    correcting for testing many patterns. A missing q-value is never a pass (it used to be, before 13 Nov 2026)."""
-    neut, qn = r["edge_neut"], r.get("q_neut")
-    return not _thin(r) and neut.get("lo") is not None and neut["lo"] > 0 and qn is not None and qn < Q_MAX
+    """The STATISTICAL test: the matched edge is real (`matched_ok`) AND, when sector and momentum controls exist, still real
+    after them (`factor_ok`). A signal that only exists before those controls is not a signal."""
+    return matched_ok(r) and factor_ok(r) is not False
 
 
 def strength(r: dict) -> str:
@@ -253,8 +269,10 @@ def strength(r: dict) -> str:
     if pays(r):
         return "Candidate: survives costs, factors and time"
     if neut["lo"] is not None and neut["lo"] > 0:
-        if not signal_exists(r):                        # (11 Nov 2026) "real" must survive testing many patterns; (13 Nov) a missing q fails
+        if not matched_ok(r):                           # (11 Nov 2026) "real" must survive testing many patterns; (13 Nov) a missing q fails
             return "Weak: may be luck among many patterns"
+        if factor_ok(r) is False:                       # (13 Nov 2026) real against size/liquidity peers, gone against sector and momentum
+            return "Fades after sector and momentum controls"
         return "Real but too small to pay the costs"
     if raw["lo"] is not None and raw["lo"] > 0:
         return "Mostly a size or liquidity effect"
@@ -267,7 +285,10 @@ def layers(r: dict) -> tuple[str, str]:
     if _thin(r):
         return "Too little data to say", "Too little data to say"
     if signal_exists(r):
-        signal = "Yes: the matched edge is above zero, even after correcting for testing many patterns"
+        signal = ("Yes: above zero against matched peers and after sector and momentum controls, even after correcting for testing many patterns"
+                  if factor_ok(r) else "Yes: the matched edge is above zero, even after correcting for testing many patterns")
+    elif matched_ok(r):
+        signal = "No: real against size/liquidity peers, but gone once sector and momentum are controlled"
     elif r["edge_neut"].get("lo") is not None and r["edge_neut"]["lo"] > 0:
         signal = "Maybe: above zero, but could be luck among the many patterns tested"
     else:
@@ -286,8 +307,14 @@ def avoid_signal(r: dict) -> bool:
     interval below zero, surviving the correction for testing many patterns (q_neg), and in at least 70% of the half-years.
     Before costs on purpose: avoiding a stock costs nothing, so the question is only whether the shortfall is real."""
     neut = r["edge_neut"]
-    return (not _thin(r) and neut.get("hi") is not None and neut["hi"] < 0 and r.get("q_neg") is not None
+    base = (not _thin(r) and neut.get("hi") is not None and neut["hi"] < 0 and r.get("q_neg") is not None
             and r["q_neg"] < Q_MAX and (r.get("folds_neg_neut") or 0) >= 0.7)
+    fac = r.get("edge_fac")
+    if not base or fac is None:
+        return base
+    # with the sector + momentum controls available the shortfall must survive them too (13 Nov 2026)
+    return (fac.get("hi") is not None and fac["hi"] < 0 and r.get("q_neg_fac") is not None and r["q_neg_fac"] < Q_MAX
+            and (r.get("folds_neg_fac") or 0) >= 0.7)
 
 
 def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, block: int = BLOCK, reps: int = REPS) -> dict:
@@ -320,6 +347,12 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
         r["folds_pos_neut"] = (sum(1 for f in valid_neut if f["edge"] > 0) / len(valid_neut)) if valid_neut else None
         r["folds_neg_neut"] = (sum(1 for f in valid_neut if f["edge"] < 0) / len(valid_neut)) if valid_neut else None
         r["p_neg"] = r["edge_neut"]["p_neg"]
+        if "fac" in a:                                   # sector + momentum adjusted (13 Nov 2026); absent in hand-built inputs and old data
+            r["edge_fac"] = interval(a["fac"], n, block=block, reps=reps)
+            r["p_fac"], r["p_neg_fac"] = r["edge_fac"]["p"], r["edge_fac"]["p_neg"]
+            valid_fac = [f for f in fold_edges(days, a["fac"], n) if f["edge"] is not None]
+            r["folds_pos_fac"] = (sum(1 for f in valid_fac if f["edge"] > 0) / len(valid_fac)) if valid_fac else None
+            r["folds_neg_fac"] = (sum(1 for f in valid_fac if f["edge"] < 0) / len(valid_fac)) if valid_fac else None
         out[tag] = r
     tags = list(out)
     for tag, q in zip(tags, bh_qvalues([out[t]["p_net"] for t in tags])):
@@ -328,11 +361,16 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
         out[tag]["q_neut"] = q
     for tag, q in zip(tags, bh_qvalues([out[t]["p_neg"] for t in tags])):    # is the matched edge significantly NEGATIVE?
         out[tag]["q_neg"] = q
+    fac_tags = [t for t in tags if "edge_fac" in out[t]]
+    for tag, q in zip(fac_tags, bh_qvalues([out[t]["p_fac"] for t in fac_tags])):          # does it survive sector + momentum control?
+        out[tag]["q_fac"] = q
+    for tag, q in zip(fac_tags, bh_qvalues([out[t]["p_neg_fac"] for t in fac_tags])):
+        out[tag]["q_neg_fac"] = q
     for r in out.values():
         r["strength"] = strength(r)
         r["signal"], r["economics"] = layers(r)
         r["avoid"] = avoid_signal(r)
-        r["avoid_value"] = -r["edge_neut"]["point"] if r["avoid"] else None     # the average shortfall avoided per 5-day trade, before costs
+        r["avoid_value"] = -(r.get("edge_fac") or r["edge_neut"])["point"] if r["avoid"] else None   # average shortfall per 5-day trade, before costs
     return out
 
 
@@ -359,43 +397,92 @@ def _sql(source: str | None = None) -> str:
     # percentiles of all traded stocks, before the matched edge and the after-cost edge are formed (the signal AND its comparison
     # group alike). Before, a mean edge could rest on a handful of illiquid jumps (BROKER-ASING-DIST: mean +5.2%, median +1.0%,
     # one +142%). The raw edge stays unclipped: it is the Track record page's number.
+    # FACTOR-ADJUSTED benchmark (13 Nov 2026, audit stage 3): the size x liquidity bucket cannot see that signals pile up in one sector
+    # on a day that sector rallies, or in stocks that just ran up. So a second benchmark adds, to the bucket mean, the amount by which
+    # the signal's SECTOR (tickers.sector), its 5-day price change tercile (signal_components.price_chg_5d) and its 20-day strength
+    # against IHSG tercile (rs_ihsg_20d) beat the whole day's average, each as a leave-out mean (the same-tag stocks are excluded
+    # from every group) on the same session. It is an additive first-order correction, not a joint regression: the cells are too
+    # sparse to match on all factors at once. A group with no non-flagged stock contributes 0. Stocks without a sector or a past
+    # return fall into their own 'NA' / 0 group. Same winsorised returns, same rows as the matched edge, so the two stay comparable.
     return f"""
 WITH base AS (
-  SELECT r.session_date, r.ticker, r.r5, p.close * p.listed_shares AS mcap, p.value
+  SELECT r.session_date, r.ticker, r.r5, p.close * p.listed_shares AS mcap, p.value,
+         COALESCE(t.sector, 'NA') AS sec, sc.price_chg_5d AS m5, sc.rs_ihsg_20d AS m20
   FROM ret2_daily r JOIN price_bars p USING (session_date, ticker)
+  LEFT JOIN tickers t ON t.ticker = r.ticker
+  LEFT JOIN signal_components sc ON sc.session_date = r.session_date AND sc.ticker = r.ticker
   WHERE r.r5 IS NOT NULL AND p.value > 0 AND p.listed_shares > 0
 ), pc AS (
   SELECT session_date, percentile_cont(%(wlo)s) WITHIN GROUP (ORDER BY r5) AS lo,
          percentile_cont(%(whi)s) WITHIN GROUP (ORDER BY r5) AS hi
   FROM base GROUP BY 1
 ), bk AS (
-  SELECT b.session_date, b.ticker, LEAST(GREATEST(b.r5, pc.lo), pc.hi) AS r5,
+  SELECT b.session_date, b.ticker, LEAST(GREATEST(b.r5, pc.lo), pc.hi) AS r5, b.sec,
          ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.mcap) AS sz,
-         ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.value) AS lq
+         ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.value) AS lq,
+         CASE WHEN b.m5 IS NULL THEN 0 ELSE ntile(3) OVER (PARTITION BY b.session_date, (b.m5 IS NULL) ORDER BY b.m5) END AS mo5,
+         CASE WHEN b.m20 IS NULL THEN 0 ELSE ntile(3) OVER (PARTITION BY b.session_date, (b.m20 IS NULL) ORDER BY b.m20) END AS mo20
   FROM base b JOIN pc USING (session_date)
 ), bm AS (
   SELECT session_date, sz, lq, sum(r5) AS s5, count(*) AS n5 FROM bk GROUP BY 1, 2, 3
+), sm AS (
+  SELECT session_date, sec, sum(r5) AS s, count(*) AS n FROM bk GROUP BY 1, 2
+), m5m AS (
+  SELECT session_date, mo5, sum(r5) AS s, count(*) AS n FROM bk GROUP BY 1, 2
+), m20m AS (
+  SELECT session_date, mo20, sum(r5) AS s, count(*) AS n FROM bk GROUP BY 1, 2
+), am AS (
+  SELECT session_date, sum(r5) AS s, count(*) AS n FROM bk GROUP BY 1
 ), sig AS (
   SELECT DISTINCT s.tag, s.session_date, s.ticker, s.ret2_h5 FROM {src} s WHERE s.ret2_h5 IS NOT NULL
 ), fl AS (
   SELECT g.tag, bk.session_date, bk.sz, bk.lq, sum(bk.r5) AS fs, count(*) AS fn
   FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker
   GROUP BY 1, 2, 3, 4
+), fls AS (
+  SELECT g.tag, bk.session_date, bk.sec, sum(bk.r5) AS fs, count(*) AS fn
+  FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker GROUP BY 1, 2, 3
+), fl5 AS (
+  SELECT g.tag, bk.session_date, bk.mo5, sum(bk.r5) AS fs, count(*) AS fn
+  FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker GROUP BY 1, 2, 3
+), fl20 AS (
+  SELECT g.tag, bk.session_date, bk.mo20, sum(bk.r5) AS fs, count(*) AS fn
+  FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker GROUP BY 1, 2, 3
+), fla AS (
+  SELECT g.tag, bk.session_date, sum(bk.r5) AS fs, count(*) AS fn
+  FROM sig g JOIN bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker GROUP BY 1, 2
+), j AS (
+  SELECT s.tag, s.session_date, p.value, p.close, sc.atr14, s.ret2_h5, mb.ret2_h5_all, bk.r5,
+         (bm.s5 - fl.fs) / (bm.n5 - fl.fn) AS lo_b,
+         CASE WHEN sm.n > fls.fn THEN (sm.s - fls.fs) / (sm.n - fls.fn) END AS lo_s,
+         CASE WHEN m5m.n > fl5.fn THEN (m5m.s - fl5.fs) / (m5m.n - fl5.fn) END AS lo_5,
+         CASE WHEN m20m.n > fl20.fn THEN (m20m.s - fl20.fs) / (m20m.n - fl20.fn) END AS lo_20,
+         CASE WHEN am.n > fla.fn THEN (am.s - fla.fs) / (am.n - fla.fn) END AS lo_a
+  FROM sig s
+  JOIN market_breadth2 mb ON mb.session_date = s.session_date
+  JOIN price_bars p ON p.session_date = s.session_date AND p.ticker = s.ticker
+  JOIN bk ON bk.session_date = s.session_date AND bk.ticker = s.ticker
+  JOIN bm ON bm.session_date = bk.session_date AND bm.sz = bk.sz AND bm.lq = bk.lq
+  JOIN fl ON fl.tag = s.tag AND fl.session_date = bk.session_date AND fl.sz = bk.sz AND fl.lq = bk.lq
+  JOIN sm ON sm.session_date = bk.session_date AND sm.sec = bk.sec
+  JOIN fls ON fls.tag = s.tag AND fls.session_date = bk.session_date AND fls.sec = bk.sec
+  JOIN m5m ON m5m.session_date = bk.session_date AND m5m.mo5 = bk.mo5
+  JOIN fl5 ON fl5.tag = s.tag AND fl5.session_date = bk.session_date AND fl5.mo5 = bk.mo5
+  JOIN m20m ON m20m.session_date = bk.session_date AND m20m.mo20 = bk.mo20
+  JOIN fl20 ON fl20.tag = s.tag AND fl20.session_date = bk.session_date AND fl20.mo20 = bk.mo20
+  JOIN am ON am.session_date = bk.session_date
+  JOIN fla ON fla.tag = s.tag AND fla.session_date = bk.session_date
+  LEFT JOIN signal_components sc ON sc.session_date = s.session_date AND sc.ticker = s.ticker
+  WHERE bm.n5 > fl.fn
 )
-SELECT s.tag, s.session_date, (p.value >= %(liq)s) AS liq, count(*) AS n,
-       sum(s.ret2_h5 - mb.ret2_h5_all) AS s_raw,
-       sum(bk.r5 - (bm.s5 - fl.fs) / (bm.n5 - fl.fn)) AS s_neut,
+SELECT tag, session_date, (value >= %(liq)s) AS liq, count(*) AS n,
+       sum(ret2_h5 - ret2_h5_all) AS s_raw,
+       sum(r5 - lo_b) AS s_neut,
        sum(LEAST(%(cap)s, %(fee)s
-             + (CASE WHEN p.close < 200 THEN 1 WHEN p.close < 500 THEN 2 WHEN p.close < 2000 THEN 5 WHEN p.close < 5000 THEN 10 ELSE 25 END) / p.close
-             + 2 * %(kappa)s * COALESCE(sc.atr14 / p.close, 0.03) * sqrt(%(qty)s / GREATEST(p.value, 1)))) AS cost
-FROM sig s
-JOIN market_breadth2 mb ON mb.session_date = s.session_date
-JOIN price_bars p ON p.session_date = s.session_date AND p.ticker = s.ticker
-JOIN bk ON bk.session_date = s.session_date AND bk.ticker = s.ticker
-JOIN bm ON bm.session_date = bk.session_date AND bm.sz = bk.sz AND bm.lq = bk.lq
-JOIN fl ON fl.tag = s.tag AND fl.session_date = bk.session_date AND fl.sz = bk.sz AND fl.lq = bk.lq
-LEFT JOIN signal_components sc ON sc.session_date = s.session_date AND sc.ticker = s.ticker
-WHERE bm.n5 > fl.fn
+             + (CASE WHEN close < 200 THEN 1 WHEN close < 500 THEN 2 WHEN close < 2000 THEN 5 WHEN close < 5000 THEN 10 ELSE 25 END) / close
+             + 2 * %(kappa)s * COALESCE(atr14 / close, 0.03) * sqrt(%(qty)s / GREATEST(value, 1)))) AS cost,
+       sum(r5 - (lo_b + COALESCE(lo_s - lo_a, 0) + COALESCE(lo_5 - lo_a, 0) + COALESCE(lo_20 - lo_a, 0))) AS s_fac
+FROM j
 GROUP BY 1, 2, 3
 """
 
@@ -414,7 +501,7 @@ def work_mem() -> str:
 
 
 def load_series(source: str | None = None):
-    """(calendar, rows, index_close). rows: [(tag, day, liquid, n, s_raw, s_neut, cost)]. `source`: see _sql."""
+    """(calendar, rows, index_close). rows: [(tag, day, liquid, n, s_raw, s_neut, cost, s_fac)]. `source`: see _sql."""
     from .db import connect
 
     with connect() as conn, conn.cursor() as cur:
@@ -426,7 +513,7 @@ def load_series(source: str | None = None):
         calendar = [r[0] for r in cur.fetchall()]
         cur.execute(_sql(source), {"liq": LIQUID_VALUE_IDR, "cap": COST_CAP, "fee": FEE, "kappa": KAPPA, "qty": QTY_IDR,
                                    "wlo": WINSOR, "whi": 1 - WINSOR})
-        rows = [(t, d, bool(l), int(n), float(a), float(b), float(c)) for t, d, l, n, a, b, c in cur.fetchall()]
+        rows = [(t, d, bool(l), int(n), float(a), float(b), float(c), float(f)) for t, d, l, n, a, b, c, f in cur.fetchall()]
         cur.execute("SELECT session_date, close FROM index_bars WHERE index_code = 'COMPOSITE' ORDER BY session_date")
         index_close = {d: float(c) for d, c in cur.fetchall() if c}
     return calendar, rows, index_close
@@ -437,15 +524,16 @@ def arrays(calendar: list[date], rows: list[tuple], *, scope: str, since: date |
     days = [d for d in calendar if since is None or d >= since]
     pos = {d: i for i, d in enumerate(days)}
     per: dict[str, dict] = {}
-    for tag, day, liq, n, raw, neut, cost in rows:
+    for tag, day, liq, n, raw, neut, cost, fac in rows:
         if day not in pos or (scope == "liquid" and not liq):
             continue
-        a = per.setdefault(tag, {k: [0.0] * len(days) for k in ("n", "raw", "neut", "cost")})
+        a = per.setdefault(tag, {k: [0.0] * len(days) for k in ("n", "raw", "neut", "cost", "fac")})
         i = pos[day]
         a["n"][i] += n
         a["raw"][i] += raw
         a["neut"][i] += neut
         a["cost"][i] += cost
+        a["fac"][i] += fac
     return days, per
 
 
@@ -455,7 +543,7 @@ def run(forward_since: date | None, *, reps: int = REPS, source: str | None = No
                     "forward_since": forward_since.isoformat() if forward_since else None,
                     "params": {"block": BLOCK, "reps": reps, "embargo": EMBARGO, "fold": "half-year", "regime_window": REGIME_WINDOW,
                                "regime_band": REGIME_BAND, "fee": FEE, "kappa": KAPPA, "qty_idr": QTY_IDR, "alpha": ALPHA,
-                               "winsor": WINSOR, "hurdle_net": HURDLE_NET},
+                               "winsor": WINSOR, "hurdle_net": HURDLE_NET, "factors": "sector, 5d price change tercile, 20d relative strength tercile"},
                     "results": {}}
     for scope in ("all", "liquid"):
         for window, since in (("full", None), ("forward", forward_since)):
@@ -494,7 +582,7 @@ def load_snapshot():
 def format_text(result: dict, scope: str = "all", window: str = "full") -> str:
     res = result["results"].get(scope, {}).get(window, {})
     lines = [f"window {result['window']}  scope={scope}  sample={window}  (retrospective; neutral = size x liquidity matched; costs modelled per signal)",
-             f"{'pattern':26} {'n':>7} {'days':>5} {'raw edge [95% CI]':>24} {'neutral [95% CI]':>24} {'qN':>5} {'net of cost [CI]':>24} {'q':>6} {'folds+':>6}  verdict"]
+             f"{'pattern':26} {'n':>7} {'days':>5} {'raw edge [95% CI]':>24} {'neutral [95% CI]':>24} {'qN':>5} {'sector+mom [CI]':>24} {'qF':>5} {'net of cost [CI]':>24} {'q':>6} {'folds+':>6}  verdict"]
 
     def cell(e):
         if e["point"] is None or e["lo"] is None:
@@ -505,8 +593,10 @@ def format_text(result: dict, scope: str = "all", window: str = "full") -> str:
         q = "-" if r.get("q_net") is None else f"{r['q_net']:.2f}"
         fp = "-" if r.get("folds_pos") is None else f"{r['folds_pos'] * 100:.0f}%"
         qn = "-" if r.get("q_neut") is None else f"{r['q_neut']:.2f}"
+        qf = "-" if r.get("q_fac") is None else f"{r['q_fac']:.2f}"
+        fac = cell(r["edge_fac"]) if r.get("edge_fac") else "n/a"
         mom = " (price-based)" if r.get("price_conditioned") else ""
         avoid = f" [AVOID-SIGNAL: matched shortfall {r['avoid_value'] * 100:.2f}% per trade]" if r.get("avoid") else ""
         lines.append(f"{tag:26} {r['n']:7d} {r['days']:5d} {cell(r['edge_raw']):>24} {cell(r['edge_neut']):>24} {qn:>5} "
-                     f"{cell(r['edge_net']):>24} {q:>6} {fp:>6}  {r['strength']}{mom}{avoid}")
+                     f"{fac:>24} {qf:>5} {cell(r['edge_net']):>24} {q:>6} {fp:>6}  {r['strength']}{mom}{avoid}")
     return "\n".join(lines)

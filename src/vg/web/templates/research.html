@@ -43,6 +43,7 @@
         <thead><tr>
           <th scope="col" style="text-align:left">Pattern</th>{{ th('n', 'n') }}<th scope="col">days</th>{{ th('eff_blocks', 'indep.') }}
           <th scope="col">Raw edge</th>{{ th('neutral_edge', 'Matched edge') }}<th scope="col">q matched</th><th scope="col">Folds + matched</th>
+          <th scope="col">Sector + momentum adjusted</th><th scope="col">q adjusted</th>
           {{ th('net_edge', 'After costs') }}<th scope="col">Cost</th>
           <th scope="col">q after costs</th><th scope="col">Folds + after costs</th><th scope="col" style="text-align:left">Verdict</th>
         </tr></thead>
@@ -52,6 +53,7 @@
             <td style="text-align:left">{{ tag_chip(r.tag) }}{% if r.price_conditioned %}<br><span class="pbadge" title="This pattern's rule uses the 5-day price move (up / flat / down). Past returns are not neutralised here, so its edge may be ordinary short-term momentum or reversal rather than the flow it describes.">price-based: may be momentum</span>{% endif %}</td>
             <td>{{ '{:,}'.format(r.n) }}</td><td>{{ r.days }}</td><td>{{ r.eff }}</td>
             {{ ci(r.raw) }}{{ ci(r.neut) }}<td{% if r.q_neut_ok %} style="font-weight:600"{% endif %}>{{ r.q_neut }}</td><td>{{ r.folds_pos_neut }}</td>
+            {{ ci(r.fac) }}<td{% if r.q_fac_ok %} style="font-weight:600"{% endif %}>{{ r.q_fac }}</td>
             {{ ci(r.net) }}<td>{{ r.cost }}</td><td>{{ r.q }}</td><td>{{ r.folds_pos }}</td>
             <td class="wrap"{% if r.candidate %} style="font-weight:600"{% endif %}>{{ r.strength }}
               {% if r.signal %}<div class="wide-note" style="margin:2px 0 0"><b>Signal:</b> {{ r.signal }}</div><div class="wide-note" style="margin:0"><b>Pays:</b> {{ r.economics }}</div>{% endif %}
@@ -71,6 +73,9 @@
           fills half its bucket was partly compared with itself, which made every matched edge look smaller.)
           Extreme moves are clipped: each day, every stock's 5-day return is held between that day's {{ '%g' % ((params.winsor or 0.01) * 100) }}th and {{ '%g' % (100 - (params.winsor or 0.01) * 100) }}th percentile
           before the matched and after-cost edges are formed, so a few illiquid jumps cannot carry a pattern. The raw edge is left unclipped (it is the Track record number).</li>
+        <li><b>Sector + momentum adjusted:</b> the matched comparison with three more corrections added on the same day: how much the stock's <i>sector</i>, its stocks that rose or fell similarly over the previous 5 days,
+          and its stocks that were as strong or weak against the index over the previous 20 days, beat the day's average. Each uses only stocks that do <i>not</i> carry the same pattern. If a pattern's matched edge is real but this one is not,
+          the pattern was mostly flagging a hot sector or stocks that had just run up (verdict “Fades after sector and momentum controls”). It is an additive correction, not a joint regression (the cells are too thin to match on everything at once), and beta is still not controlled.</li>
         <li><b>q matched / Folds + matched:</b> is the matched edge more than luck once {{ n_patterns }} patterns are tested at once (bold = below 0.10), and in what share of half-years was it positive.
           This answers “is there anything at all?” before the cost question.</li>
         <li><b>After costs:</b> the matched edge minus a cost estimated per signal: commission, levy and sales tax {{ '%.1f' % (params.fee * 100) }}% for the round trip, one tick of spread, and market impact for an
@@ -86,8 +91,8 @@
           It is measured before costs, because not buying costs nothing; the figure is the average shortfall per 5-day trade relative to matched peers. It says to hold off, not to sell short (retail short selling is not available on IDX).</li>
         <li><span class="pbadge">price-based: may be momentum</span> the pattern's own rule uses the 5-day price move; its edge may be ordinary short-term momentum or reversal.</li>
       </ul>
-      <p class="wide-note">Not removed yet: beta, sector and past-return (momentum) effects (a sector map exists, covering about 99% of the stocks that carried a pattern, and neutralising it is the next step), the repetition of the same stock across days,
-        and the real-world frictions the cost model cannot see.</p>
+      <p class="wide-note">Not removed yet: beta, the repetition of the same stock across days (intervals do not cluster by stock), the effect of clipping extreme returns (no unclipped matched edge yet),
+        and the real-world frictions the cost model cannot see. The sector map covers about 99% of the stocks that carried a pattern; the rest form their own group.</p>
     </div>
   {% endif %}
 {% endblock %}
