@@ -13,6 +13,12 @@ Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: 
 
 ## 2026-11-12 (Kamis)
 
+### ✅ PEMERIKSAAN PASCA-CUTOVER — EOD LIVE PERTAMA DI HELIPOD LULUS — 12 Nov ±21:55
+- EOD cron 19:15:01 -> `----- done` 19:41:37 (26 mnt 36 dtk), 0 `!!`/FAILED/Traceback; relay PC `tunnel up` 19:00:02 (relay.log) dan `eod.log` tanpa "relay ... DOWN"; `run_log` 12 Nov = 373 ok + 1 `no_data` (halts, wajar), tak ada blocked/error.
+  Memori tersedia ±2,5 GB, 0 OOM (dmesg + journal), `vg-web` aktif, https://vektorgauss.biz.id/healthz 200, `max(price_bars.session_date)` = 2026-11-12. Digest Telegram terkirim (2 pesan). BL-01 terverifikasi (2.430 baris `2026-11-12.1`).
+- K7 per 21:48: 90%, 78 dari 805 hari tersisa (~11.149 panggilan); jalan di VPS 00:10 Jum, cek 00:41 terjadwal (CronCreate sesi Claude, hanya hidup selama sesi).
+- Perubahan sesudah EOD (semua sudah dicatat di entri di atas): PR #6 merge + deploy, perbaikan 64 pasangan broker + opsi A (sinyal 49 pasangan dihitung ulang). AGENDA-VPS.md butir 1-3 dicentang, butir 4 menunggu K7.
+
 ### ✅ OPSI A SELESAI — sinyal broker dihitung ulang untuk pasangan yang diperbaiki — 12 Nov ±22:30 (izin user "pilih opsi A"; DB produksi Helipod DIUBAH)
 - BUKAN `vg compute --date`: `compute_day` menghitung ulang SEMUA saham sesi dgn mesin sekarang dan hanya menghapus tag ber-`ret_h5 IS NULL` -> tag Okt (sudah resolved) yg salah tak akan terhapus. Dipakai skrip sekali-pakai `recompute_pairs.py` (tidak di repo): logika per-ticker disalin dari `engine.compute_day` (helper yg sama), HANYA utk 49 pasangan (16 Okt 29, 20 Okt 11, 22 Okt 9; 25 Sep dilewati krn feed masih menyajikan salinan), dan hanya merekonsiliasi tag bergantung-broker
   (`BROKER-*`, `BROKER2-*`, `BANDAR-*`, `FOREIGN-INST*`, `AKUM-NETRAL-WASH`, `DOM-RETAIL`, `TIKET-BESAR-*`). Dry-run dulu: selisih tag NON-broker = tidak ada (tak ada drift mesin).
