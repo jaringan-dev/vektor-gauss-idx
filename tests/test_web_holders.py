@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from vg.web import stock as stockmod
 
 
@@ -40,6 +42,9 @@ def test_shareholders_newest_first_with_the_change_and_no_future_month():
 
 
 def test_the_panel_renders_both_sections_and_no_longer_says_the_count_is_missing():
+    # vg.web.app needs fastapi (the optional `web` extra). CI installs only `.[dev]`; without this guard the test failed there with
+    # ModuleNotFoundError and turned CI red from 10 Nov 2026 (audit BL-02 / T30).
+    pytest.importorskip("fastapi")
     from vg.web import app as webapp
 
     rows = [_month(date(2026, m, 28), 60, 40, 0.45) for m in range(1, 4)]

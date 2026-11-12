@@ -683,16 +683,23 @@ def _components(
     if len(vols) >= 10 and b0.volume:
         c.vol_surge = b0.volume / (sum(vols) / len(vols))
 
-    # ATR(14) — for the mechanical stop-loss / target in the digest
+    # ATR(14) over the last 14 TRADED days (paper trades, the risk pages and the research cost model read it).
+    # Days with no trade carry the previous price with high == low == close; their true range is 0 and counting it drags the average down, so an
+    # illiquid stock looked far calmer than it is (audit BL-14, 12 Nov 2026). They are skipped and the window reaches back up to 28 sessions to
+    # find 14 traded days; a liquid stock trades every day, so for it nothing changes. Fewer than 10 traded days = no ATR.
     trs: list[float] = []
-    for k in range(0, 14):
+    for k in range(0, 28):
         bk = back(k)
         if bk is None or bk.high is None or bk.low is None:
             break
+        if not bk.volume:
+            continue
         pc = (bk_next.close if (bk_next := back(k + 1)) else None) or bk.prev or bk.close
         if pc is None:
             break
         trs.append(max(bk.high - bk.low, abs(bk.high - pc), abs(bk.low - pc)))
+        if len(trs) == 14:
+            break
     if len(trs) >= 10 and "SHARE_COUNT_CHANGE" not in c.data_flags:
         c.atr14 = sum(trs) / len(trs)  # skip if a split distorts the recent range
 

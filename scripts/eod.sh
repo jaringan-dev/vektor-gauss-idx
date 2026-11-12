@@ -2,7 +2,7 @@
 # Vektor Gauss daily EOD sequence.
 #
 # Rolling window self-heals a few missed days (all upserts are idempotent).
-# Run by: GitHub Actions (self-hosted runner) / cron / by hand.
+# Run by: cron on the VPS (deploy/vps/crontab) / by hand. (The GitHub Actions self-hosted runner was removed, audit BL-06.)
 #
 #   VG_HOME             repo checkout with .venv + .env   (default: parent of this script)
 #   VG_EOD_WINDOW_DAYS  rolling backfill window            (default: 5)

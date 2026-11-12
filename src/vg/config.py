@@ -51,13 +51,16 @@ class ConfigError(ValueError):
 
 
 def _parse_date(s: str | None) -> date | None:
-    """Lenient ISO date: blank or malformed -> None (the forward-test clock is then simply 'not set')."""
+    """ISO date (YYYY-MM-DD); blank -> None ('not set'). A malformed value is an ERROR, not 'not set'.
+
+    It used to return None for garbage, so a typo in VG_FORWARD_SINCE silently switched the forward test off (audit BL-23, 12 Nov 2026).
+    """
     if not s or not s.strip():
         return None
     try:
         return date.fromisoformat(s.strip())
     except ValueError:
-        return None
+        raise ValueError("must be a date like 2026-09-04, or blank for 'not set'") from None
 
 
 def _csv_upper(v: Any) -> tuple[str, ...]:
@@ -134,7 +137,9 @@ class Settings(BaseSettings):
     # ~20 sessions ~ 350 names (~2 feed calls each: summary + full table). Lower it if the feed quota gets tight.
     broker_liquid_lookback: int = Field(20, ge=1, le=120)
     forward_since: date | None = None
-    digest_trade_calls: bool = True
+    # DEPRECATED (audit BL-03, 12 Nov 2026): the digest no longer builds trade calls at all (no BUY/SELL/ADD/REDUCE/AVOID, stop-loss, target or
+    # lot size), whatever this says. The field stays so an existing .env that sets VG_DIGEST_TRADE_CALLS still loads; the default is False.
+    digest_trade_calls: bool = False
 
     # --- trade-call maths. VG_RISK_PCT / VG_FEE_PCT are written as PERCENT in .env; the attributes hold FRACTIONS ---
     account_balance: float = Field(0.0, ge=0)
@@ -197,8 +202,8 @@ class Settings(BaseSettings):
 
     @field_validator("forward_since", mode="before")
     @classmethod
-    def _lenient_date(cls, v: Any) -> date | None:
-        # Kept lenient on purpose (an existing, tested contract): a malformed date means "forward test not set".
+    def _strict_date(cls, v: Any) -> date | None:
+        # Blank means "not set"; anything else must be an ISO date, otherwise the whole configuration is rejected with one clear line.
         return _parse_date(v) if isinstance(v, str) else v
 
     @field_validator("web_user", mode="before")

@@ -36,6 +36,13 @@ def test_wide_stop_is_flagged():
     assert plan.stop == 800 and plan.warnings and "very volatile" in plan.warnings[0]
 
 
+def test_no_plan_when_the_stop_is_more_than_25_percent_below_the_price():
+    """BL-14: a plan that wide is noise. Exactly 25% is still allowed (the rule is strictly greater than)."""
+    assert risk.build_plan(1000, 130) is None            # raw stop 740 -> 26% below
+    p = risk.build_plan(1000, 125)                       # raw stop 750 -> exactly 25% below
+    assert p is not None and p.stop == 750 and p.warnings          # allowed, and still flagged as very wide
+
+
 @pytest.mark.parametrize("ref,atr", [(None, 10), (1000, None), (0, 10), (1000, 0), (1000, -5), (100, 80)])
 def test_no_plan_when_inputs_are_missing_or_the_stop_would_be_at_or_below_zero(ref, atr):
     assert risk.build_plan(ref, atr) is None
