@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% from "_macros.html" import ticker, db_error, disclaimer %}
+{% block title %}Running trade — Vektor Gauss{% endblock %}
+{% block subtitle %}Running trade{% endblock %}
+
+{% block head_extra %}
+  {% if refresh and v and v.live %}<meta http-equiv="refresh" content="{{ refresh }}">{% endif %}
+  <style>
+    .rt-bar { display:block; height:8px; border-radius:4px; min-width:8px; overflow:hidden; background:color-mix(in srgb, var(--neg) 40%, transparent); }
+    .rt-bar > i { display:block; height:100%; background:var(--pos); }
+    .rt-status { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line, #8884); }
+    .rt-status.live { color:var(--pos); border-color:var(--pos); }
+    td.rt-wide { min-width:120px; }
+  </style>
+{% endblock %}
+
+{% block content %}
+  {% if error %}
+    {{ db_error(error) }}
+  {% elif v.empty %}
+    <div class="panel"><h2>Nothing recorded yet</h2>
+      <p class="note">The recorder (<code>vg record-trades</code>) has not stored any trade yet. It runs on weekdays from 08:55 and ends by itself after the close.</p></div>
+  {% else %}
+    <div class="answer"><span class="q">What is trading right now?</span>
+      Minute-by-minute totals of the exchange's running trade, as stored by our own recorder: how much traded, how it split between the buy and the sell
+      side the feed labels each trade with, and which stocks traded the most. It describes the tape; it does not say what happens next.</div>
+
+    <div class="panel">
+      <form method="get" action="/running-trade" class="filterbar" aria-label="Choose a session, a window and a sort order">
+        <label for="rt-day">Session</label>
+        <select id="rt-day" name="day">{% for d in v.days %}<option value="{{ d.iso }}"{% if d.on %} selected{% endif %}>{{ d.iso }}</option>{% endfor %}</select>
+        <label for="rt-window">Window</label>
+        <select id="rt-window" name="window">{% for w in v.windows %}<option value="{{ w.n }}"{% if w.on %} selected{% endif %}>{{ w.label }}</option>{% endfor %}</select>
+        <label for="rt-sort">Sort by</label>
+        <select id="rt-sort" name="sort">{% for s in v.sorts %}<option value="{{ s.key }}"{% if s.on %} selected{% endif %}>{{ s.label }}</option>{% endfor %}</select>
+        <label for="rt-ticker">Stock</label>
+        <input id="rt-ticker" name="ticker" value="{{ v.ticker or '' }}" maxlength="4" size="5" placeholder="BBCA" autocomplete="off" style="text-transform:uppercase">
+        <label for="rt-refresh">Auto-refresh</label>
+        <select id="rt-refresh" name="refresh">
+          {% for n in (0, 15, 30, 60) %}<option value="{{ n }}"{% if refresh == n %} selected{% endif %}>{{ 'off' if n == 0 else (n ~ ' s') }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="menu-btn">Show</button>
+      </form>
+      <p class="note">Auto-refresh only runs while the session is live. A past session never refreshes.</p>
+    </div>
+
+    <div class="answer{% if v.fresh.state != 'live' %} notice{% endif %}" role="status">
+      <span class="q"><span class="rt-status {{ v.fresh.state }}">{{ v.fresh.text }}</span></span>
+      Session {{ v.day }} · last minute stored {{ v.last }}{% if v.fresh.updated %} · updated {{ v.fresh.updated }}{% if v.fresh.age is not none and v.fresh.state != 'past' %} ({{ v.fresh.age }} s ago){% endif %}{% endif %}.
+      {{ v.window_label }}{% if v.window %} (from {{ v.from_label }}){% endif %}: {{ v.total }} traded in {{ v.trades }} trades across {{ v.n_traded }} stocks;
+      {{ v.buy_share }} of the value on the side labelled buy (net {{ v.net }}).
+    </div>
+
+    {% if v.ticker %}
+    <div class="panel"><h2>{{ v.ticker }}, minute by minute</h2>
+      {% if v.series %}
+      <table class="cards" role="table" aria-label="{{ v.ticker }} per minute">
+        <thead role="rowgroup"><tr role="row">
+          <th scope="col" role="columnheader" style="text-align:left">Minute</th><th scope="col" role="columnheader">Value</th><th scope="col" role="columnheader">Net</th>
+          <th scope="col" role="columnheader">Trades</th><th scope="col" role="columnheader">Lots bought / sold</th><th scope="col" role="columnheader">Largest trade</th>
+          <th scope="col" role="columnheader">Price range</th></tr></thead>
+        <tbody role="rowgroup">
+          {% for r in v.series %}
+          <tr role="row">
+            <td role="cell" class="key" style="text-align:left">{{ r.label }}</td>
+            <td role="cell" data-label="Value">{{ r.value }}</td><td role="cell" data-label="Net" class="{{ r.cls }}">{{ r.net }}</td>
+            <td role="cell" data-label="Trades">{{ r.trades }}</td><td role="cell" data-label="Lots">{{ r.buy_lots }} / {{ r.sell_lots }}</td>
+            <td role="cell" data-label="Largest trade">{{ r.max }}</td><td role="cell" data-label="Price range">{{ r.range }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="note">The newest {{ v.series|length }} minutes in which {{ v.ticker }} traded. {{ ticker(v.ticker) }}</p>
+      {% else %}<p class="note">{{ v.ticker }} has no recorded trade in this session.</p>{% endif %}
+    </div>
+    {% endif %}
+
+    <div class="grid">
+      <div class="panel"><h2>Stocks, {{ v.window_label|lower }}</h2>
+        {% if v.board %}
+        <table class="cards" role="table" aria-label="Stocks by {{ v.window_label }}">
+          <thead role="rowgroup"><tr role="row">
+            <th scope="col" role="columnheader" style="text-align:left">Stock</th><th scope="col" role="columnheader">Value</th><th scope="col" role="columnheader">Net</th>
+            <th scope="col" role="columnheader">Buy-labelled share</th><th scope="col" role="columnheader">Trades</th>
+            <th scope="col" role="columnheader">Largest trade</th><th scope="col" role="columnheader">Price range</th></tr></thead>
+          <tbody role="rowgroup">
+            {% for r in v.board %}
+            <tr role="row">
+              <td role="cell" class="key" style="text-align:left">{{ ticker(r.ticker) }}</td>
+              <td role="cell" data-label="Value">{{ r.value }}</td><td role="cell" data-label="Net" class="{{ r.cls }}">{{ r.net }}</td>
+              <td role="cell" data-label="Buy-labelled share" class="rt-wide"><span class="rt-bar" aria-hidden="true"><i style="width:{{ r.buy_w }}%"></i></span>{{ r.buy_share }}</td>
+              <td role="cell" data-label="Trades">{{ r.trades }}</td><td role="cell" data-label="Largest trade">{{ r.max }}</td><td role="cell" data-label="Price range">{{ r.range }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% if v.n_board > v.board|length %}<p class="note">Top {{ v.board|length }} of {{ v.n_board }} stocks that traded in this window.</p>{% endif %}
+        {% else %}<p class="note">No stock in this window matches this sort order.</p>{% endif %}
+      </div>
+
+      <div class="panel"><h2>Market tape, last {{ v.tape|length }} minutes</h2>
+        <table class="cards" role="table" aria-label="Market per minute">
+          <thead role="rowgroup"><tr role="row">
+            <th scope="col" role="columnheader" style="text-align:left">Minute</th><th scope="col" role="columnheader">Value</th><th scope="col" role="columnheader">Net</th>
+            <th scope="col" role="columnheader">Buy-labelled share</th><th scope="col" role="columnheader">Trades</th></tr></thead>
+          <tbody role="rowgroup">
+            {% for r in v.tape %}
+            <tr role="row">
+              <td role="cell" class="key" style="text-align:left">{{ r.label }}</td>
+              <td role="cell" data-label="Value">{{ r.value }}</td><td role="cell" data-label="Net" class="{{ r.cls }}">{{ r.net }}</td>
+              <td role="cell" data-label="Buy-labelled share" class="rt-wide"><span class="rt-bar" style="width:{{ [r.w, 8]|max }}%" aria-hidden="true"><i style="width:{{ r.buy_w }}%"></i></span>{{ r.buy_w }}%</td>
+              <td role="cell" data-label="Trades">{{ r.trades }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <p class="note">The bar is as long as the minute's value compared with the busiest minute shown; the green part is the share labelled buy.</p>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block footer %}
+  <p>Source: the recorder of the feed's running-trade stream (<code>trade_flow_1m</code>), one row per stock per minute, flushed about every ten seconds. Buy and sell are the side the
+     feed attaches to each match; the feed says it is the aggressive side (a tick rule on the exchange order numbers), which we have not yet verified here, so read it as
+     labelled buy / sell. A minute in which a stock did not trade has no row and counts as zero. The feed drops its connection about every ten minutes; the recorder reconnects at
+     once and wins most trades back from the snapshot, but a few seconds can be missing. Price range is the lowest and highest trade price in the window, not open and close.</p>
+  {{ disclaimer() }}
+{% endblock %}
