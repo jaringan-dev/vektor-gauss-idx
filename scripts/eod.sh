@@ -97,6 +97,9 @@ fi
 # to be `--radar` (a 60-name cap) which let daily coverage silently sag to ~60 (checklist G3).
 # Best-effort — a Tier-3 outage must never abort EOD.
 feed vg collect-broker-summary --full || true
+# Broker check AFTER the collection (the pre-compute gate cannot see rows that are not fetched yet): stored names vs tonight's universe.
+# WARN only, Telegram alert on a gap; `feed` so the shadow rehearsal (which skips the collection) does not warn about nothing.
+feed vg quality-gate --broker || true
 # The COMPLETE broker tables (every broker that traded, ~960 calls) for the stalker / inventory pages. A separate table: nothing computed
 # from broker_flows reads it, so the BROKER-* signals are untouched. After the line above so that day is already published. Best-effort.
 feed vg collect-broker-full --sessions 1 || true

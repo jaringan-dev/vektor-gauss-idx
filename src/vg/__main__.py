@@ -160,6 +160,9 @@ def build_parser() -> argparse.ArgumentParser:
     qg = sub.add_parser("quality-gate", help="check the day's inputs before compute; exit 1 on a BLOCK finding")
     qg.add_argument("--date", metavar="YYYY-MM-DD", help="default: the latest confirmed trading day")
     qg.add_argument("--no-alert", action="store_true", help="do not send the Telegram alert")
+    qg.add_argument("--broker", action="store_true",
+                    help="the post-collection broker check instead (run AFTER collect-broker-summary --full): stored names vs tonight's "
+                         "universe; WARN only, never exits 1")
 
     sub.add_parser("compute-adj", help="rebuild adj_factor + price_adj (split/bonus/dividend) from corp_actions")
     sub.add_parser("adj-report", help="validate adjustment factors vs realised ex-date moves + effect on 5d returns")
@@ -563,6 +566,29 @@ def main(argv: list[str] | None = None) -> int:
               f"repaired {r['repaired']}, flagged {r['flagged']}, open to NULL {r['open_nulled']}")
         for d, tk, old, new, what in r["plan"]:
             print(f"  {d} {tk:<6} close {old:>10.2f} -> {new:>10.2f}  ({what})")
+        return 0
+
+    if args.cmd == "quality-gate" and args.broker:
+        from . import quality
+        day, universe, stored = quality.load_broker_facts(date.fromisoformat(args.date) if args.date else None)
+        if day is None:
+            print("broker check: no trading day in trading_calendar - nothing to check")
+            return 0
+        findings = quality.evaluate_broker(day, universe, stored)
+        report = quality.format_report(day, findings, title="Cek broker")
+        print(report if findings else f"Cek broker {day}: lolos ({stored} dari {universe} saham universe tersimpan)")
+        try:
+            with connect() as conn, conn.cursor() as cur:
+                collect._log(cur, day, "ok", len(findings), report if findings else None, "quality_gate_broker")
+        except Exception as exc:  # the verdict must survive a logging failure
+            print(f"(run_log write failed: {type(exc).__name__}: {exc})")
+        if findings and not args.no_alert:
+            sender = TelegramSender()
+            if sender.configured:
+                try:
+                    sender.send("⚠️ Vektor Gauss — " + html.escape(report))
+                except Exception as exc:  # noqa: BLE001 — an alert failure must not turn a WARN into a crash
+                    print(f"(telegram alert failed: {type(exc).__name__}: {exc})")
         return 0
 
     if args.cmd == "quality-gate":

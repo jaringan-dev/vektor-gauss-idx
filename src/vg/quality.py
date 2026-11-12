@@ -30,7 +30,6 @@ class Finding:
 class Facts:
     day: date
     price_counts: dict = field(default_factory=dict)        # date -> rows (recent window incl. `day`)
-    broker_counts: dict = field(default_factory=dict)
     ohlc_violations: int = 0                                 # high<low, close outside [low,high] on traded rows
     nonpositive_close: int = 0
     negative_volume: int = 0
@@ -64,22 +63,37 @@ def evaluate(f: Facts) -> list[Finding]:
         out.append(Finding(WARN, "index_missing", "indeks COMPOSITE belum ada → RS vs IHSG akan kosong"))
     if f.fallback_rows:
         out.append(Finding(WARN, "fallback_source", f"{f.fallback_rows} baris dari sumber cadangan (harga mungkin disesuaikan)"))
-    bn = f.broker_counts.get(f.day, 0)
-    bbase = fr.baseline(f.broker_counts, f.day)
-    if bbase and bn / bbase < fr.PARTIAL_RATIO:
-        out.append(Finding(WARN, "broker_partial", f"broker {bn} saham vs normal ≈ {round(bbase)}"))
     return out
+
+
+def evaluate_broker(day: date, universe: int, stored: int) -> list[Finding]:
+    """The broker check, run AFTER `collect-broker-summary --full` (never before it: the pre-compute gate used to count the day's
+    broker rows before they were fetched, so it said "broker 0 saham vs normal ≈ 285" every night from 2 to 12 Nov 2026 and could not
+    tell a failed collection from a normal one). Compares what is stored with the universe THAT run selected tonight, not with a
+    median of earlier days: the universe shrinks and grows with the market's liquidity (410 -> 343 names, 29 Oct - 12 Nov) and
+    that is the rule working. WARN only: a Tier-3 outage must never stop the pipeline."""
+    if universe <= 0:
+        return []
+    when = fr.fmt_date(day)
+    if stored <= 0:
+        return [Finding(WARN, "broker_missing",
+                        f"tidak ada broker tersimpan untuk {when}: 0 dari {universe} saham universe malam ini "
+                        "(feed belum terbit / kuota / error?) — jalankan `vg collect-broker-summary --full` lagi")]
+    if stored / universe < fr.PARTIAL_RATIO:
+        return [Finding(WARN, "broker_partial",
+                        f"broker {stored} dari {universe} saham universe malam ini ({universe - stored} belum tersimpan)")]
+    return []
 
 
 def blocked(findings: list[Finding]) -> bool:
     return any(x.level == BLOCK for x in findings)
 
 
-def format_report(day: date, findings: list[Finding]) -> str:
+def format_report(day: date, findings: list[Finding], title: str = "Gerbang kualitas") -> str:
     if not findings:
-        return f"Gerbang kualitas {fr.fmt_date(day)}: lolos, tanpa temuan."
+        return f"{title} {fr.fmt_date(day)}: lolos, tanpa temuan."
     head = "DIBLOKIR" if blocked(findings) else "lolos dengan peringatan"
-    lines = [f"Gerbang kualitas {fr.fmt_date(day)}: {head}"]
+    lines = [f"{title} {fr.fmt_date(day)}: {head}"]
     lines += [f"  [{x.level}] {x.key}: {x.text}" for x in findings]
     return "\n".join(lines)
 
@@ -100,8 +114,6 @@ def load_facts(day: date | None = None) -> Facts:
         since = day - timedelta(days=int(fr.BASELINE_DAYS * 1.6) + 7)
         cur.execute("SELECT session_date, count(*) FROM price_bars WHERE session_date BETWEEN %s AND %s GROUP BY 1", (since, day))
         price = {d: int(n) for d, n in cur.fetchall()}
-        cur.execute("SELECT session_date, count(DISTINCT ticker) FROM broker_flows WHERE session_date BETWEEN %s AND %s GROUP BY 1", (since, day))
-        broker = {d: int(n) for d, n in cur.fetchall()}
         cur.execute("SELECT count(*) FROM trading_calendar WHERE session_date = %s", (day,))
         in_cal = cur.fetchone()[0] > 0
         cur.execute(
@@ -118,5 +130,14 @@ def load_facts(day: date | None = None) -> Facts:
         ohlc, nonpos, negv, openr, fb = (int(x or 0) for x in cur.fetchone())
         cur.execute("SELECT count(*) FROM index_bars WHERE session_date = %s AND index_code = 'COMPOSITE'", (day,))
         idx = int(cur.fetchone()[0])
-    return Facts(day=day, price_counts=price, broker_counts=broker, ohlc_violations=ohlc, nonpositive_close=nonpos,
+    return Facts(day=day, price_counts=price, ohlc_violations=ohlc, nonpositive_close=nonpos,
                  negative_volume=negv, open_out_of_range=openr, index_rows=idx, fallback_rows=fb, in_calendar=in_cal)
+
+
+def load_broker_facts(day: date | None = None) -> tuple[date | None, int, int]:
+    """(day, names in tonight's broker universe, how many of them have broker rows stored). Read-only: it asks the collector for the
+    plan it WOULD run, so the universe is the one the collector itself selected (watchlist + holdings + liquid + radar)."""
+    from .collect import plan_broker_full
+
+    plan = plan_broker_full(session_date=day)
+    return plan["latest"], len(plan["universe"]), len(plan["have"])
