@@ -684,9 +684,11 @@ def _components(
         c.vol_surge = b0.volume / (sum(vols) / len(vols))
 
     # ATR(14) over the last 14 TRADED days (paper trades, the risk pages and the research cost model read it).
-    # Days with no trade carry the previous price with high == low == close; their true range is 0 and counting it drags the average down, so an
-    # illiquid stock looked far calmer than it is (audit BL-14, 12 Nov 2026). They are skipped and the window reaches back up to 28 sessions to
-    # find 14 traded days; a liquid stock trades every day, so for it nothing changes. Fewer than 10 traded days = no ATR.
+    # A session with no trade is stored by IDX with open == high == low == 0 (all 3,893 such stock-days from 1 Oct to 11 Nov 2026 were like that),
+    # so its "true range" came out as |0 - previous close| = the whole price: one no-trade day in the window inflated the ATR of an illiquid stock
+    # enormously (DUTI on 11 Nov 2026: ATR 1,476 with 5 such days, 129 without them). Audit BL-14 expected the opposite (a zero range dragging the
+    # average down); the data says otherwise. They are skipped and the window reaches back up to 28 sessions to find 14 traded days; a stock that
+    # trades every day is unchanged. Fewer than 10 traded days = no ATR.
     trs: list[float] = []
     for k in range(0, 28):
         bk = back(k)

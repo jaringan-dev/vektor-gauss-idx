@@ -78,15 +78,16 @@ def test_components_accumulation_shape():
 
 
 def _no_trade_bar(d: date, price: float = 1000.0) -> _Bar:
-    """A session with no trade: the price is carried, high == low == close, volume 0."""
+    """A session with no trade as IDX stores it: close/prev carry the price, but open == high == low == 0 and volume 0."""
     return _Bar(
-        d=d, close=price, prev=price, high=price, low=price, volume=0.0, value=0.0, fbuy=0.0, fsell=0.0, nonreg_value=0.0,
+        d=d, close=price, prev=price, high=0.0, low=0.0, volume=0.0, value=0.0, fbuy=0.0, fsell=0.0, nonreg_value=0.0,
         frequency=0.0, bid_volume=None, offer_volume=None, tradable_shares=None, listed_shares=None,
     )
 
 
 def test_atr_skips_days_without_trades():
-    """BL-14: zero-range no-trade days used to count in the 14-day average and made an illiquid stock look calm."""
+    """BL-14: a no-trade day (high = low = 0 in IDX's data) used to count as a true range equal to the whole price and inflated the ATR of an
+    illiquid stock (12 Nov 2026: DUTI 1,476 vs 129). The same stock trading every other session must have the same ATR as one trading every day."""
     cal = _calendar(40, date(2026, 9, 1))
     ihsg = {d: 100.0 for d in cal}
     active = {d: _bar(d, close=1000.0, fnet=100.0) for d in cal}                   # 2% high-low span every day
@@ -95,7 +96,7 @@ def test_atr_skips_days_without_trades():
     ca = _components("AAAA", cal, active, ihsg, splits=[])
     cs = _components("SSSS", cal, sparse, ihsg, splits=[])
     assert abs(ca.atr14 - 20.0) < 1e-6
-    assert abs(cs.atr14 - ca.atr14) < 1e-6          # nothing drags the average down; the old code gave ~10 here
+    assert abs(cs.atr14 - ca.atr14) < 1e-6          # the old code counted |0 - 1000| = 1000 for every no-trade day: an ATR near 500 here
 
 
 def test_atr_needs_ten_traded_days_not_ten_sessions():
