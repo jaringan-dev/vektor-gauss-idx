@@ -231,13 +231,13 @@ class Group:
     days: dict = field(default_factory=dict)             # session date -> DayAcc
 
 
-def evaluate(signals: list[tuple[Sig, float, float, list[Bar]]], *, k: float = risk.STOP_ATR_MULT,
-             cost: float = ROUND_TRIP_COST) -> dict:
-    """signals: (signal, entry, atr, following bars [HORIZON]). Returns {(group, scope): Group}.
+def evaluate(signals, *, k: float = risk.STOP_ATR_MULT, cost: float = ROUND_TRIP_COST, into: dict | None = None) -> dict:
+    """signals: (signal, entry, atr, following bars [HORIZON]), any iterable. Returns {(group, scope): Group}. With `into`, the
+    signals are ADDED to that existing result (batches of stocks evaluated one after the other give the same totals as one big call).
 
     A signal with a tag feeds (tag, 'all') and, when liquid, (tag, 'liquid'). Baseline signals use the tag BASELINE.
     Signals without a valid plan (no ATR, stop at or below zero) are skipped, never guessed."""
-    out: dict[tuple[str, str], Group] = {}
+    out: dict[tuple[str, str], Group] = {} if into is None else into
     for sig, entry, atr, bars in signals:
         if len(bars) < HORIZON:
             continue
@@ -410,80 +410,118 @@ def entry_and_path(rows: list, vwap: list | None, i: int, mode: str = "close") -
     return rows[i][1].c, i, [b for _d, b in rows[i + 1:i + 1 + HORIZON]]
 
 
-def load_inputs(since: date | None = None, *, with_baseline: bool = True, cost_mode: str = "flat", entry_mode: str = "close"):
-    """(signals, window) where signals feed `evaluate`. Window = (first_day, last_day) actually used.
+BATCH_TICKERS = 80            # stocks loaded at a time: memory is bounded by one batch, not by the whole history (see iter_inputs)
+
+
+def iter_inputs(since: date | None = None, *, with_baseline: bool = True, cost_mode: str = "flat", entry_mode: str = "close",
+                batch: int = BATCH_TICKERS):
+    """Generator of (signals, window), one item per batch of stocks, where signals feed `evaluate`. Window = (first_day, last_day)
+    of the signals in that batch, or None. The arguments are validated when this is CALLED, before any database access.
+
     cost_mode 'flat' = ROUND_TRIP_COST for every trade; 'model' = each signal's own cost from `research.round_trip_cost`
     (commission and tax + the tick spread + square-root impact for an order of QTY_IDR, from that day's price, traded value and ATR).
     entry_mode 'close' = the signal day's close (the reference price the UI shows; not a price anyone could have traded at when the
     signal appeared); 'vwap' = the average price of the NEXT session (value / volume, the same rule as outcome v2 in `outcomes2.py`),
     which is what an end-of-day signal allows. With 'vwap' the stop and targets are built from that entry price (with the signal
     day's ATR), the replay starts on the session AFTER the entry day (what happens inside the entry day after the fill is not
-    modelled, which understates early stops), and a signal with no usable VWAP on the next session has no trade."""
+    modelled, which understates early stops), and a signal with no usable VWAP on the next session has no trade.
+
+    BATCHED (13 Nov 2026): every stock's bars and signals are independent of every other stock's, so they are loaded `batch`
+    stocks at a time and handed to `evaluate` one batch at a time. Loading the whole history first (1.4M bars, 1.1M signals with
+    their ten following bars each) needed more than 2 GB and was killed on the 3.6 GB production server; a batch needs a few tens
+    of MB, and the result is identical."""
+    if entry_mode not in ENTRY_MODES:
+        raise ValueError(f"entry_mode must be one of {ENTRY_MODES}")
+    return _iter_inputs(since, with_baseline, cost_mode, entry_mode, max(1, batch))
+
+
+def _iter_inputs(since, with_baseline, cost_mode, entry_mode, batch):
     from . import outcomes2
     from .db import connect
 
-    if entry_mode not in ENTRY_MODES:
-        raise ValueError(f"entry_mode must be one of {ENTRY_MODES}")
     with connect() as conn, conn.cursor() as cur:
         if since is None:
             cur.execute("SELECT min(session_date) FROM signal_log")
             since = cur.fetchone()[0]
         if since is None:
-            return [], None
-        cur.execute(
-            "SELECT b.ticker, b.session_date, b.open, b.high, b.low, b.close, COALESCE(a.split_factor, 1), b.value, b.volume "
-            "FROM price_bars b LEFT JOIN price_adj a USING (session_date, ticker) "
-            "WHERE b.session_date >= %s AND b.close > 0 AND b.high > 0 AND b.low > 0 ORDER BY b.ticker, b.session_date",
-            (since,))
-        bars: dict[str, list[tuple[date, Bar]]] = {}
-        vwap: dict[str, list[float | None]] = {}                      # split-adjusted VWAP of each bar (entry_mode 'vwap')
-        for tk, d, o, h, l, c, f, value, volume in cur.fetchall():
-            f = float(f)
-            bars.setdefault(tk, []).append((d, Bar(float(o) * f if o else None, float(h) * f, float(l) * f, float(c) * f)))
-            if entry_mode == "vwap":
-                v = outcomes2.entry_vwap(float(value) if value else None, float(volume) if volume else None, float(l), float(h))
-                vwap.setdefault(tk, []).append(v * f if v is not None else None)
-        index = {tk: {d: i for i, (d, _b) in enumerate(rows)} for tk, rows in bars.items()}
-        factor: dict[tuple[str, date], float] = {}
-        cur.execute("SELECT ticker, session_date, split_factor FROM price_adj WHERE session_date >= %s", (since,))
-        for tk, d, f in cur.fetchall():
-            factor[(tk, d)] = float(f)
-        cur.execute(
-            "SELECT sl.session_date, sl.ticker, sl.tag, sc.atr14, pb.value FROM signal_log sl "
-            "JOIN signal_components sc ON sc.session_date = sl.session_date AND sc.ticker = sl.ticker "
-            "JOIN price_bars pb ON pb.session_date = sl.session_date AND pb.ticker = sl.ticker "
-            "WHERE sl.session_date >= %s AND sc.atr14 IS NOT NULL", (since,))
-        raw = [(d, tk, tag, float(atr), float(val or 0)) for d, tk, tag, atr, val in cur.fetchall()]
+            return
         if with_baseline:
+            cur.execute("SELECT DISTINCT ticker FROM signal_components WHERE session_date >= %s AND atr14 IS NOT NULL ORDER BY ticker", (since,))
+        else:
+            cur.execute("SELECT DISTINCT ticker FROM signal_log WHERE session_date >= %s ORDER BY ticker", (since,))
+        tickers = [r[0] for r in cur.fetchall()]
+        for k0 in range(0, len(tickers), batch):
+            chunk = tickers[k0:k0 + batch]
             cur.execute(
-                "SELECT sc.session_date, sc.ticker, sc.atr14, pb.value FROM signal_components sc "
-                "JOIN price_bars pb ON pb.session_date = sc.session_date AND pb.ticker = sc.ticker "
-                "WHERE sc.session_date >= %s AND sc.atr14 IS NOT NULL", (since,))
-            raw += [(d, tk, BASELINE, float(atr), float(val or 0)) for d, tk, atr, val in cur.fetchall()]
+                "SELECT b.ticker, b.session_date, b.open, b.high, b.low, b.close, COALESCE(a.split_factor, 1), b.value, b.volume "
+                "FROM price_bars b LEFT JOIN price_adj a USING (session_date, ticker) "
+                "WHERE b.session_date >= %s AND b.ticker = ANY(%s) AND b.close > 0 AND b.high > 0 AND b.low > 0 "
+                "ORDER BY b.ticker, b.session_date", (since, chunk))
+            bars: dict[str, list[tuple[date, Bar]]] = {}
+            fac: dict[str, list[float]] = {}                              # split factor of each bar
+            vwap: dict[str, list[float | None]] = {}                      # split-adjusted VWAP of each bar (entry_mode 'vwap')
+            for tk, d, o, h, l, c, f, value, volume in cur.fetchall():
+                f = float(f)
+                bars.setdefault(tk, []).append((d, Bar(float(o) * f if o else None, float(h) * f, float(l) * f, float(c) * f)))
+                fac.setdefault(tk, []).append(f)
+                if entry_mode == "vwap":
+                    v = outcomes2.entry_vwap(float(value) if value else None, float(volume) if volume else None, float(l), float(h))
+                    vwap.setdefault(tk, []).append(v * f if v is not None else None)
+            index = {tk: {d: i for i, (d, _b) in enumerate(rows)} for tk, rows in bars.items()}
+            cur.execute(
+                "SELECT sl.session_date, sl.ticker, sl.tag, sc.atr14, pb.value FROM signal_log sl "
+                "JOIN signal_components sc ON sc.session_date = sl.session_date AND sc.ticker = sl.ticker "
+                "JOIN price_bars pb ON pb.session_date = sl.session_date AND pb.ticker = sl.ticker "
+                "WHERE sl.session_date >= %s AND sl.ticker = ANY(%s) AND sc.atr14 IS NOT NULL", (since, chunk))
+            raw = [(d, tk, tag, float(atr), float(val or 0)) for d, tk, tag, atr, val in cur.fetchall()]
+            if with_baseline:
+                cur.execute(
+                    "SELECT sc.session_date, sc.ticker, sc.atr14, pb.value FROM signal_components sc "
+                    "JOIN price_bars pb ON pb.session_date = sc.session_date AND pb.ticker = sc.ticker "
+                    "WHERE sc.session_date >= %s AND sc.ticker = ANY(%s) AND sc.atr14 IS NOT NULL", (since, chunk))
+                raw += [(d, tk, BASELINE, float(atr), float(val or 0)) for d, tk, atr, val in cur.fetchall()]
 
-    sigs = []
+            sigs = []
+            first = last = None
+            for d, tk, tag, atr, val in raw:
+                i = index.get(tk, {}).get(d)
+                if i is None:
+                    continue
+                rows = bars[tk]
+                picked = entry_and_path(rows, vwap.get(tk), i, entry_mode)
+                if picked is None:
+                    continue
+                entry, j, later = picked
+                cost = research.round_trip_cost(entry / fac[tk][j], val, atr) if cost_mode == "model" else None   # raw (unadjusted) price and ATR
+                sigs.append((Sig(d, tk, tag, val >= LIQUID_VALUE_IDR, cost), entry, atr * fac[tk][i], later))
+                first = d if first is None or d < first else first
+                last = d if last is None or d > last else last
+            yield sigs, ((first, last) if first else None)
+
+
+def load_inputs(since: date | None = None, *, with_baseline: bool = True, cost_mode: str = "flat", entry_mode: str = "close"):
+    """(signals, window) with EVERY signal in one list. Convenient for small ranges and tests; `run` does not use it, because the
+    whole history in memory is too much for the production server (see `iter_inputs`)."""
+    sigs: list = []
     first = last = None
-    for d, tk, tag, atr, val in raw:
-        i = index.get(tk, {}).get(d)
-        if i is None:
-            continue
-        rows = bars[tk]
-        f = factor.get((tk, d), 1.0)
-        picked = entry_and_path(rows, vwap.get(tk), i, entry_mode)
-        if picked is None:
-            continue
-        entry, j, later = picked
-        f_entry = factor.get((tk, rows[j][0]), 1.0)
-        cost = research.round_trip_cost(entry / f_entry, val, atr) if cost_mode == "model" else None   # raw (unadjusted) price and ATR
-        sigs.append((Sig(d, tk, tag, val >= LIQUID_VALUE_IDR, cost), entry, atr * f, later))
-        first = d if first is None or d < first else first
-        last = d if last is None or d > last else last
+    for batch_sigs, window in iter_inputs(since, with_baseline=with_baseline, cost_mode=cost_mode, entry_mode=entry_mode):
+        sigs.extend(batch_sigs)
+        if window:
+            first = window[0] if first is None or window[0] < first else first
+            last = window[1] if last is None or window[1] > last else last
     return sigs, ((first, last) if first else None)
 
 
 def run(since: date | None = None, cost_mode: str = "flat", entry_mode: str = "close") -> tuple[dict, tuple | None]:
-    sigs, window = load_inputs(since, cost_mode=cost_mode, entry_mode=entry_mode)
-    return evaluate(sigs), window
+    """Replay every signal, one batch of stocks at a time, accumulating into one result. Same numbers as loading everything first."""
+    groups: dict = {}
+    first = last = None
+    for sigs, window in iter_inputs(since, cost_mode=cost_mode, entry_mode=entry_mode):
+        evaluate(sigs, into=groups)
+        if window:
+            first = window[0] if first is None or window[0] < first else first
+            last = window[1] if last is None or window[1] > last else last
+    return groups, ((first, last) if first else None)
 
 
 def format_text(rows: list[dict], window: tuple | None, entry_mode: str = "close") -> str:

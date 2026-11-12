@@ -370,3 +370,102 @@ def test_snapshot_records_the_entry_mode_and_the_text_header_names_it():
 def test_an_unknown_entry_mode_is_refused_before_touching_the_database():
     with pytest.raises(ValueError):
         risk_eval.load_inputs(entry_mode="open")
+
+
+# ---- batched loading (13 Nov 2026): memory bounded by a batch of stocks, same result as loading everything ------------------------
+
+class _FakeCursor:
+    """Answers the four kinds of query `iter_inputs` makes from a small in-memory world: stocks A, B, C with 14 flat bars each,
+    one baseline signal per stock on its first bar, and no pattern signals."""
+
+    def __init__(self, log):
+        self.log, self.rows = log, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self.log.append((sql.split(" FROM ")[0][:60], params))
+        days = [D + timedelta(days=i) for i in range(14)]
+        if "min(session_date)" in sql:
+            self.rows = [(D,)]
+        elif sql.startswith("SELECT DISTINCT ticker FROM signal_components"):
+            self.rows = [("A",), ("B",), ("C",)]
+        elif "FROM price_bars b LEFT JOIN price_adj" in sql:
+            chunk = params[1]
+            self.rows = [(tk, d, 100.0, 101.0, 99.0, 100.0, 1, 1e9, 1e7) for tk in chunk for d in days]
+        elif "FROM signal_log sl" in sql:
+            self.rows = []
+        elif "FROM signal_components sc" in sql:
+            self.rows = [(D, tk, 5.0, 1e9) for tk in params[1]]
+        else:
+            raise AssertionError(sql)
+
+    def fetchone(self):
+        return self.rows[0]
+
+    def fetchall(self):
+        return self.rows
+
+
+class _FakeConn:
+    def __init__(self, log):
+        self.log = log
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return _FakeCursor(self.log)
+
+
+from datetime import timedelta  # noqa: E402  (kept next to its only user)
+
+
+def test_run_loads_stocks_in_batches_and_gives_the_same_result_as_one_big_batch(monkeypatch):
+    import vg.db
+
+    log = []
+    monkeypatch.setattr(vg.db, "connect", lambda: _FakeConn(log))
+    small, w_small = risk_eval.run()
+    chunks_small = [p[1] for q, p in log if q.startswith("SELECT b.ticker")]
+    assert risk_eval.BATCH_TICKERS >= 3 and chunks_small == [["A", "B", "C"]]
+
+    log.clear()
+    real_iter = risk_eval.iter_inputs
+    monkeypatch.setattr(risk_eval, "iter_inputs", lambda *a, **k: real_iter(*a, **{**k, "batch": 2}))
+    big, w_big = risk_eval.run()
+    assert [p[1] for q, p in log if q.startswith("SELECT b.ticker")] == [["A", "B"], ["C"]]       # loaded two stocks, then one
+    assert w_big == w_small == (D, D)
+    g1, g2 = small[(risk_eval.BASELINE, "all")], big[(risk_eval.BASELINE, "all")]
+    assert g1.n == g2.n == 3
+    assert g1.by_r[2.0].row() == g2.by_r[2.0].row() and g1.hold_net_sum == pytest.approx(g2.hold_net_sum)
+
+
+def test_evaluate_into_accumulates_batches_exactly():
+    a = [(_sig(), 100.0, 5.0, _flat(10)), (_sig(), 100.0, 5.0, [B(100, 130, 85, 100)] + _flat(9))]
+    b = [(_sig(), 100.0, 5.0, _flat(10, 99.0))]
+    together = risk_eval.evaluate(a + b)
+    parts: dict = {}
+    risk_eval.evaluate(iter(a), into=parts)                    # any iterable, not only a list
+    returned = risk_eval.evaluate(b, into=parts)
+    assert returned is parts and parts[("T", "all")].n == together[("T", "all")].n == 3
+    for r in (1.0, 2.0, 3.0):
+        assert parts[("T", "all")].by_r[r].row() == together[("T", "all")].by_r[r].row()
+    assert parts[("T", "all")].days[D].n == 3
+
+
+def test_load_inputs_still_returns_everything_in_one_list_and_validates_first(monkeypatch):
+    import vg.db
+
+    monkeypatch.setattr(vg.db, "connect", lambda: _FakeConn([]))
+    sigs, window = risk_eval.load_inputs()
+    assert len(sigs) == 3 and window == (D, D)
+    with pytest.raises(ValueError):
+        risk_eval.iter_inputs(entry_mode="open")                # raised by the call itself, before any iteration or database access
