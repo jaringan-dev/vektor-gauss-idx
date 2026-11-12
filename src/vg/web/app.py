@@ -26,7 +26,7 @@ from ..config import CONFIG
 from ..db import connect
 from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, listing, movers as moversmod, rotation as rotmod, runlog, watchlist as watchlistmod
-from . import balance as balancemod, inventory as inventorymod, seasonal as seasonalmod, stalker as stalkermod
+from . import balance as balancemod, inventory as inventorymod, runtrade as runtrademod, seasonal as seasonalmod, stalker as stalkermod
 from .auth import AuthMiddleware
 from . import status as gate
 from . import pattern as patternmod
@@ -58,6 +58,7 @@ _NAV = [
         {"key": "screener", "label": "Foreign-flow screener", "href": "/screener", "icon": "🔍"},
         {"key": "movers", "label": "Top movers", "href": "/movers", "icon": "🚀"},
         {"key": "ranking", "label": "Top rankings", "href": "/ranking", "icon": "🏆"},
+        {"key": "runtrade", "label": "Running trade", "href": "/running-trade", "icon": "⚡"},
         {"key": "rotation", "label": "Sector rotation", "href": "/rotation", "icon": "🔄"},
     ]},
     {"title": "Analysis", "items": [
@@ -85,7 +86,8 @@ _TOP_NAV = [
     {"key": "system", "label": "System Monitor", "href": "/system"},
 ]
 # active_page (the sidebar key) -> top-bar section. A route can override it with ctx["section"] (the stock page does).
-_SECTION = {"home": "screener", "today": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "rotation": "screener",
+_SECTION = {"home": "screener", "today": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "runtrade": "screener",
+            "rotation": "screener",
             "balance": "stock", "seasonality": "stock", "stalker": "stock", "inventory": "stock",
             "tracker": "eval", "risk": "eval", "research": "eval", "health": "system", "coverage": "system"}
 
@@ -577,6 +579,22 @@ def stalker(broker: str = "", window: str = "", foreign: str = "0") -> HTMLRespo
         raw = _ANALYSIS_CACHE.get_or_compute(("stalk", b, w), lambda: stalkermod.load(b, w))[0] if b else {"days": [], "rows": []}
         return stalkermod.build_view(raw, brokers, b, w, foreign == "1")
     return _analysis({"active_page": "stalker", "error": None, "v": None}, "stalker.html", work)
+
+
+_LIVE_CACHE = TTLCache(ttl_seconds=10)       # the recorder flushes every ~10 s; a longer cache would make a "live" page lie
+
+
+@app.get("/running-trade", response_class=HTMLResponse)
+def running_trade(day: str = "", window: str = "", sort: str = "", ticker: str = "", refresh: str = "") -> HTMLResponse:
+    """The exchange's running trade, minute by minute, from what the recorder stored (it never connects to the feed itself)."""
+    w, s, t, r = runtrademod.clean_window(window), runtrademod.clean_sort(sort), runtrademod.clean_ticker(ticker), runtrademod.clean_refresh(refresh)
+
+    def work():
+        days = _LIVE_CACHE.get_or_compute(("rt-days",), runtrademod.load_days)[0]
+        d = runtrademod.clean_day(day, days)
+        raw = _LIVE_CACHE.get_or_compute(("rt", d, w, t), lambda: runtrademod.load(d, w, t))[0]
+        return runtrademod.build_view(raw, days, w, s, t, datetime.now(runtrademod.WIB))
+    return _analysis({"active_page": "runtrade", "error": None, "v": None, "refresh": r}, "running_trade.html", work)
 
 
 @app.get("/inventory", response_class=HTMLResponse)

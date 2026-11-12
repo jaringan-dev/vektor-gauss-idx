@@ -231,6 +231,7 @@ membandingkannya dengan baris DB yang berasal dari byte itu (`raw_sha`) — hany
 | Balance position | `/balance` | `balance.py`; `ownership_monthly` |
 | Seasonality | `/seasonality` | `seasonal.py`, `season.py` |
 | Broker stalker | `/stalker` | `stalker.py`; `broker_flows_full` |
+| Running trade per menit | `/running-trade` | `runtrade.py`; `trade_flow_1m` (hanya BACA: halaman TIDAK pernah membuka koneksi ke feed, karena feed hanya mengizinkan satu koneksi per akun dan recorder yang memegangnya). Tape pasar 30 menit, papan saham per jendela (5/15/30/60 mnt atau sesi penuh), satu saham per menit, replay 8 sesi terakhir; cache 10 dtk; segarkan otomatis (`?refresh=`) hanya saat sesi live. Label "beli/jual" = sisi yang ditempel feed (belum diverifikasi sebagai agresor). Bahasa deskriptif, bukan saran |
 | Broker inventory | `/inventory` | `inventory.py`; `broker_flows_full` |
 | System health | `/health`, `/system` | `status.py`, `watch.py`, `runlog.py` |
 | Coverage | `/coverage`, `/coverage/missing` | `coverage.py` |
