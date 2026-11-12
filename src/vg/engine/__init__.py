@@ -24,6 +24,7 @@ from decimal import Decimal
 
 import psycopg
 
+from .. import ruleset
 from ..broker_bounds import cohort_net_bounds
 from ..db import connect, upsert_many
 from ..sources.vektorgauss import FOREIGN_BROKERS, is_retail
@@ -1103,9 +1104,12 @@ def compute_day(session_date: date) -> ComputeSummary:
         )
         # The forward record (B13): a tag's FIRST appearance, never overwritten or deleted by a later recompute, so the
         # evaluation can count only what was known before the next open. See signal_snapshot in db/schema.sql.
+        # Each first-seen row also records WHICH ruleset made it (BL-01: src/vg/ruleset.py version + sha256 fingerprint of every threshold and
+        # tag-producing function). Insert-only like the rest of the row, so the id of the rules in force at capture time is never rewritten.
+        rs_version, rs_hash = ruleset.current()
         upsert_many(
-            cur, "signal_snapshot", ("session_date", "ticker", "tag"),
-            [(r[0], r[1], r[2]) for r in log_rows], conflict=("session_date", "ticker", "tag"),
+            cur, "signal_snapshot", ("session_date", "ticker", "tag", "ruleset_version", "ruleset_hash"),
+            [(r[0], r[1], r[2], rs_version, rs_hash) for r in log_rows], conflict=("session_date", "ticker", "tag"),
         )
         _log(cur, "compute", session_date, "ok", n_comp,
              f"{len(tickers)} tickers, {len(log_rows)} tags")

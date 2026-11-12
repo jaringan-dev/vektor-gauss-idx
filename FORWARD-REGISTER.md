@@ -1,0 +1,75 @@
+# FORWARD-REGISTER — register hipotesis uji forward (audit BL-01 / keputusan D12a)
+
+| | |
+|---|---|
+| Ditulis | **2026-11-12** (WIB), di `main` setelah `b7e5025` |
+| Status | **Terdaftar sebagai draf teknis**. Butir bertanda **[DRAF]** ditetapkan oleh Claude pada hari penulisan dan boleh diamandemen sampai evaluasi forward PERTAMA, hanya lewat bagian "Amandemen" dengan tanggal dan alasan. Setelah evaluasi pertama dijalankan, tidak ada yang boleh diubah. Disarankan ditinjau reviewer kedua (D22) sebelum evaluasi pertama |
+| Jam forward | mulai **2026-11-09** (`engine.FREEZE_SINCE`) |
+| Id aturan | `RULESET_VERSION = 2026-11-12.1`, sidik jari sha256 `e8eecae4fae9a0161e71433e68ccce08e045b7c5f6b2c01ede1c50e39e7d820a` (`src/vg/ruleset.py`; dijaga oleh `tests/test_ruleset_frozen.py` di CI) |
+| Dasar | Register pra-registrasi Fase 4 audit (`EVIDENCE/p04_HYPOTHESIS_REGISTER.md`, sha256 `6f353dcd5811de0e…`, 2026-11-11 08:30) dan hasilnya (`PHASE_04`) |
+
+## 0. Yang harus jujur dinyatakan di muka
+
+- Register ini ditulis **3 hari setelah jam forward berjalan** (9 Nov). Sinyal 9–11 Nov sudah ditangkap sebelum register ada. Baris `signal_snapshot` mulai 12 Nov membawa id aturan; baris sebelumnya `NULL` (ditangkap dengan aturan commit `e70a0ab`).
+- Perubahan sesudah `e70a0ab` yang memengaruhi nilai tersimpan: **BL-14 (12 Nov)**: `atr14` melewati hari tanpa transaksi (di data IDX baris itu bertanda `high = low = 0`; ATR lama terlalu tinggi untuk saham jarang). Itu **bukan aturan tag**, tetapi memengaruhi paper trade dan model biaya riset; paper trade yang dibuka 9–11 Nov memakai ATR lama. Tag yang dihasilkan tidak berubah karenanya.
+- **Tidak buta.** Semua aturan dibuat September–November 2026 dengan seluruh riwayat 2020–2026 sudah terlihat; tidak ada periode sebelum 2026-09-04 yang out-of-sample bagi perancang aturan. Hasil Fase 4: **tidak ada tag** yang lolos syarat di periode V dan T sekaligus. Ekspektasi awal yang wajar: sebagian besar tag berakhir "No robust evidence".
+- Forward beku 0 hasil pada saat penulisan. Tidak ada keputusan statistik di bawah ini yang dipengaruhi oleh hasil forward.
+
+## 1. Yang dibekukan
+
+Aturan = semua ambang, jendela, dan kode penentu tag yang tercakup sidik jari `ruleset.fingerprint()` (konstanta `vg.engine`, `vg.engine.scoring`, `vg.disclosure_rules`, himpunan broker asing/ritel, dan teks `engine._components`, `engine._classify`, `engine.is_wash`, seluruh `engine/scoring.py` dan `disclosure_rules.py`; komentar dibuang). Tidak tercakup: sumber data, perhitungan hasil (return), dashboard.
+**Cara mengubah aturan (satu-satunya):** aturan baru = **tag baru** dengan tanggal mulai sendiri; naikkan `RULESET_VERSION`, tambahkan satu baris `RULESET_HISTORY`, catat di "Amandemen". Mengubah tag yang sudah ada di catatan forward tidak diizinkan. Baris `signal_snapshot` tidak pernah ditimpa; `compute` mengisi `ruleset_version` dan `ruleset_hash` pada baris baru.
+
+## 2. Hipotesis (keluarga 17 tag, sama dengan Fase 4)
+
+Untuk tiap tag *i*: **H0**: rata-rata return 5 sesi (`r5` v2) saham bertag sama dengan rata-rata saham pembanding pada hari yang sama (edge = 0). **H1**: edge ≠ 0 (dua sisi). **Uji ekonomi** (hanya arah beli): batas bawah selang 95% edge > rata-rata biaya skenario B.
+
+`AKUM-ASING`, `DISTRIBUSI-ASING`, `MARKUP`, `MARKDOWN`, `FLOAT-ASING-PADAT`, `TIKET-BESAR-AKUM`, `TIKET-KECIL-MARKUP`, `CROSSING-TINGGI`, `KSEI2-INST-AKUM`, `KSEI2-RITEL-EXIT`, `BROKER2-ASING-AKUM`, `BROKER2-DOMISILI-KONFIRM`, `FOREIGN-INST2`, `DOM-RETAIL2`, `AKUM-NETRAL-WASH`, `BANDAR-CANDIDATE`, `INSIDER2-AKUM`.
+**Di luar keluarga (hanya lampiran eksploratif; ukuran sudah dinyatakan cacat, BL-04):** `KSEI-INST-AKUM`, `KSEI-RITEL-EXIT`, `BROKER-ASING-AKUM`, `FOREIGN-INST`, `DOM-RETAIL`, `INSIDER-AKUM`. Tag dihentikan tetap dihitung dan disimpan supaya riwayat forward tidak putus.
+
+## 3. Sampel, universe, hasil
+
+| Hal | Ketetapan |
+|---|---|
+| Sampel forward | Sinyal dengan `session_date ≥ 2026-11-09` yang **tertangkap (`captured_at`) sebelum 08:00 WIB hari kalender berikutnya**, dibaca dari `signal_snapshot` (bukan `signal_log`, yang bisa ditulis ulang) |
+| Universe P (utama) | Nilai transaksi hari *t* ≥ Rp5 miliar (`LIQUID_VALUE_IDR`) **dan** close ≥ Rp100 **dan** `r5` ada |
+| Universe S (sensitivitas) | Semua saham bertransaksi hari *t* dengan `r5` ada, `r5` di-winsorize harian pada persentil 1 dan 99 |
+| Hasil utama | `r5` v2: masuk VWAP *t*+1, keluar close *t*+5, disesuaikan harga acuan IDX dan dividen. Sekunder: `r1`, `r10` |
+| Pembanding **B2 (metrik keputusan)** | Rata-rata `r5` saham se-universe hari itu yang **tidak** membawa tag *i* dan punya kelas arah harga 5 sesi yang sama (naik > +2%, turun < −2%, datar). Sinyal tanpa ≥ 5 pembanding dibuang dari B2 |
+| Pembanding B1, B3 | B1: seluruh universe tanpa tag *i*. B3: tertil nilai transaksi yang sama hari itu. Dilaporkan, tidak menentukan keputusan |
+| Biaya (skenario) | **A** 0,4%; **B** 0,4% + 1 tick/harga; **C** = B + 2 × 0,5 × 0,03 × √(Rp100 juta / nilai transaksi). Fraksi harga: < 200 → 1; < 500 → 2; < 2.000 → 5; < 5.000 → 10; selain itu 25 |
+
+## 4. Uji statistik
+
+- Edge harian = rata-rata `r5` saham bertag *i* dikurangi rata-rata B2 hari itu; statistik = Σ edge / Σ n. Bootstrap blok melingkar atas **hari** (menjaga ketergantungan antar-saham dalam sehari), 2.000 ulangan, selang 95% persentil, p dua-sisi = 2 × min(P*(≤ 0), P*(≥ 0)). Benjamini-Hochberg atas 17 tag pada metrik keputusan (Universe P, B2, `r5`).
+- **[DRAF] Panjang blok.** Fase 4 memakai blok 20 hari pada ±1.600 hari. Di forward hanya 60–150 hari bersinyal, dan blok 20 hanya memberi 3–7 blok. Ditetapkan: blok **5 hari** bila hari bersinyal < 120, blok **20 hari** bila ≥ 120. Blok 5/10/20 dilaporkan semuanya sebagai sensitivitas; keputusan memakai blok yang ditetapkan di sini, bukan yang paling menguntungkan. Seed: 20261111.
+- Dilaporkan juga: n sinyal, n hari bersinyal, rata-rata dan median edge, kuantil 5/25/75/95, hit rate vs pembanding, autokorelasi edge harian (lag 1, 5, 10, 20), tumpang tindih keanggotaan tag antar-hari, dan edge per rezim IHSG (tren 60 sesi ±3%).
+
+## 5. Sampel minimum dan tanggal evaluasi paling awal
+
+- Per tag: **≥ 300 sinyal dan ≥ 60 hari bersinyal**. Di bawah itu = **Inconclusive**, tanpa pengecualian.
+- 60 sesi bursa dari 2026-11-09 jatuh pada awal Februari 2027, ditambah 5 sesi sampai `r5` sinyal terakhir terselesaikan: evaluasi pertama **paling awal ±12 Februari 2027** (hitungan kasar; kalender libur bursa 2027 belum ada di repo). Sebelum itu tidak ada klaim apa pun tentang "uji forward". Evaluasi paling awal bukan jadwal wajib; boleh lebih lambat bila sampel belum cukup.
+
+## 6. Aturan keputusan (dari Fase 4 §5, disesuaikan untuk forward murni)
+
+| Klasifikasi | Syarat |
+|---|---|
+| **Supported (forward)** | Sampel minimum terpenuhi; batas bawah selang edge B2 (blok sesuai §4) > rata-rata biaya B; q < 0,10 |
+| **Promising but unproven** | Sampel terpenuhi; selang edge B2 tidak memuat 0, arah konsisten, q < 0,10; tetapi batas bawah tidak di atas biaya B |
+| **No robust evidence** | Sampel terpenuhi, tetapi syarat di atas tidak terpenuhi |
+| **Inconclusive** | Sampel di bawah minimum |
+| **Invalid test** | Ukuran atau data tag dinyatakan cacat (lampiran eksploratif) |
+
+Edge negatif yang konsisten dicatat sebagai "informasi untuk menghindari", bukan strategi (jual kosong tidak diasumsikan tersedia). **"Supported (forward)" paling jauh berarti: edge bertahan setelah biaya pada data setelah 9 Nov 2026 untuk satu keluarga 17 hipotesis; bukan jaminan, bukan rekomendasi.**
+
+## 7. Batas yang diakui di muka
+
+- Multiple testing: proyek sudah menjalankan ≥ 39 pola, uji pola, dan uji broker pada data yang sama; koreksi FDR di sini hanya atas 17 tag.
+- Riwayat broker hanya untuk saham terpilih (161–360 per sesi); tag broker mewarisi pemilihan itu.
+- Asumsi bisa membeli di VWAP sehari penuh tanpa dampak pasar; kapasitas tidak dihitung.
+- Sinyal tanpa transaksi di *t*+1 tidak punya hasil (simetris untuk tag dan pembanding).
+- Tag V2 memulai jam forward sendiri pada 2026-11-09 (`V2_TAGS_SINCE`); riwayat sebelumnya hanya in-sample (`vg backfill-tags-v2`).
+
+## Amandemen
+
+(belum ada)
