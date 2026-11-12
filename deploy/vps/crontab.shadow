@@ -1,0 +1,11 @@
+# Vektor Gauss on the VPS: SHADOW rehearsal while the PC is still the master. Install: `bash scripts/provision_vps.sh ubuntu@HOST --cron shadow`.
+# It runs only the IDX/KSEI steps + quality gate + compute into its OWN database (vektorgauss_shadow, from .env.shadow), through the home
+# relay, and spends NO feed quota (VG_EOD_MODE=shadow). No recorder, no K7, no Telegram, no backup. Compare next morning from the PC:
+# `bash scripts/compare_shadow.sh`.
+CRON_TZ=Asia/Jakarta
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+VG_HOME=/home/ubuntu/vektor-gauss
+
+# 19:25 Mon-Fri, after the PC's EOD (19:15) has taken its IDX data; the relay window opens at 19:00.
+25 19 * * 1-5 VG_ENV_FILE=.env.shadow VG_EOD_MODE=shadow VG_LOCK=/tmp/vg-eod-shadow.lock /bin/bash $VG_HOME/scripts/eod.sh >> /home/ubuntu/eod-shadow.log 2>&1

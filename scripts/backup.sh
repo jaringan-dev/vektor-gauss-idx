@@ -84,7 +84,7 @@ if [ ! -s "$KEY_FILE" ]; then
   mkdir -p "$(dirname "$KEY_FILE")"
   ( umask 077; head -c 48 /dev/urandom | base64 -w0 > "$KEY_FILE" ) || fail "cannot create the key file"
   echo "new backup key created at $KEY_FILE"
-  notify "🔑 Vektor Gauss: kunci enkripsi backup BARU dibuat di WSL $KEY_FILE. Salin isinya ke password manager / tempat di luar PC ini - tanpa kunci itu backup tidak bisa dibuka."
+  notify "🔑 Vektor Gauss: kunci enkripsi backup BARU dibuat di $(hostname):$KEY_FILE. Salin isinya ke password manager / tempat di luar mesin ini - tanpa kunci itu backup tidak bisa dibuka."
 fi
 GPG=(gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$KEY_FILE")
 ENC=("${GPG[@]}" --symmetric --cipher-algo AES256)

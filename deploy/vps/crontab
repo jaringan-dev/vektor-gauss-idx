@@ -1,0 +1,16 @@
+# Vektor Gauss on the VPS as the MASTER (user ubuntu). Install: `bash scripts/provision_vps.sh ubuntu@HOST --cron prod`
+# (or `crontab deploy/vps/crontab` on the VPS). The PC's four Scheduled Tasks (EOD, Status, DeepBackfill, TradeRecorder) must be
+# DISABLED first: the feed allows one websocket connection and one daily quota per account. Only VektorGauss-Relay stays on the PC.
+CRON_TZ=Asia/Jakarta
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+VG_HOME=/home/ubuntu/vektor-gauss
+
+# 19:15 every day (like the PC task; the rolling window refills weekends/holidays). eod.sh waits up to 30 min for the home relay.
+15 19 * * *   /bin/bash $VG_HOME/scripts/eod.sh >> /home/ubuntu/eod.log 2>&1
+# 08:00 morning status to Telegram (+ the weekly backup when it is due)
+0 8 * * *     /bin/bash $VG_HOME/scripts/status.sh morning >> /home/ubuntu/status.log 2>&1
+# 08:55 weekdays: running-trade recorder (ends by itself ~16:05; skips exchange holidays on its own: src/vg/tradeflow.py)
+55 8 * * 1-5  /bin/bash $VG_HOME/scripts/record_trades.sh
+# 00:10 K7 deep broker backfill (after the feed's quota reset), time-limited by the script itself
+10 0 * * *    /bin/bash $VG_HOME/scripts/deep_backfill.sh >> /home/ubuntu/deep_backfill.log 2>&1

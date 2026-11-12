@@ -2,6 +2,70 @@
 
 Dibaca PERTAMA kali setiap sesi baru dibuka. Tujuannya: kalau sesi tertutup / kehabisan limit, kita tahu persis harus mulai dari mana.
 Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: `wsl -d Ubuntu-24.04` → `cd /home/vg/vektor-gauss` → `claude`.
+**AUDIT INDEPENDEN SELESAI (Fase 0–12, 11–12 Nov 2026, commit `e70a0ab`). BACA DULU: `/home/vg/vg-audit/research/NEXT_STEPS.md` (yang belum selesai + keputusan D20–D24 menunggu user); status lengkap di `RESEARCH_LEDGER.md` (folder di LUAR repo; baris ini sengaja tidak di-commit). Perubahan audit pada sistem: `.env` `VG_DIGEST_TRADE_CALLS=false` dan 3 rilis backup lama GitHub dihapus (perintah user).**
+
+---
+
+## 2026-11-12 (Kamis)
+
+### ✅ CUTOVER KE HELIPOD SELESAI — 12 Nov 2026 ±04:05 (user: "lanjut cutover sekarang", dipercepat dari jadwal malam)
+- Urutan yang terjadi: 03:07 Disable 4 Task PC (EOD, Status, DeepBackfill, TradeRecorder; Relay TETAP Ready) -> 03:08-03:58 sync final PC->Helipod
+  (sync_replica.sh, 3014 dtk: kode + data/ + DB; vg-web di-restart) -> 11 tabel utama IDENTIK (broker_levels 13.328.814, price_bars 1.401.461, signal_log 2.432.348,
+  run_log 334.428, raw_artifacts 321.893, dst) -> VG_REPLICA_SSH di .env PC DIKOMENTARI -> `provision_vps.sh --cron prod` (cron produksi di Helipod).
+- SEKARANG MASTER = Helipod (ubuntu@43.173.51.206, ~/vektor-gauss). Cron VPS: EOD 19:15 harian, status 08:00, recorder 08:55 Sen-Jum, K7 00:10. PC hanya relay IDX
+  (Task VektorGauss-Relay Sen-Jum 19:00-22:30; PC HARUS menyala) + standby. Dashboard https://vektorgauss.biz.id (Basic auth, user `vg`).
+- ROLLBACK: (1) `crontab -r` di VPS (hentikan recorder VPS dulu: `pkill -f "vg record-trades"`), (2) Enable-ScheduledTask VektorGauss-EOD/-Status/-DeepBackfill/-TradeRecorder,
+  (3) buka komentar VG_REPLICA_SSH di .env PC HANYA bila PC kembali jadi master. JANGAN jalankan dua EOD/recorder bersamaan (kuota + 1 koneksi websocket per akun).
+- MASIH TERBUKA: user menjalankan `! ssh -t -i ~/.ssh/helipod_ed25519 ubuntu@43.173.51.206 gh auth login` (akun jaringan-dev) agar backup GitHub jalan (jatuh tempo ±16 Nov);
+  simpan salinan backup.key di luar PC/VPS; perpanjang sewa Helipod sebelum 9 Des (saldo dompet Rp 0); backup Helipod bonus s/d 12 Des;
+  bersihkan C: PC setelah stabil (actions-runner 2,1 GB, dump lama) atas persetujuan; commit + push perubahan kode (belum di-commit); tambah libur bursa 2027.
+- PELAJARAN cutover: setelah pg_restore DB TANPA statistik planner -> /stalker 1738 dtk; `vacuumdb --analyze-only -d vektorgauss -j 2` (9 dtk) -> 4,6 dtk. Sudah dijalankan di Helipod 04:33;
+  sync_replica.sh kini menjalankan ANALYZE sebelum swap (clone WSL + Windows). DB `vektorgauss_shadow` di Helipod (±6 GB) dibiarkan sampai EOD live stabil, lalu `dropdb` (aman).
+- K7 per 04:31: 90% (78 dari 805 hari, ~11,1 rb panggilan, ~0,7 malam) -> selesai di VPS malam ini 00:10 Jum.
+- Pemeriksaan terjadwal (CronCreate, hanya hidup selama sesi Claude): Kam 09:13 (status+recorder), Kam 21:37 (EOD live pertama), Jum 00:41 (K7), Jum 09:13, Jum 21:37.
+
+### ▶ CUTOVER DIJADWALKAN MALAM INI (Kam 12 Nov, ±20:23) — keputusan user "Cutover malam ini saja"
+Disiapkan 12 Nov siang: Telegram + 2 healthcheck + backup.key (hash 9ce7bfddda62 sama di PC dan VPS) sudah di .env/VPS; cron shadow aktif sampai cutover.
+URUTAN (kalau sesi Claude mati, jalankan manual): (0) tunggu EOD PC 19:15 + sync replika selesai (eod.log: 'done' + 'replica: done in'); (1) shadow VPS 19:25 selesai, lalu
+`bash scripts/compare_shadow.sh 5` di WSL — boleh beda hanya filing setelah 19:15; (2) Disable-ScheduledTask VektorGauss-EOD/-Status/-DeepBackfill/-TradeRecorder (Relay TETAP);
+komentari VG_REPLICA_SSH di .env PC; `bash scripts/provision_vps.sh ubuntu@43.173.51.206 -i ~/.ssh/helipod_ed25519 --cron prod`; (3) cek crontab VPS, vg-web, https healthz, jumlah price_bars sama;
+(4) user: `! ssh -t -i ~/.ssh/helipod_ed25519 ubuntu@43.173.51.206 gh auth login`. ROLLBACK: Enable-ScheduledTask x4, buka komentar VG_REPLICA_SSH, `crontab -r` di VPS (hentikan recorder VPS dulu).
+Pemeriksaan lanjutan: K7 di VPS 00:41, status 08:00 + recorder 08:55 (cek 09:13), EOD live pertama Jum 19:15 (cek 21:37).
+
+### ▶ MIGRASI TOTAL PC → HELIPOD (dimulai 12 Nov 02:00; rencana: ~/.claude/plans/rencanakan-migrasi-total-dari-ancient-grove.md di Windows)
+- [x] Fase 0 akses: key login ~/.ssh/helipod_ed25519 (Windows) + key relay vg_relay_ed25519 (restrict,permitlisten=127.0.0.1:1080) terpasang
+      di ubuntu@43.173.51.206; host key dipin (SHA256:KjLjscEPAl/vr0IF4bB3nDXVcl+znvVhbV1CFIwEG+w). Key lama vg_helipod (WSL) tetap dipakai sync_replica.sh.
+- [x] Fase 1 kode (clone WSL sudah memuat; BELUM di-commit/push): __main__.py:73 (%%), eod.sh (VG_EOD_MODE=shadow, VG_ENV_FILE, precheck relay),
+      sync_replica.sh --db, compare_shadow.sh, provision_vps.sh, deploy/vps/{crontab,crontab.shadow,README.md}, tes baru
+      test_eod_script_skips_every_feed_step_in_shadow_mode. 1416 tes lolos (Python 3.14 + PG18 di Biznet).
+- [x] Fase 2 provision Helipod: swap 4 GB, PG tuning, ufw, fail2ban, SSH key-only + tanpa root, auto-update; .env + VG_HOST_DRIVE=/; .env.shadow
+      (feed key + Telegram dikosongkan). Backup Helipod 30 GB bonus gratis s/d 12 Des (Rp 0; perpanjangan mati). Snapshot tidak tersedia utk paket ini.
+- [x] Fase 3 (sebagian): DB Helipod = replika 11 Nov (1.401.461 price_bars) + data/ 3,9 GB; DB bayangan vektorgauss_shadow dibuat (createdb -T).
+      SEED PENUH TERAKHIR dilakukan saat cutover (`sync_replica.sh`, lalu `--db` bila perlu).
+- [x] Fase 4 (mulai): shadow pertama 02:40 (data nyata, lewat relay): 7m36s, 0 error, 0 OOM, mem ±1,2 GB; vs master identik kecuali 1 filing
+      20:55 (setelah EOD master). Cron shadow 19:25 Sen-Jum terpasang. Relay Task diarahkan ke Helipod (relay.conf host=43.173.51.206 user=ubuntu).
+- K7 dihentikan 02:2x atas persetujuan user (WSL macet: RAM host sisa 0,5 GB). K7 tersisa ±58% (335 dari 805 hari, ~48,5 rb panggilan, ~3,2 malam);
+  dijalankan lagi di VPS saat cutover (harus selesai sebelum ±6 Des). Kuota arjum 12 Nov sisa ±3,9 rb saat dicek 02:50.
+- BELUM (cutover, butuh user): `gh auth login` di VPS (akun jaringan-dev, ! gh auth login), salin Telegram + ~/.config/vg/backup.key ke VPS
+  (via scp dari WSL, bukan lewat chat) + simpan salinan kunci backup di luar PC, matikan 4 Task PC, `provision_vps.sh --cron prod`, `sync_replica.sh` akhir,
+  kosongkan VG_REPLICA_SSH di PC, pantau recorder 08:55 dan EOD pertama. Usul: cutover Jum 13 Nov malam setelah EOD PC, agar Sab-Min jadi buffer.
+- Daftar libur bursa 2027 di src/vg/tradeflow.py perlu ditambah sebelum Jan 2027 (atau VG_EXTRA_NON_TRADING_DAYS).
+- Saldo dompet Helipod Rp 0; sewa VPS habis 9 Des: top up/perpanjang sebelum 5 Des.
+
+### ▶ RELAY RUMAH → VPS (hybrid) AKTIF — uji VPS Biznet 139.190.100.191 (login vektorgauss@, key vektorgauss.pem di PC ~/.ssh)
+- Hasil uji: IDX memblokir SEMUA IP VPS (Biznet AS133800 dan Helipod Tencent), curl maupun curl_cffi. arjum bisa dijangkau dari VPS.
+- Relay: Task Windows VektorGauss-Relay (Sen-Jum 19:00, jendela s/d 22:30) menjalankan C:/Users/NUC 11ATKC4/vg-relay/relay.ps1
+  (konfig relay.conf: host/user/key/port) = ssh -R 127.0.0.1:1080 (SOCKS terbalik) ke VPS. Key khusus ~/.ssh/vg_relay_ed25519,
+  di VPS dibatasi restrict,port-forwarding,permitlisten="127.0.0.1:1080". VPS .env: VG_IDX_PROXY=socks5h://127.0.0.1:1080.
+- Terbukti: 5 collector IDX (price/index/disclosure/halts/hsc) jalan di VPS lewat relay; price_bars 11 Nov + IHSG IDENTIK dgn DB PC.
+- arjum dari VPS: listed_shares 945/945 = IDX; broker-summary?flow=N = nonreg_value IDX persis (8/8) -> cadangan bila PC mati.
+- BUG: vg crash di Python 3.14 (Ubuntu 26.04): % tak di-escape di src/vg/__main__.py:73 (">5% + insider" -> ">5%% + insider").
+  BELUM diperbaiki di repo (hanya di salinan VPS). Laporan: LAPORAN-UJI-VPS-20261112.md (clone Windows).
+- BELUM: VPS belum menjalankan eod.sh sendiri (perlu restore DB dari backup / uji bayangan 3-5 hari, lihat RENCANA-MIGRASI-VPS.md);
+  PC masih master (EOD 19:15 tetap jalan; JANGAN jalankan dua EOD yang menarik arjum bersamaan - kuota dibagi).
+  Dashboard uji di VPS dimatikan; DB VPS vektorgauss kini hanya berisi data IDX asli 11 Nov (data sintetis dibuang).
+- Perlu keputusan user: server utama Helipod (Rp118.900, habis 9 Des, Ubuntu 24.04) vs Biznet (Rp139.000+PPN, habis 11 Des).
+- Hapus vektorgauss.pem dari OneDrive Desktop dan rotate key arjum setelah uji (key sempat ditempel di chat).
 
 ---
 

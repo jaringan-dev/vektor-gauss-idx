@@ -12,6 +12,25 @@ terbuka 1–3 terjawab.
 **Revisi 3 (10 Nov 2026 malam):** Helipod gagal IDX → dipakai sebagai SALINAN baca-saja (PC = master, `scripts/sync_replica.sh`).
 §0 baru: rancangan migrasi cepat ke VPS lokal yang lolos IDX + `scripts/vps_preflight.sh`.
 
+**Revisi 4 (12 Nov 2026) — HYBRID PERMANEN, Helipod jadi master.** Dua VPS diuji (Helipod/Tencent dan Biznet Gio): IDX memblokir
+SEMUA IP datacenter (ASN, bukan lokasi; curl biasa maupun curl_cffi), jadi tidak ada "VPS lokal yang lolos IDX" yang perlu dicari.
+Model akhir: **Helipod VPS B Jakarta menjalankan semuanya; lima request IDX per hari (price, index, disclosure, halts, HSC)
+keluar lewat IP rumah** lewat `ssh -R 127.0.0.1:1080` dari Task Windows `VektorGauss-Relay` (`C:\Users\NUC 11ATKC4\vg-relay\`,
+Sen–Jum 19:00–22:30; VPS: `VG_IDX_PROXY=socks5h://127.0.0.1:1080`). Terbukti 12 Nov: data IDX di VPS identik dengan DB PC
+(945 baris harga, jumlah close/volume/value/nonreg/bid_volume/listed sama, IHSG sama, HSC 89 event). Perubahan terhadap §0:
+- **Uji bayangan tidak lagi "tanpa tunnel"** — lewat relay, ke DB `vektorgauss_shadow` (salinan lokal via `createdb -T`), dengan
+  `VG_EOD_MODE=shadow` (melewati semua langkah feed arjum; `.env.shadow` mengosongkan `VG_FEED_API_KEY` sehingga kuota tak bisa
+  terpakai) dan `VG_ENV_FILE=.env.shadow`. Cron: `deploy/vps/crontab.shadow` (19:25 Sen–Jum). Bandingkan dengan `scripts/compare_shadow.sh`.
+- Skrip baru: `scripts/provision_vps.sh` (idempoten; `--cron prod|shadow`, `--harden`), `scripts/compare_shadow.sh`,
+  `deploy/vps/{crontab,crontab.shadow,README.md}`; `sync_replica.sh --db NAME`; `eod.sh` menunggu relay (`VG_RELAY_WAIT_MINUTES`, 30 mnt)
+  lalu memberi peringatan Telegram bila PC mati.
+- Pengerasan Helipod: SSH key-only tanpa root (`/etc/ssh/sshd_config.d/00-vg-hardening.conf`, file `00-` agar menang atas `50-cloud-init.conf`),
+  ufw 22/80/443, fail2ban, update keamanan otomatis, swap 4 GB, Postgres 512 MB shared_buffers. Backup Helipod: paket 30 GB bonus
+  gratis s/d 12 Des (perpanjangan mati). `.env` VPS: `VG_HOST_DRIVE=/` agar guard disk backup/restore/K7 berlaku di `/`.
+- Hasil putaran shadow pertama (12 Nov 02:40, data nyata): 7 mnt 36 dtk, 0 error, 0 OOM, memori ±1,2 GB dari 3,6 GB, quality gate lolos.
+  Satu-satunya selisih vs master = 1 filing yang terbit 20:55 (setelah EOD master 19:15) + 1 baris sinyal INSIDER turunannya.
+- Cutover: lihat `CHECKPOINT.md` (12 Nov). Rollback = `Enable-ScheduledTask` ×4 di PC (EOD, Status, DeepBackfill, TradeRecorder), `crontab -r` di VPS.
+
 Baca bersama memory sesi `vektor-gauss-vps` (bukti blokir cloud) dan `INFRA-GITHUB-ACTIONS.md` (kenapa runner WSL2 tidak
 stabil — VPS asli justru menyelesaikan masalah itu, lihat §7).
 

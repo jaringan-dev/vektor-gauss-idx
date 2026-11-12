@@ -509,8 +509,19 @@ def test_eod_script_runs_the_full_pass_not_the_radar_cap():
     """The nightly run is what keeps coverage up. Regressing to --radar brings back the ~60/day sag."""
     lines = [ln.strip() for ln in (ROOT / "scripts" / "eod.sh").read_text(encoding="utf-8").splitlines()
              if not ln.strip().startswith("#")]
-    broker = [ln for ln in lines if ln.startswith("vg collect-broker-summary")]
-    assert broker == ["vg collect-broker-summary --full || true"]
+    # `feed` = skipped in VG_EOD_MODE=shadow (a rehearsal on a second machine must not spend the shared feed quota); in full mode it runs.
+    broker = [ln for ln in lines if ln.startswith(("vg collect-broker-summary", "feed vg collect-broker-summary"))]
+    assert broker == ["feed vg collect-broker-summary --full || true"]
+
+
+def test_eod_script_skips_every_feed_step_in_shadow_mode():
+    """Shadow mode is only safe if EVERY step that spends feed quota goes through `feed`. A bare `vg collect-broker-*`, `collect-done-details`,
+    `collect-price-history` line would burn the master's quota during the rehearsal."""
+    lines = [ln.strip() for ln in (ROOT / "scripts" / "eod.sh").read_text(encoding="utf-8").splitlines()
+             if not ln.strip().startswith("#")]
+    bare = [ln for ln in lines if ln.startswith("vg ") and any(
+        k in ln for k in ("collect-broker", "collect-done-details", "collect-price-history", "broker-deep", "broker-illiquid"))]
+    assert bare == [], bare
 
 
 # ---- K6: re-fetch the gross sell side for history stored before it was parsed -------------

@@ -10,6 +10,9 @@
 #   VG_HEALTHCHECK_URL  healthchecks.io ping URL (optional) — "is the whole machine/
 #                       cron still alive" dead-man's-switch. Empty/unset = skipped.
 #                       See README.md "Uptime monitoring" for setup.
+#   VG_ENV_FILE         env file to load instead of .env (shadow rehearsal: .env.shadow)
+#   VG_EOD_MODE         full (default) | shadow: IDX/KSEI + quality gate + compute only, no feed quota, no backup/replica/ping
+#   VG_RELAY_WAIT_MINUTES  how long to wait for the home relay (VG_IDX_PROXY port) before going on without it (default 30)
 #
 # Writes to stdout (so it shows in the Actions log). Redirect yourself for cron.
 set -u
@@ -18,7 +21,8 @@ set -u
 VG_HOME="${VG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$VG_HOME" || { echo "VG_HOME not found: $VG_HOME"; exit 1; }
 [ -f .venv/bin/activate ] && . .venv/bin/activate
-[ -f .env ] && { set -a; . ./.env; set +a; }
+ENVF="${VG_ENV_FILE:-.env}"       # the shadow rehearsal uses .env.shadow (its own VG_DATABASE_URL, no Telegram); everything else .env
+[ -f "$ENVF" ] && { set -a; . "./$ENVF"; set +a; }
 
 exec 9>"${VG_LOCK:-/tmp/vg-eod.lock}"
 flock -n 9 || { echo "$(date -Is) another run holds the lock; skip"; exit 0; }
@@ -27,7 +31,37 @@ WINDOW="${VG_EOD_WINDOW_DAYS:-5}"
 TODAY=$(date +%F)
 BACK=$(date -d "$TODAY -${WINDOW} days" +%F)
 
-echo "===================== EOD $(date -Is) ====================="
+# VG_EOD_MODE=shadow: rehearsal on a SECOND machine while the master still runs the full EOD. It runs the IDX/KSEI steps, the quality
+# gate and `compute`, and skips every step that spends the shared feed quota (the key allows ONE account's quota per day) and every
+# side effect (backup, research, replica sync, dead-man's-switch ping). Compare the result with the master via scripts/compare_shadow.sh.
+MODE="${VG_EOD_MODE:-full}"
+feed() { if [ "$MODE" = shadow ]; then echo "-- shadow: skipped (feed step): $*"; return 0; fi; "$@"; }
+
+notify() {
+  # Best-effort Telegram ping (same pattern as backup.sh). Silent when the token is unset (e.g. during the shadow rehearsal).
+  [ -n "${VG_TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${VG_TELEGRAM_CHAT_ID:-}" ] || return 0
+  curl -s -m 10 "https://api.telegram.org/bot${VG_TELEGRAM_BOT_TOKEN}/sendMessage" \
+    --data-urlencode "chat_id=${VG_TELEGRAM_CHAT_ID}" --data-urlencode "text=$1" >/dev/null 2>&1 || true
+}
+
+# Relay pre-check. Where the machine is a datacenter VPS, IDX is reached through the home PC (VG_IDX_PROXY=socks5h://127.0.0.1:1080 opened
+# by `ssh -R` from the PC's Task "VektorGauss-Relay"). If the tunnel is not up yet, wait for it (VG_RELAY_WAIT_MINUTES, default 30);
+# if the PC never opens it, say so loudly and go on: the feed's price history then fills the gap (collect-price-history below).
+RELAY_OK=1
+if [ -n "${VG_IDX_PROXY:-}" ]; then
+  _hp="${VG_IDX_PROXY#*://}"; _hp="${_hp%%/*}"; RHOST="${_hp%:*}"; RPORT="${_hp##*:}"
+  _deadline=$(( SECONDS + ${VG_RELAY_WAIT_MINUTES:-30} * 60 ))
+  until timeout 3 bash -c "exec 3<>/dev/tcp/$RHOST/$RPORT" 2>/dev/null; do
+    [ "$SECONDS" -lt "$_deadline" ] || { RELAY_OK=0; break; }
+    echo "-- waiting for the home relay on $RHOST:$RPORT ($(( (_deadline - SECONDS) / 60 )) min left) --"; sleep 30
+  done
+  if [ "$RELAY_OK" -eq 0 ]; then
+    echo "!! home relay on $RHOST:$RPORT is DOWN: IDX steps will fail tonight (is the home PC on? Task VektorGauss-Relay)"
+    notify "⚠️ Vektor Gauss EOD $TODAY: relay rumah mati (port $RPORT). Data IDX malam ini tidak diambil; harga diisi dari feed. Nyalakan PC rumah."
+  fi
+fi
+
+echo "===================== EOD $(date -Is) (mode $MODE) ====================="
 echo "-- window $BACK .. $TODAY --"
 # Apply db/schema.sql first. It is idempotent (CREATE/ALTER ... IF NOT EXISTS) and is how a deploy that adds a column
 # (e.g. the signal_components broker-scoring columns) reaches the database; without it `compute` would fail on INSERT.
@@ -37,7 +71,7 @@ vg collect-index       --backfill "$BACK" "$TODAY"
 # Cloudflare-free fallback: gap-fill watchlist+holdings OHLCV+foreign flow from the
 # VG feed (Tier 3) so a 403 on the IDX price feed above never starves the pipeline.
 # Never overwrites Tier-0 rows; also confirms trading days so `compute` can still run.
-vg collect-price-history --universe || true
+feed vg collect-price-history --universe || true
 vg collect-disclosure  --backfill "$BACK" "$TODAY"
 vg parse-disclosure    # Phase B: catch up on anything unparsed (cheap — usually 0-15/day)
 vg collect-halts       --backfill "$BACK" "$TODAY"
@@ -62,22 +96,22 @@ fi
 # already stored are skipped. ~190 calls/day at VG_FEED_DELAY_SECONDS (default 1s). It used
 # to be `--radar` (a 60-name cap) which let daily coverage silently sag to ~60 (checklist G3).
 # Best-effort — a Tier-3 outage must never abort EOD.
-vg collect-broker-summary --full || true
+feed vg collect-broker-summary --full || true
 # The COMPLETE broker tables (every broker that traded, ~960 calls) for the stalker / inventory pages. A separate table: nothing computed
 # from broker_flows reads it, so the BROKER-* signals are untouched. After the line above so that day is already published. Best-effort.
-vg collect-broker-full --sessions 1 || true
+feed vg collect-broker-full --sessions 1 || true
 # Done-details (HAKA/HAKI) for the WATCHLIST (+ VG_LQ45_TICKERS if set) only - never the whole market (~130 calls per
 # stock-day). Time-boxed by VG_DONE_BUDGET_MINUTES (default 15) so it cannot hold up pass 2 and the digest.
 # Feeds the Aggressor Ratio in pass 2. Best-effort Tier 3; a ticker already stored for the day costs 0 calls.
 T_DONE=$SECONDS
 # --max-pages 400 (default 200) until the recorder-vs-done-details check (`vg compare-flow`) has its verdict: BBCA/BBRI/TLKM run
 # 214-326 pages a day, and a capped day cannot be compared. ~+500 calls/day; set back to the default once decided (CHECKPOINT.md).
-vg collect-done-details --watchlist-only --max-pages 400 || true
+feed vg collect-done-details --watchlist-only --max-pages 400 || true
 echo "-- order-flow harvest took $((SECONDS - T_DONE))s (budget ${VG_DONE_BUDGET_MINUTES:-15} min) --"
 [ "$GATE_OK" -eq 1 ] && { vg compute --backfill "$BACK" "$TODAY" || true; }   # pass 2 — broker signals land
 # Broker inventory (~80 td cum net per broker) for watchlist+holdings — historical
 # feed data for the Transaction/Inventory/Compare charts. Best-effort, Tier 3.
-vg collect-broker-inventory --universe || true
+feed vg collect-broker-inventory --universe || true
 # Rebuild the split/bonus/dividend factors from today's corp_actions (~1 min) so adjusted prices and returns never run on
 # factors that miss a newly announced action (audit 2026-11-07: they were last rebuilt by hand, days behind). Best-effort.
 vg compute-adj || true
@@ -103,7 +137,7 @@ if [ "$(date +%u)" -eq 1 ]; then
   vg digest --weekly || true
 fi
 
-if [ "$(date +%u)" -eq 7 ]; then
+if [ "$(date +%u)" -eq 7 ] && [ "$MODE" != shadow ]; then
   echo "-- Sunday: backup if due (encrypted pg_dump + new raw files -> GitHub Releases; also tried every morning by status.sh) --"
   bash "$VG_HOME/scripts/backup.sh" --if-due || true
   echo "-- Sunday: refresh the stop/target test shown at /risk-test (~3 min, best-effort) --"
@@ -126,7 +160,7 @@ vg remind-verify || true
 # CHECKPOINT.md, once per session, so nothing waiting is forgotten when a work session ended suddenly. Always `|| true`.
 vg remind-checkpoint || true
 
-if [ -n "${VG_HEALTHCHECK_URL:-}" ]; then
+if [ -n "${VG_HEALTHCHECK_URL:-}" ] && [ "$MODE" != shadow ]; then
   # Dead-man's-switch: tells an OUTSIDE service the machine/cron is still alive.
   # Catches "PC/WSL/internet died entirely" (Task Scheduler never even fires this
   # script), which nothing running ON this machine can ever detect about itself.
@@ -138,9 +172,10 @@ fi
 
 echo "----- done $(date -Is) -----"
 
-# After "done" on purpose: the PC is the master, the VPS a read-only copy for the public dashboard (scripts/sync_replica.sh).
-# Unset VG_REPLICA_SSH = no replica. A failed sync never touches tonight's data here; the copy just stays one night older.
-if [ -n "${VG_REPLICA_SSH:-}" ]; then
+# After "done" on purpose: while the PC is the master, the VPS is a read-only copy for the public dashboard (scripts/sync_replica.sh).
+# Unset VG_REPLICA_SSH = no replica (the VPS itself, once it is the master). A failed sync never touches tonight's data here; the copy
+# just stays one night older. Never in shadow mode.
+if [ -n "${VG_REPLICA_SSH:-}" ] && [ "$MODE" != shadow ]; then
   echo "-- replica sync (PC -> VPS) --"
   bash scripts/sync_replica.sh || echo "replica sync FAILED (the VPS keeps its previous copy)"
 fi

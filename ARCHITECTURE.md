@@ -108,7 +108,10 @@ flowchart LR
 | Backup | tiap pagi bila jatuh tempo (6 hari), lewat `status.sh`; juga Minggu di EOD | `scripts/backup.sh --if-due` | `pg_dump` + artefak mentah BARU (inkremental), dienkripsi gpg AES256, ke GitHub release (`backup-*` 8 terakhir; `artifacts-*` tidak pernah dihapus). Kunci `~/.config/vg/backup.key` (simpan salinan di luar PC). Cek ruang drive host (`/mnt/c`) dulu |
 | Uji restore | backup pertama tiap bulan | `scripts/restore_check.sh` | restore ke DB `vg_restore_check` + hitung baris vs live + sampel sha256 arsip; DILEWATI (exit 3, `run_log`) bila drive host kurang dari 2× ukuran DB + 8 GB |
 | Dashboard | selalu hidup | `scripts/serve.sh` → `vg serve` | Port 8787; kata sandi wajib bila dibuka ke jaringan |
-| Salinan VPS | setelah EOD `done` | `scripts/sync_replica.sh` (`--code-only` untuk template) | Hanya bila `VG_REPLICA_SSH` diisi; gagal = VPS tetap pakai salinan sebelumnya |
+| Salinan VPS | setelah EOD `done` | `scripts/sync_replica.sh` (`--code-only` untuk template, `--db NAME` untuk DB lain) | Hanya bila `VG_REPLICA_SSH` diisi; gagal = VPS tetap pakai salinan sebelumnya |
+| Relay IDX rumah | Sen–Jum 19:00–22:30 | Task Windows `VektorGauss-Relay` → `C:\Users\NUC 11ATKC4\vg-relay\relay.ps1` (`ssh -R 127.0.0.1:1080` ke VPS) | VPS memakai `VG_IDX_PROXY=socks5h://127.0.0.1:1080` untuk 5 request IDX/hari; tunnel dibuka ulang bila putus; key khusus dibatasi `permitlisten` |
+| EOD bayangan (VPS) | 19:25 Sen–Jum | `deploy/vps/crontab.shadow` → `VG_EOD_MODE=shadow scripts/eod.sh` ke DB `vektorgauss_shadow` | Tanpa kuota feed, Telegram, backup, replica; dibandingkan pagi hari dengan `scripts/compare_shadow.sh` |
+| Setup server | sekali / idempoten | `scripts/provision_vps.sh user@host [--cron prod\|shadow] [--harden]` | TZ, swap, paket, tuning Postgres, ufw, fail2ban, logrotate, unit systemd/Caddy |
 
 GitHub Actions (`.github/workflows/eod.yml`) tinggal jalur manual: runner self-hosted tidak bisa stabil di WSL2, jadi penjadwal utamanya
 Windows Task Scheduler. `ci.yml` menjalankan tes dan lint.
@@ -123,6 +126,11 @@ compute, Telegram, dan backup jalan di PC. VPS hanya menyajikan dashboard publik
 oleh `scripts/sync_replica.sh` (kode working tree + `data/` + database: dump → restore ke DB baru → tukar nama) yang dipanggil
 `eod.sh` SETELAH baris `done` bila `VG_REPLICA_SSH` diisi; `--code-only` untuk perubahan template (detik). VPS tidak pernah
 mengumpulkan data sendiri (IDX memblokir IP datacenter; jalur `ssh -R` + `VG_IDX_PROXY` sudah terbukti tapi tidak dipakai).
+
+**Arah (revisi 4, 12 Nov 2026): VPS Helipod menjadi master, PC hanya relay IDX + standby.** Hybrid permanen: VPS menjalankan semua
+(kolektor feed/KSEI, compute, Telegram, backup, dashboard); lima request IDX harian keluar lewat IP rumah (baris "Relay IDX rumah" di
+atas). Sampai cutover, VPS menjalankan EOD bayangan; setelah itu `deploy/vps/crontab` menggantikan empat Task PC (EOD, Status,
+DeepBackfill, TradeRecorder). Detail dan rollback: `RENCANA-MIGRASI-VPS.md` revisi 4, `deploy/vps/README.md`.
 
 ## 3. Sumber data dan kolektor
 

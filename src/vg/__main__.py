@@ -70,7 +70,7 @@ def build_parser() -> argparse.ArgumentParser:
     gi.add_argument("--backfill", nargs=2, metavar=("START", "END"), help="inclusive range")
 
     cd_ = sub.add_parser("collect-disclosure",
-                         help="IDX ownership-disclosure filings (>5% + insider) -> disclosure_filings")
+                         help="IDX ownership-disclosure filings (>5%% + insider) -> disclosure_filings")
     gd = cd_.add_mutually_exclusive_group(required=True)
     gd.add_argument("--date", metavar="YYYY-MM-DD", help="one filing day")
     gd.add_argument("--latest", action="store_true", help="the latest confirmed trading day")
