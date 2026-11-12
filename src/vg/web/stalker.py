@@ -29,6 +29,16 @@ DEFAULT_WINDOW = 5
 LIMIT = 20
 _CODE = re.compile(r"^[A-Z]{2}$")
 
+# Every broker code with its house flag and a name. The name comes from ONE aggregate over broker_levels, joined on. It used to be a correlated
+# subquery (`SELECT max(broker_name) FROM broker_levels WHERE broker_code = f.broker_code`) that PostgreSQL ran once per broker code: 99 full
+# scans of a 2.6 GB table, ±200 s on the 4 GB VPS (12 Nov 2026; 1,738 s before the first ANALYZE). The same result now takes ~8 s.
+BROKERS_SQL = (
+    "SELECT g.broker_code, g.foreign_house, n.name "
+    "FROM (SELECT broker_code, bool_or(side_flag = 'F') AS foreign_house FROM broker_flows GROUP BY broker_code) g "
+    "LEFT JOIN (SELECT broker_code, max(broker_name) AS name FROM broker_levels GROUP BY broker_code) n USING (broker_code) "
+    "ORDER BY g.broker_code"
+)
+
 
 def clean_broker(raw: str | None) -> str | None:
     b = (raw or "").strip().upper()
@@ -52,9 +62,7 @@ def load_brokers() -> list[dict]:
     from ..db import connect
 
     with connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT f.broker_code, bool_or(f.side_flag = 'F') AS foreign_house, "
-                    "(SELECT max(l.broker_name) FROM broker_levels l WHERE l.broker_code = f.broker_code) AS name "
-                    "FROM broker_flows f GROUP BY f.broker_code ORDER BY f.broker_code")
+        cur.execute(BROKERS_SQL)
         return [{"code": c, "foreign": bool(fh), "name": n or ""} for c, fh, n in cur.fetchall()]
 
 
