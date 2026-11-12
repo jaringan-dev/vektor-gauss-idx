@@ -19,3 +19,6 @@ data/*
 .idea/
 .DS_Store
 Thumbs.db
+
+# OneDrive/Drive sync scratch folder
+.tmp.driveupload/
