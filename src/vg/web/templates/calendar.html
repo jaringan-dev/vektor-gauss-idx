@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_macros.html" import db_error, disclaimer %}
+{% block title %}Exchange calendar — Vektor Gauss{% endblock %}
+{% block subtitle %}Exchange calendar{% endblock %}
+
+{% block content %}
+  <style>
+    table.cal { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:4px; }
+    table.cal th { text-align:center; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; padding:4px 0; }
+    table.cal td { height:64px; vertical-align:top; padding:6px 8px; border:1px solid var(--glass-edge); border-radius:10px; background:var(--prob-bg); font-size:13px; }
+    table.cal td.off { opacity:.35; }
+    table.cal td.weekend { background:transparent; color:var(--muted); }
+    table.cal td.holiday { background:var(--fail-bg); color:var(--fail-fg); border-color:transparent; }
+    table.cal td.traded { background:var(--ready-bg); color:var(--ready-fg); border-color:transparent; }
+    table.cal td.missing { background:var(--warn-bg); color:var(--warn-fg); border-color:transparent; }
+    table.cal td.today { outline:2px solid var(--accent); outline-offset:1px; }
+    table.cal td b { display:block; font-size:14px; }
+    table.cal td small { display:block; font-size:10.5px; line-height:1.25; margin-top:2px; }
+    .calnav { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px; }
+    .calnav h2 { margin:0 8px; font-size:18px; }
+    @media (max-width:640px) { table.cal td { height:52px; padding:4px; } table.cal td small { display:none; } }
+  </style>
+  {% if error %}
+    {{ db_error(error) }}
+  {% else %}
+    <div class="answer"><span class="q">Is the exchange open today, and when is the next closed day?</span>
+      {% if v.open_today %}<b>Today ({{ v.today }}) the exchange is expected to be open.</b>{% else %}<b>Today ({{ v.today }}) the exchange is closed.</b>{% endif %}
+      {% if v.next_closed %}Next closed weekday: <b>{{ v.next_closed.d }} ({{ v.next_closed.weekday }}), {{ v.next_closed.name }}</b>{% if v.next_closed.in_days %}, in {{ v.next_closed.in_days }} day{{ '' if v.next_closed.in_days == 1 else 's' }}{% endif %}.
+      {% elif v.year_loaded %}No more closed weekdays are announced for {{ v.year }}.{% endif %}
+    </div>
+
+    {% if not v.year_loaded %}
+    <div class="panel"><p class="note"><b>The {{ v.year }} holiday calendar is not loaded yet.</b> Only weekends are marked closed for this year, so a real holiday would still look open.
+      The exchange announces the next year's closed days late in the year; the dates are added here only after they are checked against that announcement.</p></div>
+    {% endif %}
+
+    <div class="panel">
+      <div class="calnav">
+        <a class="fchip" href="?month={{ v.prev }}" aria-label="Previous month">‹ Prev</a>
+        <h2>{{ v.title }}</h2>
+        <a class="fchip" href="?month={{ v.next }}" aria-label="Next month">Next ›</a>
+        <a class="fchip" href="?month={{ v.this }}">This month</a>
+      </div>
+      <table class="cal" aria-label="Calendar of {{ v.title }}">
+        <thead><tr>{% for w in v.weekdays %}<th scope="col">{{ w }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for week in v.weeks %}<tr>{% for c in week %}
+          <td class="{{ c.state }}{{ '' if c.in_month else ' off' }}{{ ' today' if c.today else '' }}"{% if c.name %} title="{{ c.name }}"{% endif %}>
+            <b>{{ c.n }}</b>{% if c.state == 'holiday' %}<small>{{ c.name }}</small>{% elif c.state == 'missing' %}<small>no session recorded</small>{% endif %}
+          </td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+      <ul class="legend" aria-label="Colour key">
+        <li><span class="sw" style="background:var(--ready-bg);color:var(--ready-fg)">&nbsp;</span>Traded (we have the session)</li>
+        <li><span class="sw" style="background:var(--fail-bg);color:var(--fail-fg)">&nbsp;</span>Closed: holiday or joint leave</li>
+        <li><span class="sw" style="background:var(--prob-bg)">&nbsp;</span>Weekday, expected open</li>
+        <li><span class="sw" style="background:var(--warn-bg);color:var(--warn-fg)">&nbsp;</span>Past weekday with no session and no announced holiday</li>
+      </ul>
+      <p class="note">{{ v.month_open }} open and {{ v.month_closed }} closed weekday{{ '' if v.month_closed == 1 else 's' }} in {{ v.title }}.
+        {% if v.gaps %}<b>Check:</b> {{ v.gaps|length }} past weekday{{ '' if v.gaps|length == 1 else 's' }} without a recorded session ({{ v.gaps|join(', ') }}): either a missing holiday in the calendar or a gap in our data.{% endif %}</p>
+    </div>
+
+    <div class="panel">
+      <h2>Closed weekdays in {{ v.year }}</h2>
+      {% if v.year_rows %}
+      <table class="sticky" aria-label="Closed weekdays">
+        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Day</th><th scope="col" style="text-align:left">Holiday</th><th scope="col" style="text-align:left">Kind</th><th scope="col">Status</th></tr></thead>
+        <tbody>{% for r in v.year_rows %}
+          <tr><td style="text-align:left"><b>{{ r.d }}</b></td><td style="text-align:left">{{ r.weekday }}</td><td style="text-align:left">{{ r.name }}</td><td style="text-align:left">{{ r.kind }}</td>
+            <td>{% if r.past %}past{% elif r.in_days == 0 %}today{% else %}in {{ r.in_days }} day{{ '' if r.in_days == 1 else 's' }}{% endif %}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+      {% else %}<p class="note">No closed weekdays are loaded for {{ v.year }}.</p>{% endif %}
+      <p class="wide-note">Dates: the closed days announced by the exchange (national holidays and joint leave from the three-minister decree, plus the exchange's own closed day on 31 December).
+        Names are shown for reading only. A holiday the government adds later is added by hand. "Traded" comes from our own price data{% if v.first_traded %}, which starts {{ v.first_traded }} ({{ v.n_traded }} sessions){% endif %}.</p>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block footer %}
+  {{ disclaimer() }}
+{% endblock %}

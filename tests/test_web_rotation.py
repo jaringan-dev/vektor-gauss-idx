@@ -205,13 +205,13 @@ def test_an_extreme_item_is_drawn_at_the_edge_with_a_dashed_ring_and_does_not_fl
     items.append({"label": "WILD", "short": "WILD", "quad": "Outperform", "pts": [(100.0, 100.0), (180.0, 140.0)]})
     svg = charts.rotation_chart(items, 4)
     assert "1 beyond the scale (dashed ring)" in svg and "(beyond the scale)" in svg and 'stroke-dasharray="2 2"' in svg
-    assert 'font-weight="600">Outperform' in svg
+    assert 'font-weight="700" font-size="12" stroke="var(--panel)" stroke-width="3" paint-order="stroke">Outperform' in svg
 
 
 def test_labels_are_nudged_apart_when_heads_coincide():
     items = [{"label": f"A{i}", "short": f"AAA{i}", "quad": "Improving", "pts": [(99.0, 100.5)] * 3} for i in range(4)]
     svg = charts.rotation_chart(items, 3)
-    ys = sorted(float(m) for m in re.findall(r'<text x="[\d.]+" y="([\d.]+)" font-size="10"', svg))
+    ys = sorted(float(m) for m in re.findall(r'<text x="[\d.]+" y="([\d.]+)" font-size="11"', svg))
     assert len(ys) == 4 and all(b - a >= 9 for a, b in itertools.pairwise(ys))
 
 

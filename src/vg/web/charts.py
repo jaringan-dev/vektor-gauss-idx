@@ -752,3 +752,40 @@ def inventory_chart(days: list[date], lines: list[dict], closes: list[float | No
             f"{len(days)} sessions, {days[0].isoformat()} to {days[-1].isoformat()}" + (", with the closing price underneath. " if len(prices) >= 2 else ". ") +
             f"Net buyers: {buyers or 'none'}. Net sellers: {sellers or 'none'}. The table below the chart lists the same figures.")
     return _svg(uid, p_bottom + PAD_B, "Broker inventory", desc, "".join(body), width)
+
+
+# ---- one index: a plain line of closes --------------------------------------------------------------------------------------
+def index_line(days: list[date], closes: list[float], *, width: int = W, height: int = 300, uid: str = "idx", tips: bool = True) -> str | None:
+    """Daily closes of one index as a line over a faint area. Green when it ends above where it began, red when below (never colour
+    alone: the page prints the signed change too). None when there are fewer than two points."""
+    n = len(closes)
+    if n < 2 or n != len(days):
+        return None
+    left, right, top, bottom = 56, 12, 12, 26
+    pw, ph = width - left - right, height - top - bottom
+    lo, hi = min(closes), max(closes)
+    pad = (hi - lo) * 0.06 or hi * 0.01 or 1.0
+    lo, hi = lo - pad, hi + pad
+    sy = _scale(lo, hi, top, top + ph)
+    xs = [left + i * pw / (n - 1) for i in range(n)]
+    col = "var(--pos)" if closes[-1] >= closes[0] else "var(--neg)"
+    body = []
+    for i in range(5):                                                         # 5 horizontal guide lines with their level
+        v = lo + (hi - lo) * i / 4
+        y = sy(v)
+        body.append(f'<line x1="{left}" x2="{left + pw}" y1="{y:.1f}" y2="{y:.1f}" stroke="var(--border)" stroke-dasharray="2 4"/>'
+                    f'<text x="{left - 6}" y="{y + 3:.1f}" text-anchor="end" fill="var(--muted)">{v:,.0f}</text>')
+    for x, label in _month_ticks(days, xs):
+        body.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{top}" y2="{top + ph}" stroke="var(--border)" stroke-dasharray="2 4" opacity=".6"/>'
+                    f'<text x="{x:.1f}" y="{top + ph + 15}" text-anchor="middle" fill="var(--muted)">{escape(label)}</text>')
+    pts = " ".join(f"{x:.1f},{sy(c):.1f}" for x, c in zip(xs, closes))
+    body.append(f'<polygon points="{left},{top + ph} {pts} {left + pw},{top + ph}" fill="{col}" opacity=".10"/>'
+                f'<polyline points="{pts}" fill="none" stroke="{col}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>')
+    tip = f"<title>{days[-1].isoformat()}: {closes[-1]:,.2f}</title>" if tips else ""
+    body.append(f'<circle cx="{xs[-1]:.1f}" cy="{sy(closes[-1]):.1f}" r="4" fill="{col}" stroke="var(--panel)" stroke-width="2">{tip}</circle>')
+    lx, anchor = (xs[-1] - 8, "end") if xs[-1] - 70 > left else (xs[-1] + 8, "start")
+    body.append(f'<text x="{lx:.1f}" y="{max(top + 10, sy(closes[-1]) - 9):.1f}" text-anchor="{anchor}" font-weight="600" fill="var(--fg)" '
+                f'stroke="var(--panel)" stroke-width="3" paint-order="stroke">{closes[-1]:,.2f}</text>')
+    desc = (f"Daily closes from {days[0].isoformat()} to {days[-1].isoformat()}: {closes[0]:,.2f} to {closes[-1]:,.2f}, "
+            f"low {min(closes):,.2f}, high {max(closes):,.2f}.")
+    return _svg(uid, height, "Index history", desc, "".join(body), width)

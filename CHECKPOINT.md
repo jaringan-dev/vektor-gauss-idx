@@ -6,6 +6,11 @@ Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: 
 
 ---
 
+### ▶ HALAMAN BARU ALA SECTORS.APP + PERBAIKAN TAMPILAN — 12 Nov malam (rencana: ~/.claude/plans/saya-ingin-tambahan-informasi-fancy-planet.md)
+- SUDAH di GitHub+VPS: `b40b951` (CSS form filter seragam) dan `463718a` (grafik /rotation terbaca). TEMUAN SETELAHNYA (belum di VPS): (1) `b40b951` memberi `outline:none` pada fokus form = melanggar tes a11y -> dihapus di kerja tak ter-commit; (2) route `/rotation` masih `tail="8"` sehingga default ekor 5 tak berlaku -> dipakai `rotmod.TAIL_DEFAULT`; (3) tes rotasi menjaga markup lama -> diperbarui.
+- Kerja TAK TER-COMMIT di Windows (3 halaman baru, tes 1513+ lulus di WSL via salinan /tmp/vgtest): `/calendar` (`web/tradingcal.py`, nama libur 2026 dari ingatan SKB 3 Menteri — TANGGAL dari `tradeflow.NON_TRADING_DAYS`), `/indices` (`web/indices.py` + `charts.index_line`, 57 indeks dikelompokkan, indeks berhenti dipisah, TANPA konstituen), `/market` (`web/market.py`, pakai movers + 4 feed; TANPA IPO). Tes: `tests/test_web_{tradingcal,indices,market}.py`; ARCHITECTURE.md + wiring diperbarui.
+- BELUM: `/groups` (tak ada sumber gratis resmi; butuh daftar kurasi dari user — jangan dikarang); kalender 2027 (tunggu pengumuman BEI, jangan menebak); commit/push/deploy ke Helipod (izin user; hindari jendela EOD 19:15-±21:30).
+
 ## 2026-11-12 (Kamis)
 
 ### ✅ DEPLOY PR #4 + #5 KE HELIPOD + SINKRON REPO — 12 Nov ±11:00-11:20 (atas permintaan user)

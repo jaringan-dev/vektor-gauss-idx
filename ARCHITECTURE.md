@@ -222,6 +222,9 @@ membandingkannya dengan baris DB yang berasal dari byte itu (`raw_sha`) — hany
 | Top movers | `/movers` | `movers.py`; `price_bars`. Juga di halaman depan `/`: pita berjalan + 5 kartu top-3 (`movers.tape()`; gainer/loser hanya likuid, value/volume/freq hanya pasar reguler; EOD, bisa dijeda, diam untuk reduced-motion; cache sama dengan `/movers`, gagal = hanya pita yang hilang) |
 | Top rankings | `/ranking` | `listing.py` |
 | Sector rotation | `/rotation` | `rotation.py` |
+| Market | `/market` | `market.py` (memakai `movers.py`); `index_bars`, `price_bars`, `disclosure_filings`, `trading_halts`, `corp_actions`, `hsc_events`; IPO/listing baru belum ada feed |
+| Indices | `/indices` | `indices.py`; `index_bars` (1d/1w/1m/YTD dihitung dari close sendiri; indeks yang berhenti dipisah; konstituen indeks TIDAK ada di data) |
+| Exchange calendar | `/calendar` | `tradingcal.py` (holiday dates from `tradeflow.NON_TRADING_DAYS`, sessions from `trading_calendar`) |
 | Track record | `/track-record`, `/eval` | `edge.py`, `status.py`; `signal_log` |
 | Stop dan target | `/risk-test` | `risk_eval.py` |
 | Apakah edge nyata | `/research` | `research.py` |

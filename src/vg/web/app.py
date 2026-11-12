@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
@@ -25,7 +26,7 @@ from .. import status as sysstatus
 from ..config import CONFIG
 from ..db import connect
 from . import charts, coverage as cov
-from . import edge, eodlog, freshness, fmt, glossary, home as homemod, listing, movers as moversmod, rotation as rotmod, runlog, watchlist as watchlistmod
+from . import edge, eodlog, freshness, fmt, glossary, home as homemod, indices as indicesmod, listing, market as marketmod, movers as moversmod, rotation as rotmod, runlog, tradingcal, watchlist as watchlistmod
 from . import balance as balancemod, inventory as inventorymod, runtrade as runtrademod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from .auth import AuthMiddleware
 from . import status as gate
@@ -48,6 +49,7 @@ _NAV = [
     {"title": "Overview", "items": [
         {"key": "home", "label": "Screener", "href": "/", "icon": "📊"},
         {"key": "today", "label": "Today", "href": "/today", "icon": "☀️"},
+        {"key": "market", "label": "Market", "href": "/market", "icon": "🏛️"},
     ]},
     {"title": "Patterns", "items": [
         {"key": "tracker", "label": "Track record", "href": "/track-record", "icon": "📈"},
@@ -60,6 +62,7 @@ _NAV = [
         {"key": "ranking", "label": "Top rankings", "href": "/ranking", "icon": "🏆"},
         {"key": "runtrade", "label": "Running trade", "href": "/running-trade", "icon": "⚡"},
         {"key": "rotation", "label": "Sector rotation", "href": "/rotation", "icon": "🔄"},
+        {"key": "indices", "label": "Indices", "href": "/indices", "icon": "📉"},
     ]},
     {"title": "Analysis", "items": [
         {"key": "balance", "label": "Balance position", "href": "/balance", "icon": "🧮"},
@@ -68,6 +71,7 @@ _NAV = [
         {"key": "inventory", "label": "Broker inventory", "href": "/inventory", "icon": "📦"},
     ]},
     {"title": "Data", "items": [
+        {"key": "calendar", "label": "Exchange calendar", "href": "/calendar", "icon": "📅"},
         {"key": "health", "label": "System health", "href": "/health", "icon": "⚙️"},
         {"key": "coverage", "label": "Coverage & gaps", "href": "/coverage", "icon": "🗺️"},
     ]},
@@ -87,7 +91,7 @@ _TOP_NAV = [
 ]
 # active_page (the sidebar key) -> top-bar section. A route can override it with ctx["section"] (the stock page does).
 _SECTION = {"home": "screener", "today": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "runtrade": "screener",
-            "rotation": "screener",
+            "rotation": "screener", "calendar": "screener", "indices": "screener", "market": "screener",
             "balance": "stock", "seasonality": "stock", "stalker": "stock", "inventory": "stock",
             "tracker": "eval", "risk": "eval", "research": "eval", "health": "system", "coverage": "system"}
 
@@ -428,7 +432,7 @@ _ROTATION_CACHE = TTLCache(ttl_seconds=600)
 
 
 @app.get("/rotation", response_class=HTMLResponse)
-def rotation(sector: str = "", freq: str = "daily", tail: str = "8", fresh: bool = False) -> HTMLResponse:
+def rotation(sector: str = "", freq: str = "daily", tail: str = str(rotmod.TAIL_DEFAULT), fresh: bool = False) -> HTMLResponse:
     """Relative rotation chart: every sector against the market, or one sector's most liquid stocks against its index."""
     p = rotmod.clean({"sector": sector, "freq": freq, "tail": tail})
     ctx: dict = {"active_page": "rotation", "error": None, "v": None, "p": p, "chips": rotmod.chips(p),
@@ -440,6 +444,55 @@ def rotation(sector: str = "", freq: str = "daily", tail: str = "8", fresh: bool
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
     return _render("rotation.html", ctx)
+
+
+_MARKET_CACHE = TTLCache(ttl_seconds=120)
+
+
+@app.get("/market", response_class=HTMLResponse)
+def market() -> HTMLResponse:
+    """The day in the market: Composite, breadth, leaders, corporate actions and the latest exchange notices."""
+    ctx: dict = {"active_page": "market", "error": None, "v": None}
+    try:
+        raw, _wall, _hit = _MARKET_CACHE.get_or_compute(("market",), marketmod.load)
+        ctx["v"] = marketmod.build_view(raw)
+    except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
+        ctx["error"] = f"{type(exc).__name__}: {exc}"
+    return _render("market.html", ctx)
+
+
+_INDICES_CACHE = TTLCache(ttl_seconds=300)
+
+
+@app.get("/indices", response_class=HTMLResponse)
+def indices(group: str = "", sort: str = "", code: str = "", range: str = "") -> HTMLResponse:  # noqa: A002 — `range` is the public query-string name
+    """Every IDX index we collect, grouped, with 1d / 1w / 1m / year-to-date change; one index's history on request."""
+    p = indicesmod.clean({"group": group, "sort": sort, "code": code, "range": range})
+    ctx: dict = {"active_page": "indices", "error": None, "v": None}
+    try:
+        raw, _wall, _hit = _INDICES_CACHE.get_or_compute(("indices", p["code"], p["range"]),
+                                                         lambda: indicesmod.load(p["code"], indicesmod.RANGES[p["range"]]))
+        ctx["v"] = indicesmod.build_view(raw, p)
+    except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
+        ctx["error"] = f"{type(exc).__name__}: {exc}"
+    return _render("indices.html", ctx)
+
+
+_CALENDAR_CACHE = TTLCache(ttl_seconds=300)
+
+
+@app.get("/calendar", response_class=HTMLResponse)
+def exchange_calendar(month: str = "") -> HTMLResponse:
+    """Exchange calendar: announced closed days, days that really traded, and the days still expected to be open."""
+    today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    p = tradingcal.clean({"month": month}, today)
+    ctx: dict = {"active_page": "calendar", "error": None, "v": None}
+    try:
+        raw, _wall, _hit = _CALENDAR_CACHE.get_or_compute(("traded", p["month"].year), lambda: tradingcal.load(date(p["month"].year - 1, 1, 1)))
+        ctx["v"] = tradingcal.build_view(raw, p, today)
+    except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
+        ctx["error"] = f"{type(exc).__name__}: {exc}"
+    return _render("calendar.html", ctx)
 
 
 @app.get("/screener", response_class=HTMLResponse)

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chart, db_error, disclaimer %}
+{% block title %}Indices — Vektor Gauss{% endblock %}
+{% block subtitle %}Indices{% endblock %}
+
+{% block content %}
+  {% if error %}
+    {{ db_error(error) }}
+  {% elif not v or v.empty %}
+    <div class="panel"><h2>No index data yet</h2><p class="note">There are no rows in <code>index_bars</code>. Run <code>vg collect-index</code> first.</p></div>
+  {% else %}
+    <div class="answer"><span class="q">How are the market's indices doing, and which group is leading?</span>
+      {% if v.comp %}The Jakarta Composite closed at <b>{{ '{:,.2f}'.format(v.comp.last) }}</b> ({{ v.comp.cells.d1.t }} on the day, {{ v.comp.cells.ytd.t }} so far this year) on {{ v.latest }}.{% endif %}
+      {{ v.n_live }} indices are listed below, grouped by what they measure. Changes are worked out from each index's own closes. This describes the past; it is not a forecast.</div>
+
+    {% if v.detail %}
+    <div class="panel" id="detail">
+      {% if v.detail.missing %}
+        <h2>{{ v.detail.code }}</h2><p class="note">No history is available for this code.</p>
+      {% else %}
+        {% set d = v.detail %}
+        <h2>{{ d.code }}{% if d.name %}: {{ d.name }}{% endif %} <span class="note" style="font-weight:400">· {{ d.group }}</span></h2>
+        <p class="chips" aria-label="Range">{% for c in v.ranges %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}#detail"{% if c.on %} aria-pressed="true"{% endif %}>{{ c.label }}</a>{% endfor %}
+          <a class="fchip" href="{{ v.close_href }}">Close</a></p>
+        {{ chart(d.chart, d.chart_m) }}
+        <p class="note">{{ d.start }} to {{ d.end }} ({{ d.n }} sessions): <b class="{{ d.span.c }}">{{ d.span.t }}</b> over the period · low {{ '{:,.2f}'.format(d.lo) }} · high {{ '{:,.2f}'.format(d.hi) }}
+          · last {{ '{:,.2f}'.format(d.row.last) }} · {{ d.row.n or '?' }} stocks in the index.</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="panel">
+      <h2>All indices</h2>
+      <p class="chips" aria-label="Group">{% for c in v.chips %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}"{% if c.on %} aria-pressed="true"{% endif %}>{{ c.label }}</a>{% endfor %}</p>
+      <p class="note">Sorted by {{ v.sort_label|lower }}. Click a column title to sort by it (biggest first); click an index for its history.</p>
+      <table class="sticky" aria-label="Indices">
+        <thead><tr><th scope="col" style="text-align:left"><a href="{{ v.heads[0].href }}">Index</a></th>
+          {% for h in v.heads[1:] %}<th scope="col"><a href="{{ h.href }}"{% if h.on %} aria-current="true"{% endif %}>{{ h.label }}</a></th>{% endfor %}<th scope="col">Stocks</th></tr></thead>
+        <tbody>{% for r in v.rows %}
+          <tr><td style="text-align:left"><b><a class="tk" href="{{ r.href }}#detail">{{ r.code }}</a></b>{% if r.name %} <span class="note">{{ r.name }}</span>{% endif %}</td>
+            <td>{{ '{:,.2f}'.format(r.last) }}</td>
+            {% for k in ('d1', 'w1', 'm1', 'ytd') %}<td class="{{ r.cells[k].c }}">{{ r.cells[k].t }}</td>{% endfor %}
+            <td>{{ r.value_t }}</td><td>{{ r.n or '' }}</td></tr>
+        {% else %}<tr><td colspan="8" class="note">No index in this group.</td></tr>{% endfor %}</tbody>
+      </table>
+      {% if v.stopped %}<p class="wide-note"><b>Stopped indices</b> (the exchange no longer publishes them; last bar shown): {% for r in v.stopped %}{{ r.code }} ({{ r.date }}){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+      <p class="wide-note">Source: the exchange's daily index summary, one row per index per session. "Traded value" is the value traded in the index's stocks that day. 1 week = 5 sessions back, 1 month = 21 sessions back,
+        year to date = since the last close of last year. The list of stocks inside each index is not part of our data and is not shown.</p>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block footer %}
+  {{ disclaimer() }}
+{% endblock %}
