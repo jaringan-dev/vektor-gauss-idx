@@ -578,18 +578,18 @@ _ROT_CORNERS = (("Improving", 0, 0), ("Outperform", 1, 0), ("Underperform", 0, 1
 
 
 def _rot_half(devs: list[float]) -> float:
-    """Half-range of an axis around 100: the 85th percentile of the deviations plus a margin, never below 1 point, so a few wild
+    """Half-range of an axis around 100: the 97th percentile of the deviations plus a margin, never below 1 point, so a few wild
     items cannot flatten the crowd near the centre (they are drawn at the edge, dashed, and their real values stay in the table)."""
     devs = sorted(devs)
-    return max(devs[min(len(devs) - 1, int(len(devs) * 0.85))] * 1.15, 1.0) if devs else 1.0
+    return max(devs[min(len(devs) - 1, int(len(devs) * 0.97))] * 1.18, 1.0) if devs else 1.0
 
 
-def rotation_chart(items: list[dict], tail: int, *, width: int = W, height: int = 400, uid: str = "rot", tips: bool = True) -> str | None:
+def rotation_chart(items: list[dict], tail: int, *, width: int = W, height: int = 460, uid: str = "rot", tips: bool = True) -> str | None:
     """items: [{label, short?, quad, pts: [(ratio, momentum), ...] oldest first}]. The last point of each tail is its head.
     Quadrant words sit in the corners and each head carries its name, so direction is never colour alone."""
     if not items:
         return None
-    left, right, top, bottom = 36, 10, 14, 30
+    left, right, top, bottom = 46, 14, 16, 38
     pw, ph = width - left - right, height - top - bottom
     hx = _rot_half([abs(x - 100) for it in items for x, _y in it["pts"]])
     hy = _rot_half([abs(y - 100) for it in items for _x, y in it["pts"]])
@@ -600,9 +600,10 @@ def rotation_chart(items: list[dict], tail: int, *, width: int = W, height: int 
     for word, rt, bt in _ROT_CORNERS:                                         # faint quadrant tint + the corner word
         x0, y0 = (cx if rt else left), (cy if bt else top)
         w, h = (left + pw - cx) if rt else (cx - left), (top + ph - cy) if bt else (cy - top)
-        body.append(f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{ROT_COLOR[word]}" opacity=".07"/>'
+        body.append(f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{ROT_COLOR[word]}" opacity=".09"/>'
                     f'<text x="{(left + pw - 6) if rt else (left + 6):.1f}" y="{(top + ph - 6) if bt else (top + 13):.1f}" '
-                    f'text-anchor="{"end" if rt else "start"}" fill="{ROT_COLOR[word]}" font-weight="600">{word}</text>')
+                    f'text-anchor="{"end" if rt else "start"}" fill="{ROT_COLOR[word]}" font-weight="700" font-size="12" '
+                    f'stroke="var(--panel)" stroke-width="3" paint-order="stroke">{word}</text>')
     body.append(f'<rect x="{left}" y="{top}" width="{pw}" height="{ph}" fill="none" stroke="var(--border)"/>'
                 f'<line x1="{cx:.1f}" x2="{cx:.1f}" y1="{top}" y2="{top + ph}" stroke="var(--muted)"/>'
                 f'<line x1="{left}" x2="{left + pw}" y1="{cy:.1f}" y2="{cy:.1f}" stroke="var(--muted)"/>')
@@ -616,20 +617,24 @@ def rotation_chart(items: list[dict], tail: int, *, width: int = W, height: int 
     heads, clipped = [], 0
     for it in items:                                                          # tails first, so heads and names sit on top
         xy = [(px(x), py(y)) for x, y in it["pts"]]
-        body.append(f'<polyline points="{" ".join(f"{a:.1f},{b:.1f}" for a, b in xy)}" fill="none" stroke="var(--muted)" stroke-width="1.2" opacity=".7"/>')
-        for a, b in xy[:-1]:
-            body.append(f'<circle cx="{a:.1f}" cy="{b:.1f}" r="1.8" fill="var(--muted)" opacity=".7"/>')
+        col, n = ROT_COLOR[it["quad"]], len(xy)
+        for i in range(n - 1):                                                # older segments fainter and thinner: the direction reads at a glance
+            f = i / max(n - 2, 1)
+            body.append(f'<line x1="{xy[i][0]:.1f}" y1="{xy[i][1]:.1f}" x2="{xy[i + 1][0]:.1f}" y2="{xy[i + 1][1]:.1f}" stroke="{col}" '
+                        f'stroke-width="{1.0 + 1.6 * f:.1f}" stroke-linecap="round" opacity="{0.22 + 0.55 * f:.2f}"/>')
+        for i, (a, b) in enumerate(xy[:-1]):
+            body.append(f'<circle cx="{a:.1f}" cy="{b:.1f}" r="{1.6 + 1.4 * i / max(n - 2, 1):.1f}" fill="{col}" opacity="{0.3 + 0.5 * i / max(n - 2, 1):.2f}"/>')
         hxv, hyv = it["pts"][-1]
         off = abs(hxv - 100) > hx or abs(hyv - 100) > hy
         clipped += off
         tip = (f'<title>{escape(it["label"])}: RS-Ratio {hxv:.1f}, RS-Momentum {hyv:.1f} · {it["quad"]}{" (beyond the scale)" if off else ""}</title>'
                if tips else "")
         extra = ' stroke="var(--fg)" stroke-dasharray="2 2"' if off else ' stroke="var(--panel)"'
-        body.append(f'<circle cx="{xy[-1][0]:.1f}" cy="{xy[-1][1]:.1f}" r="4.6" fill="{ROT_COLOR[it["quad"]]}"{extra} stroke-width="1.5">{tip}</circle>')
+        body.append(f'<circle cx="{xy[-1][0]:.1f}" cy="{xy[-1][1]:.1f}" r="5.6" fill="{ROT_COLOR[it["quad"]]}"{extra} stroke-width="2">{tip}</circle>')
         heads.append((xy[-1][0], xy[-1][1], it.get("short") or it["label"]))
     placed: list[tuple[float, float, float]] = []                             # (x, y, width) of labels already drawn
     for x, y, name in sorted(heads, key=lambda h: h[1]):
-        w = 6.2 * len(name)
+        w = 7.0 * len(name)
         lx = x + 7 if x + 7 + w < left + pw else x - 7 - w                    # flip to the left of the dot near the right edge
         ly = y - 6
         for dy in (0, 11, -11, 22, -22, 33, -33):
@@ -637,8 +642,8 @@ def rotation_chart(items: list[dict], tail: int, *, width: int = W, height: int 
                 ly += dy
                 break
         placed.append((lx, ly, w))
-        body.append(f'<text x="{lx:.1f}" y="{max(top + 10, min(top + ph - 3, ly)):.1f}" font-size="10" fill="var(--fg)" stroke="var(--panel)" '
-                    f'stroke-width="3" paint-order="stroke">{escape(name)}</text>')
+        body.append(f'<text x="{lx:.1f}" y="{max(top + 10, min(top + ph - 3, ly)):.1f}" font-size="11" font-weight="600" fill="var(--fg)" stroke="var(--panel)" '
+                    f'stroke-width="3.5" paint-order="stroke">{escape(name)}</text>')
     if clipped:
         body.append(f'<text x="{left + pw / 2:.1f}" y="{top + 12}" text-anchor="middle" fill="var(--muted)">{clipped} beyond the scale (dashed ring); see the table</text>')
     counts = {q: sum(1 for it in items if it["quad"] == q) for q in ROT_COLOR}

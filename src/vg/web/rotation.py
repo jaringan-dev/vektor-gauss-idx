@@ -44,7 +44,7 @@ def sector_label(name: str) -> str:
 FREQS = ("daily", "weekly")
 # bars in each moving average, per frequency: (RS-Ratio window, RS-Momentum window)
 WINDOWS = {"daily": (20, 10), "weekly": (10, 5)}
-TAIL_DEFAULT, TAIL_MIN, TAIL_MAX = 8, 3, 15
+TAIL_DEFAULT, TAIL_MIN, TAIL_MAX = 5, 3, 15
 MAX_STOCKS = 25                       # the most liquid stocks of a sector; more than that is unreadable
 LIQUID_AVG_VALUE = listing.LIQUID_VALUE_IDR
 HISTORY_DAYS = 330                    # calendar days of prices read; weekly bars need about 23 weeks
