@@ -163,6 +163,15 @@ vg remind-verify || true
 # CHECKPOINT.md, once per session, so nothing waiting is forgotten when a work session ended suddenly. Always `|| true`.
 vg remind-checkpoint || true
 
+# Is each pattern's edge more than luck, and does it clear costs? (audit 2026-11-12: market-excess, winsorized, episodes only,
+# block-bootstrap CI, BH q over every pattern x horizon, rolling portfolio and drawdown.) Writes only the analysis_snapshot row
+# `edge_inference_v1` that /track-record reads (~2 min on the VPS, 124 s measured). AFTER everything the owner waits for (digest,
+# status report) and before the dead-man's-switch ping; `timeout` + `nice` + `|| true` so it can never hold EOD up or fail it.
+if [ "$MODE" != shadow ]; then
+  echo "-- edge inference snapshot (/track-record) --"
+  nice -n 10 timeout 1200 vg edge-inference --reps 1000 --save > /dev/null || echo "edge-inference FAILED or timed out (the page keeps the previous snapshot)"
+fi
+
 if [ -n "${VG_HEALTHCHECK_URL:-}" ] && [ "$MODE" != shadow ]; then
   # Dead-man's-switch: tells an OUTSIDE service the machine/cron is still alive.
   # Catches "PC/WSL/internet died entirely" (Task Scheduler never even fires this

@@ -30,6 +30,17 @@ def test_no_script_still_targets_the_dead_repo():
         assert DEAD_REPO not in _code(p), p.name
 
 
+def test_eod_refreshes_the_edge_inference_snapshot_last_and_never_blocks_or_fails_the_run():
+    text = (ROOT / "scripts" / "eod.sh").read_text(encoding="utf-8")
+    i = text.index("vg edge-inference")
+    block = text[text.rindex("if [", 0, i):text.index("fi\n", i)]
+    assert 'MODE" != shadow' in block                                        # shadow has no side effects
+    assert "nice -n 10 timeout 1200 vg edge-inference --reps 1000 --save" in block and "||" in block   # bounded, low priority, best-effort
+    assert text.index("vg digest || true") < i                               # nothing the owner waits for is delayed by it
+    assert text.index("vg status --telegram --kind evening") < i
+    assert i < text.index('-n "${VG_HEALTHCHECK_URL:-}"') and i < text.index("----- done")   # inside the run, before the ping and the "done" line
+
+
 def test_sunday_block_also_refreshes_the_stop_target_snapshot_without_ever_failing_eod():
     text = (ROOT / "scripts" / "eod.sh").read_text(encoding="utf-8")
     sunday = text[text.index('-eq 7 ]'):text.index("vg digest || true")]

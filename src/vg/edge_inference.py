@@ -213,6 +213,17 @@ def load_snapshot():
     return (row[0], row[1]) if row else None
 
 
+def snapshot_stamp() -> str:
+    """When the saved snapshot was written ('' if none): a cheap change token, so a page cache can tell that a new snapshot has
+    landed even though the tables it also watches did not move."""
+    from .db import connect
+
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT computed_at FROM analysis_snapshot WHERE name = %s", (SNAPSHOT_NAME,))
+        row = cur.fetchone()
+    return str(row[0]) if row else ""
+
+
 def format_portfolio(payload: dict, scope: str = "all") -> str:
     """The rolling-portfolio results as text: one line per pattern and horizon."""
     f = lambda x: "    n/a" if x is None else f"{x * 100:+6.1f}%"  # noqa: E731

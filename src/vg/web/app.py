@@ -395,7 +395,7 @@ def forward_tracker(fresh: bool = False, scope: str = "all") -> HTMLResponse:
             from .. import edge_inference
 
             snap, _w, _h = _EVAL_CACHE.get_or_compute(("edge-inference",), lambda: edge_inference.load_snapshot() or (None, None),
-                                                      version=_eval_version(), fresh=fresh)
+                                                      version=(_eval_version(), edge_inference.snapshot_stamp()), fresh=fresh)
             scope = "liquid" if scope == "liquid" else "all"
             payload, computed = snap
             ctx["edge_inf"] = edge.inference_view(payload, scope, order=[r["tag"] for r in ctx["insample"]])
