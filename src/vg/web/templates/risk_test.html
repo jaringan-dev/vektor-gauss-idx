@@ -140,6 +140,51 @@
     {% endif %}
     {% endif %}
 
+    {% if grid %}
+    <div class="panel" id="grid">
+      <h2>Does any stop, target or holding period rescue it? (sensitivity grid)</h2>
+      <p class="note">The same rule replayed on <i>every</i> stock (no pattern at all), every {{ grid.sample }}th session of each, for four stop distances and three holding periods, with the hold and the 1R / 2R / 3R targets, after the {{ grid.cost }} cost.
+        A rule cannot make money out of a market with no edge, so if no cell is above zero the problem is not where the stop and target sit. Stops more than 25% away are skipped, so the number of trades differs between rows.</p>
+      <p><b>{{ grid.n_pos }}</b> of the {{ grid.n_cells }} cells are above zero after costs; the best is <b>{{ grid.best.t }}</b> ({{ grid.best.k }} ATR stop, {{ grid.best.h }} sessions, {{ grid.best.label }}).</p>
+      <p class="scrollhint">Swipe the table sideways to see every column →</p>
+      <table class="sticky" aria-label="Sensitivity grid">
+        <thead><tr><th scope="col" style="text-align:left">Stop</th><th scope="col">Open for</th><th scope="col">Trades</th>{% for l in grid.labels %}<th scope="col">{{ l }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for r in grid.rows %}{% for c in r.cells %}
+          <tr><td style="text-align:left">{% if loop.first %}{{ r.k }} × ATR{% endif %}</td><td>{{ c.h }} sessions</td><td>{{ '{:,}'.format(c.n) }}</td>
+            {% for x in c.cells %}<td class="{{ x.c }}">{{ x.t }}</td>{% endfor %}</tr>
+          {% endfor %}{% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    {% if rp %}
+    <div class="panel" id="rp-portfolio">
+      <h2>As a book where every trade risks the same share (risk parity, in Rupiah)</h2>
+      <p class="note">The percent-per-trade tables count a wide-stop trade and a narrow-stop trade equally, which overstates how much the wide-stop trades move the book. Here each session's new trades form a cohort in which every trade weighs
+        <b>1 ÷ its stop distance</b>, so all of them risk the same share of the book; the capital is split into 10 slots, one per session, and results are booked when each holding period ends. <b>{{ rp.capital }}</b> is the starting book,
+        <b>Final</b> what it would have become, <b>Equal weights</b> the same cohorts weighed equally for comparison, and <b>Illiquid</b> the share of the pattern's trades in stocks trading under Rp5 billion that day (the capacity the book would need). Gains and losses inside a holding period are not seen, so the real drawdown is deeper; there is no position limit and no check that the orders could be filled. In-sample.</p>
+      <p class="scrollhint">Swipe the table sideways to see every column →</p>
+      <table class="sticky" aria-label="Risk-parity book by pattern">
+        <thead><tr><th scope="col" style="text-align:left" rowspan="2">Pattern</th><th scope="col" rowspan="2">Trades</th><th scope="col" rowspan="2">Illiquid</th>
+          <th scope="colgroup" colspan="5" style="text-align:center;border-left:1px solid var(--border)">Hold 10 sessions</th><th scope="colgroup" colspan="5" style="text-align:center;border-left:1px solid var(--border)">Target 2R</th></tr>
+          <tr>{% for _ in (1, 2) %}<th scope="col" style="border-left:1px solid var(--border)">Total</th><th scope="col">Deepest fall</th><th scope="col">Final</th><th scope="col">Equal weights</th><th scope="col">Equity</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for r in rp.rows %}
+          <tr{% if r.is_baseline %} style="font-weight:600;background:var(--prob-bg)"{% endif %}>
+            <td style="text-align:left">{% if r.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(r.tag) }}{% endif %}{% if r.thin %} <span class="badge warn" title="Fewer than 100 trades or 150 sessions: shown, not a result">thin</span>{% endif %}</td>
+            <td>{{ '{:,}'.format(r.n) }}</td><td>{{ r.illiquid }}</td>
+            {% for c in r.cells %}{% if c.ok %}<td class="{{ c.total_c }}" style="border-left:1px solid var(--border)">{{ c.total }}</td><td class="neg">{{ c.max_dd }}</td><td>{{ c.final }}</td><td>{{ c.ew_total }}</td>
+              <td><svg width="70" height="20" viewBox="0 0 90 24" role="img" aria-label="Equity curve of {{ r.tag }}"><polyline points="{{ c.spark }}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></td>
+              {% else %}<td colspan="5" style="border-left:1px solid var(--border)">n/a</td>{% endif %}{% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
     <div class="panel" id="inference">
       <h2>Does a pattern beat the market-wide rule, and does it pay after costs?</h2>
       {% if inference %}

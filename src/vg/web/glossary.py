@@ -210,6 +210,10 @@ _T = [
     Term("mfe", "Best run (MFE)", "How far the price went in the trade's favour before it closed, in units of R. +2R means it got as far as the 2R target.", "risk",
          how="(highest price before the exit - entry) / (entry - stop), averaged over the trades of one exit kind",
          caveat="Same measuring limit as the worst dip."),
+    Term("risk_parity", "Risk parity", "Sizing so that every trade risks the same share of the book: a trade with a stop twice as far away gets half the money. "
+         "Without it a wide-stop trade moves the book more than a narrow-stop one for the same percentage result.", "risk",
+         how="weight = 1 / (stop distance as a share of the entry price); the cohort result is the weighted average of its trades",
+         caveat="Ignores position limits and whether the orders could be filled; results are booked only when each holding period ends."),
     Term("ambiguous_bar", "Ambiguous day", "A day whose high-to-low range contained both the stop and the target. A daily candle cannot say which came first, so the test "
          "replays those trades twice: stop first (the cautious case) and target first (the generous case).", "risk",
          caveat="If both cases give the same sign, the order does not matter for the conclusion."),

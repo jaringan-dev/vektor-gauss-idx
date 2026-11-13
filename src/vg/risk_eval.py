@@ -219,6 +219,9 @@ class DayAcc:
     net: dict = field(default_factory=lambda: {r: 0.0 for r in TARGET_R})
     hold_gross: float = 0.0          # the same BEFORE cost: the excess is built from these, so a cost difference between a
     gross: dict = field(default_factory=lambda: {r: 0.0 for r in TARGET_R})      # pattern and the market is never mistaken for skill
+    w: float = 0.0                   # RISK-PARITY weights: each trade weighs 1 / (stop distance as a share of the entry), so every
+    whold: float = 0.0               # trade risks the same share of the book; sums of w, of w * hold and of w * net per target
+    wnet: dict = field(default_factory=lambda: {r: 0.0 for r in TARGET_R})
 
 
 @dataclass
@@ -231,7 +234,8 @@ class Group:
     days: dict = field(default_factory=dict)             # session date -> DayAcc
 
 
-def evaluate(signals, *, k: float = risk.STOP_ATR_MULT, cost: float = ROUND_TRIP_COST, into: dict | None = None) -> dict:
+def evaluate(signals, *, k: float = risk.STOP_ATR_MULT, cost: float = ROUND_TRIP_COST, into: dict | None = None,
+             horizon: int = HORIZON) -> dict:
     """signals: (signal, entry, atr, following bars [HORIZON]), any iterable. Returns {(group, scope): Group}. With `into`, the
     signals are ADDED to that existing result (batches of stocks evaluated one after the other give the same totals as one big call).
 
@@ -239,16 +243,17 @@ def evaluate(signals, *, k: float = risk.STOP_ATR_MULT, cost: float = ROUND_TRIP
     Signals without a valid plan (no ATR, stop at or below zero) are skipped, never guessed."""
     out: dict[tuple[str, str], Group] = {} if into is None else into
     for sig, entry, atr, bars in signals:
-        if len(bars) < HORIZON:
+        if len(bars) < horizon:
             continue
         plan = risk.build_plan(entry, atr, k=k, r_multiples=TARGET_R)
         if plan is None:
             continue
         scopes = ("all", "liquid") if sig.liquid else ("all",)
         c = cost if sig.cost is None else sig.cost
-        hold = bars[HORIZON - 1].c / entry - 1 - c
+        hold = bars[horizon - 1].c / entry - 1 - c
         hold_r = hold * entry / (entry - plan.stop)
-        window = bars[:HORIZON]
+        window = bars[:horizon]
+        weight = entry / (entry - plan.stop)                  # risk parity: 1 / stop distance as a share of the entry price
         hi, lo = excursion(entry, window)
         trades = []
         for t in plan.targets:
@@ -265,10 +270,13 @@ def evaluate(signals, *, k: float = risk.STOP_ATR_MULT, cost: float = ROUND_TRIP
             day.n += 1
             day.hold += hold
             day.hold_gross += hold + c
+            day.w += weight
+            day.whold += weight * hold
             for r, tr, opt in trades:
                 g.by_r[r].add(tr, entry, plan.stop, c, opt)
                 day.net[r] += tr.price / entry - 1 - c
                 day.gross[r] += tr.price / entry - 1
+                day.wnet[r] += weight * (tr.price / entry - 1 - c)
     return out
 
 
@@ -390,7 +398,7 @@ def format_inference(inf: dict, scope: str = "all") -> str:
 ENTRY_MODES = ("close", "vwap")
 
 
-def entry_and_path(rows: list, vwap: list | None, i: int, mode: str = "close") -> tuple[float, int, list[Bar]] | None:
+def entry_and_path(rows: list, vwap: list | None, i: int, mode: str = "close", horizon: int = HORIZON) -> tuple[float, int, list[Bar]] | None:
     """For the signal on bar `i` of one stock's (date, Bar) list `rows`: (entry price, index of the entry bar, the HORIZON bars
     replayed after the entry), or None when there is no honest trade. `vwap` = the stock's split-adjusted VWAP per bar (only
     read in 'vwap' mode).
@@ -399,22 +407,22 @@ def entry_and_path(rows: list, vwap: list | None, i: int, mode: str = "close") -
     'vwap': enter at the VWAP of the next session (bar i + 1) and replay the HORIZON bars AFTER that session; needs the entry
     session plus HORIZON later ones, and a usable VWAP on the entry session. Never judged on partial data, never guessed."""
     if mode == "vwap":
-        if i + 1 + HORIZON >= len(rows) or vwap is None:
+        if i + 1 + horizon >= len(rows) or vwap is None:
             return None
         entry = vwap[i + 1]
         if entry is None:
             return None
-        return entry, i + 1, [b for _d, b in rows[i + 2:i + 2 + HORIZON]]
-    if i + HORIZON >= len(rows):
+        return entry, i + 1, [b for _d, b in rows[i + 2:i + 2 + horizon]]
+    if i + horizon >= len(rows):
         return None
-    return rows[i][1].c, i, [b for _d, b in rows[i + 1:i + 1 + HORIZON]]
+    return rows[i][1].c, i, [b for _d, b in rows[i + 1:i + 1 + horizon]]
 
 
 BATCH_TICKERS = 80            # stocks loaded at a time: memory is bounded by one batch, not by the whole history (see iter_inputs)
 
 
 def iter_inputs(since: date | None = None, *, with_baseline: bool = True, cost_mode: str = "flat", entry_mode: str = "close",
-                batch: int = BATCH_TICKERS):
+                batch: int = BATCH_TICKERS, horizon: int = HORIZON, patterns: bool = True, sample: int = 1):
     """Generator of (signals, window), one item per batch of stocks, where signals feed `evaluate`. Window = (first_day, last_day)
     of the signals in that batch, or None. The arguments are validated when this is CALLED, before any database access.
 
@@ -429,13 +437,17 @@ def iter_inputs(since: date | None = None, *, with_baseline: bool = True, cost_m
     BATCHED (13 Nov 2026): every stock's bars and signals are independent of every other stock's, so they are loaded `batch`
     stocks at a time and handed to `evaluate` one batch at a time. Loading the whole history first (1.4M bars, 1.1M signals with
     their ten following bars each) needed more than 2 GB and was killed on the 3.6 GB production server; a batch needs a few tens
-    of MB, and the result is identical."""
+    of MB, and the result is identical.
+
+    `horizon` = how many later bars each signal carries (a sensitivity grid loads the longest horizon once and slices it);
+    `patterns=False` leaves out the tagged signals (the baseline only); `sample=N` keeps every N-th session of each stock
+    (deterministic, no random draw), which is what makes a many-combination grid affordable."""
     if entry_mode not in ENTRY_MODES:
         raise ValueError(f"entry_mode must be one of {ENTRY_MODES}")
-    return _iter_inputs(since, with_baseline, cost_mode, entry_mode, max(1, batch))
+    return _iter_inputs(since, with_baseline, cost_mode, entry_mode, max(1, batch), max(1, horizon), patterns, max(1, sample))
 
 
-def _iter_inputs(since, with_baseline, cost_mode, entry_mode, batch):
+def _iter_inputs(since, with_baseline, cost_mode, entry_mode, batch, horizon, patterns, sample):
     from . import outcomes2
     from .db import connect
 
@@ -447,6 +459,8 @@ def _iter_inputs(since, with_baseline, cost_mode, entry_mode, batch):
             return
         if with_baseline:
             cur.execute("SELECT DISTINCT ticker FROM signal_components WHERE session_date >= %s AND atr14 IS NOT NULL ORDER BY ticker", (since,))
+        elif not patterns:
+            return
         else:
             cur.execute("SELECT DISTINCT ticker FROM signal_log WHERE session_date >= %s ORDER BY ticker", (since,))
         tickers = [r[0] for r in cur.fetchall()]
@@ -468,12 +482,14 @@ def _iter_inputs(since, with_baseline, cost_mode, entry_mode, batch):
                     v = outcomes2.entry_vwap(float(value) if value else None, float(volume) if volume else None, float(l), float(h))
                     vwap.setdefault(tk, []).append(v * f if v is not None else None)
             index = {tk: {d: i for i, (d, _b) in enumerate(rows)} for tk, rows in bars.items()}
-            cur.execute(
-                "SELECT sl.session_date, sl.ticker, sl.tag, sc.atr14, pb.value FROM signal_log sl "
-                "JOIN signal_components sc ON sc.session_date = sl.session_date AND sc.ticker = sl.ticker "
-                "JOIN price_bars pb ON pb.session_date = sl.session_date AND pb.ticker = sl.ticker "
-                "WHERE sl.session_date >= %s AND sl.ticker = ANY(%s) AND sc.atr14 IS NOT NULL", (since, chunk))
-            raw = [(d, tk, tag, float(atr), float(val or 0)) for d, tk, tag, atr, val in cur.fetchall()]
+            raw = []
+            if patterns:
+                cur.execute(
+                    "SELECT sl.session_date, sl.ticker, sl.tag, sc.atr14, pb.value FROM signal_log sl "
+                    "JOIN signal_components sc ON sc.session_date = sl.session_date AND sc.ticker = sl.ticker "
+                    "JOIN price_bars pb ON pb.session_date = sl.session_date AND pb.ticker = sl.ticker "
+                    "WHERE sl.session_date >= %s AND sl.ticker = ANY(%s) AND sc.atr14 IS NOT NULL", (since, chunk))
+                raw = [(d, tk, tag, float(atr), float(val or 0)) for d, tk, tag, atr, val in cur.fetchall()]
             if with_baseline:
                 cur.execute(
                     "SELECT sc.session_date, sc.ticker, sc.atr14, pb.value FROM signal_components sc "
@@ -485,10 +501,10 @@ def _iter_inputs(since, with_baseline, cost_mode, entry_mode, batch):
             first = last = None
             for d, tk, tag, atr, val in raw:
                 i = index.get(tk, {}).get(d)
-                if i is None:
+                if i is None or (sample > 1 and i % sample):
                     continue
                 rows = bars[tk]
-                picked = entry_and_path(rows, vwap.get(tk), i, entry_mode)
+                picked = entry_and_path(rows, vwap.get(tk), i, entry_mode, horizon)
                 if picked is None:
                     continue
                 entry, j, later = picked
@@ -565,6 +581,132 @@ def format_detail(rows: list[dict], r: float = 2.0) -> str:
 
 
 # ---------------------------------------------------------------------------------------
+# Sensitivity grid: does ANY stop / target / holding period rescue a signal-free universe? (audit stage 2, 13 Nov 2026)
+# ---------------------------------------------------------------------------------------
+
+GRID_K = (1.0, 1.5, 2.0, 3.0)      # stop = entry - k x ATR14
+GRID_HORIZONS = (5, 10, 20)        # sessions a trade may stay open
+GRID_SAMPLE = 10                   # every 10th session of each stock: 12 combinations over the whole history stay affordable
+
+
+def grid_run(since: date | None = None, cost_mode: str = "flat", entry_mode: str = "close", ks: tuple = GRID_K,
+             horizons: tuple = GRID_HORIZONS, sample: int = GRID_SAMPLE) -> dict:
+    """The stop / target / horizon rule replayed on EVERY stock (the baseline, no pattern) for each stop distance k and each holding
+    period, with targets 1R / 2R / 3R, on every `sample`-th session of each stock. A rule cannot make money out of a universe with no
+    edge, so if no cell is positive after costs, tuning the exit is not the problem. Signals are loaded once with the longest horizon
+    and sliced (a trade of horizon 5 uses the first 5 later bars), so every cell sees the same signals; a stop that would be more than
+    25% away is skipped (risk.build_plan), which is why `n` differs between stop distances."""
+    longest = max(horizons)
+    combos: dict[tuple[float, int], dict] = {(k, h): {} for k in ks for h in horizons}
+    first = last = None
+    n_signals = 0
+    for sigs, window in iter_inputs(since, with_baseline=True, cost_mode=cost_mode, entry_mode=entry_mode, horizon=longest,
+                                    patterns=False, sample=sample):
+        n_signals += len(sigs)
+        for (k, h), groups in combos.items():
+            evaluate(sigs, k=k, horizon=h, into=groups)
+        if window:
+            first = window[0] if first is None or window[0] < first else first
+            last = window[1] if last is None or window[1] > last else last
+    rows = []
+    for (k, h), groups in combos.items():
+        for scope in ("all", "liquid"):
+            g = groups.get((BASELINE, scope))
+            if g is None or not g.n:
+                continue
+            cells = {}
+            for r, st in g.by_r.items():
+                row = st.row()
+                cells[f"{r:g}"] = {"net": row["net"], "net_r": row["net_r"], "win": row["win"], "stop_pct": row["stop_pct"],
+                                   "target_pct": row["target_pct"], "time_pct": row["time_pct"]}
+            rows.append({"scope": scope, "k": k, "horizon": h, "n": g.n, "hold": g.hold_net_sum / g.n, "r": cells})
+    return {"sample_every": sample, "horizons": list(horizons), "stops_atr": list(ks), "n_signals": n_signals, "cost": ROUND_TRIP_COST,
+            "window": [first.isoformat(), last.isoformat()] if first else None, "entry_mode": entry_mode, "rows": rows}
+
+
+def grid_cells(grid: dict | None, scope: str = "all") -> list[tuple[float, int, str, float]]:
+    """Every (k, horizon, 'hold' | '1' | '2' | '3', net) of `scope`, flat, so the best cell and the share of positive cells are one line each."""
+    out = []
+    for row in (grid or {}).get("rows", []):
+        if row["scope"] != scope:
+            continue
+        out.append((row["k"], row["horizon"], "hold", row["hold"]))
+        out += [(row["k"], row["horizon"], key, c["net"]) for key, c in row["r"].items()]
+    return out
+
+
+def format_grid(grid: dict | None, scope: str = "all") -> str:
+    """Plain-text grid: one line per stop distance and holding period, the average net after costs of the hold and of each target."""
+    if not grid or not grid.get("rows"):
+        return "no grid"
+    lines = [f"Sensitivity grid [{scope}] (the rule on EVERY stock, every {grid['sample_every']}th session, cost {grid['cost'] * 100:.1f}%; "
+             f"average net after costs per trade)", f"{'stop':>8} {'hold d':>7} {'n':>8} | {'hold':>8} {'1R':>8} {'2R':>8} {'3R':>8}"]
+    for row in sorted((r for r in grid["rows"] if r["scope"] == scope), key=lambda r: (r["k"], r["horizon"])):
+        c = row["r"]
+        lines.append(f"{row['k']:>5g}ATR {row['horizon']:>7} {row['n']:>8} | {row['hold'] * 100:+7.2f}% "
+                     + " ".join(f"{c[k]['net'] * 100:+7.2f}%" for k in ("1", "2", "3")))
+    cells = grid_cells(grid, scope)
+    pos = [c for c in cells if c[3] > 0]
+    best = max(cells, key=lambda c: c[3])
+    lines.append(f"cells above zero after costs: {len(pos)} of {len(cells)}; best: {best[0]:g} ATR, {best[1]} sessions, {best[2]} = {best[3] * 100:+.2f}%")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------------
+# Risk-parity portfolio in Rupiah: what the exits look like when every trade risks the same share of the book
+# ---------------------------------------------------------------------------------------
+
+CAPITAL_IDR = 100_000_000          # the starting book of the illustration
+PORTFOLIO_KEYS = ("hold", 2.0)     # the ten-day hold and the 2R target
+
+
+def _key_name(key) -> str:
+    return key if isinstance(key, str) else f"{key:g}"
+
+
+def risk_parity_portfolios(groups: dict, scope: str = "all", horizon: int = HORIZON, capital: float = CAPITAL_IDR) -> dict:
+    """{tag: {'hold' | '2': {...}, 'n', 'days', 'illiquid_share'}} for one scope.
+
+    The percent-per-trade tables weigh a trade with a wide stop and one with a narrow stop equally, so they overstate how much of
+    the book the wide-stop trades move. Here each session's new trades form a cohort in which every trade weighs 1 / (stop
+    distance as a share of its entry price): all of them risk the same share of the book (risk parity). Capital is split into
+    `horizon` slots, one cohort per session, equity compounding on exit days exactly as in `edge_portfolio` (which says what that
+    simplification hides: losses inside a holding period, position limits, fills). `rp` = risk parity, `ew` = the same cohorts with
+    equal weights, `final_idr` = what `capital` Rupiah would have become under risk parity. `illiquid_share` = the share of the
+    pattern's trades in stocks trading under Rp5 billion that day (the capacity the book would need)."""
+    from . import edge_portfolio
+
+    base = groups.get((BASELINE, scope))
+    if base is None or not base.days:
+        return {}
+    cal = sorted(base.days)
+    out: dict[str, dict] = {}
+    for (tag, sc), g in groups.items():
+        if sc != scope:
+            continue
+        all_n = groups.get((tag, "all"))
+        entry: dict = {"n": g.n, "days": len(g.days), "thin": g.n < MIN_N or len(g.days) < MIN_DAYS, "illiquid_share": None}
+        if all_n is not None and all_n.n and groups.get((tag, "liquid")) is not None:
+            entry["illiquid_share"] = 1 - groups[(tag, "liquid")].n / all_n.n
+        for key in PORTFOLIO_KEYS:
+            rp, ew = [], []
+            for d in cal:
+                a = g.days.get(d)
+                if a is None or a.n <= 0 or a.w <= 0:
+                    rp.append(None)
+                    ew.append(None)
+                    continue
+                rp.append((a.whold if key == "hold" else a.wnet[key]) / a.w)
+                ew.append((a.hold if key == "hold" else a.net[key]) / a.n)
+            eq_rp, eq_ew = edge_portfolio.equity_curve(rp, horizon), edge_portfolio.equity_curve(ew, horizon)
+            s_rp, s_ew = edge_portfolio.summarize(eq_rp), edge_portfolio.summarize(eq_ew)
+            entry[_key_name(key)] = {"rp": s_rp, "ew": s_ew, "final_idr": capital * eq_rp[-1] if len(eq_rp) > 1 else None,
+                                     "curve": edge_portfolio.downsample(eq_rp)}
+        out[tag] = entry
+    return out
+
+
+# ---------------------------------------------------------------------------------------
 # Snapshot: computed offline (`vg risk-eval --save`), read by the dashboard
 # ---------------------------------------------------------------------------------------
 
@@ -572,7 +714,7 @@ SNAPSHOT_NAME = "risk_eval_v1"
 
 
 def snapshot_payload(groups: dict, window: tuple | None, *, min_n: int = 30, cost_mode: str = "flat",
-                     reps: int | None = 1000, entry_mode: str = "close") -> dict:
+                     reps: int | None = 1000, entry_mode: str = "close", grid: dict | None = None) -> dict:
     """JSON-safe, self-describing result for both scopes (float R keys become '1', '2', '3'). `reps` = bootstrap replicates for
     the inference block (None = skip it); `cost_mode` is recorded so the page says which cost the numbers carry."""
     def rows(scope: str) -> list[dict]:
@@ -585,6 +727,8 @@ def snapshot_payload(groups: dict, window: tuple | None, *, min_n: int = 30, cos
         "targets": [f"{r:g}" for r in TARGET_R], "baseline": BASELINE, "min_n": min_n,
         "scopes": {"all": rows("all"), "liquid": rows("liquid")},
         "cost_mode": cost_mode, "entry_mode": entry_mode,
+        "capital_idr": CAPITAL_IDR, "grid": grid,
+        "portfolio": {sc: risk_parity_portfolios(groups, sc) for sc in ("all", "liquid")},
         "inference": ({sc: inference(groups, sc, reps=reps) for sc in ("all", "liquid")} if reps else {}),
     }
 

@@ -32,7 +32,22 @@ def _payload(extra=None):
         for j in range(50):
             sigs.append((Sig(d, "A%d_%d" % (i, j), "AMB", True), 100.0, 5.0, [B(100, 130, 85, 100)] + _flat(9)))
     groups = risk_eval.evaluate(sigs + (extra or []))
-    return json.loads(json.dumps(risk_eval.snapshot_payload(groups, (D, D), min_n=1, cost_mode="model", reps=100)))
+    return json.loads(json.dumps(risk_eval.snapshot_payload(groups, (D, D), min_n=1, cost_mode="model", reps=100, grid=_grid())))
+
+
+def _grid():
+    def cell(net):
+        return {"net": net, "net_r": net * 10, "win": 0.3, "stop_pct": 0.3, "target_pct": 0.1, "time_pct": 0.6}
+
+    rows = []
+    for scope in ("all", "liquid"):
+        for k in (1.0, 2.0):
+            for h in (5, 10):
+                good = scope == "all" and k == 2.0 and h == 10
+                rows.append({"scope": scope, "k": k, "horizon": h, "n": 1000 - int(k * 10), "hold": -0.01 - h / 1000,
+                             "r": {"1": cell(-0.012), "2": cell(-0.011), "3": cell(0.002 if good else -0.01)}})
+    return {"sample_every": 10, "horizons": [5, 10], "stops_atr": [1.0, 2.0], "n_signals": 4000, "cost": 0.017,
+            "window": ["2020-01-15", "2026-10-29"], "entry_mode": "close", "rows": rows}
 
 
 @pytest.fixture(scope="module")
@@ -150,3 +165,47 @@ def test_page_wording_follows_the_snapshots_entry_mode(client, monkeypatch, payl
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (close, dt.datetime(2026, 11, 13, 9, 0)))
     t = client.get("/risk-test").text
     assert "the signal day's close" in t and "vg risk-eval --entry vwap" in t
+
+
+# ---- sensitivity grid and the risk-parity book (audit stage 2, 13 Nov 2026) -----------------------------------------------------------
+
+def test_grid_view_is_a_matrix_with_the_best_cell_and_the_count_above_zero(payload):
+    g = riskview.grid_view(payload, "all")
+    assert g["n_cells"] == 16 and g["n_pos"] == 1 and g["labels"] == ["hold", "1R", "2R", "3R"]
+    assert g["best"] == {"k": "2", "h": 10, "label": "3R", "t": "+0.20%"} and g["sample"] == 10 and g["cost"] == "1.7%"
+    assert [r["k"] for r in g["rows"]] == ["1", "2"] and [c["h"] for c in g["rows"][0]["cells"]] == [5, 10]
+    assert g["rows"][1]["cells"][1]["cells"][3] == {"label": "3R", "t": "+0.20%", "c": "pos"}
+    assert riskview.grid_view(payload, "liquid")["n_pos"] == 0
+    assert riskview.grid_view(dict(payload, grid=None), "all") is None and riskview.grid_view(None, "all") is None
+    assert "None" not in repr(g)
+
+
+def test_rupiah_book_view_puts_the_baseline_first_and_marks_thin_patterns(payload):
+    v = riskview.portfolio_rp_view(payload, "all")
+    assert v["capital"] == "Rp100 jt" and v["rows"][0]["is_baseline"] and v["rows"][0]["tag"] == payload["baseline"]
+    amb = next(r for r in v["rows"] if r["tag"] == "AMB")
+    assert amb["thin"] is True                                                                  # 5 sessions: shown, never a result
+    cell = v["rows"][0]["cells"][0]
+    assert cell["ok"] and cell["label"] == "Hold 10d" and cell["final"].startswith("Rp") and cell["final"].endswith(" jt") and cell["spark"]
+    assert riskview.portfolio_rp_view({}, "all") is None and riskview.portfolio_rp_view(dict(payload, portfolio={"all": {}}), "all") is None
+    assert "None" not in repr(v)
+
+
+def test_page_shows_the_grid_and_the_rupiah_book_and_hides_them_for_an_older_snapshot(client, monkeypatch, payload):
+    monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (payload, dt.datetime(2026, 11, 13, 9, 0)))
+    t = client.get("/risk-test").text
+    for needle in ('id="grid"', 'id="rp-portfolio"', "sensitivity grid", "of the 16 cells are above zero", "risk parity", "Final", "Equal weights", "Illiquid",
+                   "Rp100 jt", "× ATR"):
+        assert needle in t, needle
+    old = dict(payload)
+    for k in ("grid", "portfolio", "capital_idr"):
+        old.pop(k, None)
+    monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (old, dt.datetime(2026, 11, 3, 9, 0)))
+    t = client.get("/risk-test").text
+    assert 'id="grid"' not in t and 'id="rp-portfolio"' not in t and 'id="exits"' in t
+
+
+def test_the_risk_parity_term_is_in_the_glossary():
+    from vg.web import glossary
+
+    assert glossary.TERMS["risk_parity"].group == "risk" and "1 /" in glossary.TERMS["risk_parity"].how

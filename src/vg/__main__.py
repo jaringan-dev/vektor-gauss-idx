@@ -239,6 +239,8 @@ def build_parser() -> argparse.ArgumentParser:
     rv.add_argument("--cost", choices=("flat", "model"), default="flat",
                     help="flat = 1.7%% round trip for every trade; model = each signal's own cost (commission + tick + sqrt impact, research.py)")
     rv.add_argument("--reps", type=int, default=1000, help="bootstrap replicates for the inference block (0 = skip it)")
+    rv.add_argument("--grid", action="store_true", help="also run the stop / target / holding-period sensitivity grid on every stock (a few minutes; implied by --save)")
+    rv.add_argument("--no-grid", action="store_true", help="with --save, skip the sensitivity grid")
     rv.add_argument("--entry", choices=("close", "vwap"), default="close",
                     help="close = the signal day's close (default, the price the UI shows); vwap = the next session's VWAP, which an end-of-day signal allows")
 
@@ -941,8 +943,12 @@ def main(argv: list[str] | None = None) -> int:
         print()
         print(risk_eval.format_detail(shown))
         want = args.save or bool(args.reps)
-        payload = (risk_eval.snapshot_payload(groups, window, min_n=args.min_n, cost_mode=args.cost, reps=args.reps or None, entry_mode=args.entry)
-                   if want else None)
+        grid = (risk_eval.grid_run(args.since, args.cost, args.entry) if (args.grid or args.save) and not args.no_grid else None)
+        if grid:
+            print()
+            print(risk_eval.format_grid(grid, args.scope))
+        payload = (risk_eval.snapshot_payload(groups, window, min_n=args.min_n, cost_mode=args.cost, reps=args.reps or None,
+                                              entry_mode=args.entry, grid=grid) if want else None)
         if payload and payload["inference"]:
             for sc in (args.scope, *(s for s in ("all", "liquid") if s != args.scope)):
                 print()

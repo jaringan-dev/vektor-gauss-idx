@@ -7,6 +7,7 @@ Pure functions over the saved `risk_eval_v1` payload; every one of them tolerate
 from __future__ import annotations
 
 from . import fmt
+from .edge import _spark
 
 R_KEYS = ("1", "2", "3")
 KINDS = ("stop", "target", "time")
@@ -119,3 +120,46 @@ def inference_view(payload: dict | None, scope: str) -> dict | None:
                           "cls": _VERDICT_CLS.get(c["verdict"], "")})
         rows.append({"tag": tag, "n": max(v["n"] for v in by_k.values()), "cells": cells})
     return {"family": family, "n_positive": n_pos, "n_beats": n_beats, "rows": rows, "cols": keys}
+
+
+def grid_view(payload: dict | None, scope: str) -> dict | None:
+    """The sensitivity grid of `scope` as a matrix: {rows: [{k, cells: [{h, n, hold, targets: [{key, net, c}]}]}], n_cells, n_pos, best}, or None."""
+    grid = (payload or {}).get("grid")
+    rows = [r for r in (grid or {}).get("rows", []) if r["scope"] == scope]
+    if not rows:
+        return None
+    by_k: dict = {}
+    flat = []
+    for r in sorted(rows, key=lambda r: (r["k"], r["horizon"])):
+        cells = [{"key": "hold", "label": "hold", "net": r["hold"]}] + [{"key": k, "label": f"{k}R", "net": r["r"][k]["net"]} for k in ("1", "2", "3")]
+        flat += [(r["k"], r["horizon"], c["label"], c["net"]) for c in cells]
+        by_k.setdefault(r["k"], []).append({"h": r["horizon"], "n": r["n"], "cells": [{"label": c["label"], "t": fmt.pct(c["net"], 2), "c": fmt.signcls(c["net"])}
+                                                                                         for c in cells]})
+    best = max(flat, key=lambda c: c[3])
+    return {"rows": [{"k": f"{k:g}", "cells": v} for k, v in by_k.items()], "n_cells": len(flat), "n_pos": sum(1 for c in flat if c[3] > 0),
+            "best": {"k": f"{best[0]:g}", "h": best[1], "label": best[2], "t": fmt.pct(best[3], 2)}, "sample": grid.get("sample_every"),
+            "n_signals": grid.get("n_signals"), "cost": fmt.pct_plain(grid.get("cost"), 1), "labels": ["hold", "1R", "2R", "3R"]}
+
+
+def portfolio_rp_view(payload: dict | None, scope: str) -> dict | None:
+    """The Rupiah risk-parity portfolios of `scope`: {capital, rows: [{tag, n, thin, illiquid, cells: [hold, 2R]}]} with the baseline first, or None."""
+    port = ((payload or {}).get("portfolio") or {}).get(scope)
+    if not port:
+        return None
+    base = (payload or {}).get("baseline")
+    rows = []
+    for tag, e in sorted(port.items(), key=lambda kv: (kv[0] != base, -kv[1]["n"])):
+        cells = []
+        for key, label in (("hold", "Hold 10d"), ("2", "Target 2R")):
+            c = e.get(key)
+            if not c:
+                cells.append({"label": label, "ok": False})
+                continue
+            rp, ew = c["rp"], c["ew"]
+            fi = c.get("final_idr")
+            cells.append({"label": label, "ok": True, "total": _pct(rp.get("total"), 1), "total_c": fmt.signcls(rp.get("total")), "max_dd": _pct(rp.get("max_dd"), 1),
+                          "dd_days": rp.get("dd_days") if rp.get("dd_days") is not None else NA, "ew_total": _pct(ew.get("total"), 1),
+                          "final": NA if fi is None else f"Rp{fi / 1e6:,.0f} jt", "spark": _spark(c.get("curve") or [])})
+        rows.append({"tag": tag, "is_baseline": tag == base, "n": e["n"], "thin": e.get("thin", False),
+                     "illiquid": NA if e.get("illiquid_share") is None else fmt.pct_plain(e["illiquid_share"], 0), "cells": cells})
+    return {"capital": f"Rp{(payload.get('capital_idr') or 0) / 1e6:,.0f} jt", "rows": rows}
