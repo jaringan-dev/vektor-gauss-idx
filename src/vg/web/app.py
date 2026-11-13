@@ -103,7 +103,7 @@ def _top_nav(ctx: dict) -> list[dict]:
 
 
 # Coverage heatmap (F1): per-day row counts for 4 sources; cheap but not free, so 2 minutes.
-_COVERAGE_CACHE = TTLCache(ttl_seconds=120)
+_COVERAGE_CACHE = TTLCache(ttl_seconds=120, serve_stale=True)
 _COVERAGE_WINDOWS = (30, 60, 120, 250)
 
 # FreshnessStrip (A2): four small queries, checked at most once a minute across all pages.
@@ -149,7 +149,7 @@ def _watchlist() -> list[str]:
 # `vg backfill-outcomes`. 30-minute TTL, invalidated early by _eval_version() (which moves
 # whenever outcomes are rewritten); the page always prints when the numbers were computed,
 # so the cache is never hidden (B1).
-_EVAL_CACHE = TTLCache(ttl_seconds=1800)
+_EVAL_CACHE = TTLCache(ttl_seconds=1800, serve_stale=True)
 
 
 def _warm_cache() -> None:
@@ -163,10 +163,34 @@ def _warm_cache() -> None:
     _strip_ctx()  # never raises; primes the freshness cache
 
 
+WARM_EVERY = 240.0      # seconds between background refreshes of the slow pages
+
+
+def _warm_pages() -> None:
+    """Build the slow pages' data (tracker, broker list, coverage) so no visitor is the one who pays for it. Each call goes through the same
+    caches the routes use, and those are stale-while-revalidate, so calling this often only starts a rebuild when something has expired."""
+    for page in (forward_tracker, stalker, coverage):
+        try:
+            page()
+        except Exception:  # noqa: BLE001 — a page that fails here fails for its visitor too, and shows its own error panel
+            pass
+
+
+def _warm_loop(stop: threading.Event) -> None:
+    _warm_cache()
+    _warm_pages()
+    while not stop.wait(WARM_EVERY):
+        _warm_pages()
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    threading.Thread(target=_warm_cache, daemon=True, name="vg-cache-warm").start()
-    yield
+    stop = threading.Event()
+    threading.Thread(target=_warm_loop, args=(stop,), daemon=True, name="vg-cache-warm").start()
+    try:
+        yield
+    finally:
+        stop.set()
 
 
 # /docs, /redoc and /openapi.json are switched off: behind the login they only hand a stranger who guessed the password a map of every route
@@ -245,11 +269,11 @@ def _track_summary() -> dict | None:
 
 # Today and pattern pages run several aggregate queries (about 1.5 s cold) but only change after the EOD run, so the built view is kept for
 # 10 minutes per signal date; `?fresh=1` recomputes. The page prints when it was built, so the cache is never hidden.
-_TODAY_CACHE = TTLCache(ttl_seconds=600)
-_PATTERN_CACHE = TTLCache(ttl_seconds=600)
+_TODAY_CACHE = TTLCache(ttl_seconds=600, serve_stale=True)
+_PATTERN_CACHE = TTLCache(ttl_seconds=600, serve_stale=True)
 
 
-_HOME_CACHE = TTLCache(ttl_seconds=300)
+_HOME_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -630,7 +654,7 @@ def movers(board: str = "gainer", liquid: str = "0", reg: str = "0", d: str = Qu
     return _render("movers.html", ctx)
 
 
-_ANALYSIS_CACHE = TTLCache(ttl_seconds=300)
+_ANALYSIS_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
 
 
 def _analysis(ctx: dict, template: str, work) -> HTMLResponse:
@@ -664,13 +688,17 @@ def balance(ticker: str = "", months: str = "") -> HTMLResponse:
     return _analysis({"active_page": "balance", "error": None, "v": None}, "balance.html", work)
 
 
+# The broker list is a GROUP BY over every broker flow ever stored (about 15 s) and effectively never changes: six hours, never waited for.
+_BROKERS_CACHE = TTLCache(ttl_seconds=6 * 3600, serve_stale=True)
+
+
 @app.get("/stalker", response_class=HTMLResponse)
 def stalker(broker: str = "", window: str = "", foreign: str = "0") -> HTMLResponse:
     """One broker's net buys and sells per stock over a window."""
     b, w = stalkermod.clean_broker(broker), stalkermod.clean_window(window)
 
     def work():
-        brokers, _w1, _h1 = _ANALYSIS_CACHE.get_or_compute(("brokers",), stalkermod.load_brokers)
+        brokers, _w1, _h1 = _BROKERS_CACHE.get_or_compute(("brokers",), stalkermod.load_brokers)
         raw = _ANALYSIS_CACHE.get_or_compute(("stalk", b, w), lambda: stalkermod.load(b, w))[0] if b else {"days": [], "rows": []}
         return stalkermod.build_view(raw, brokers, b, w, foreign == "1")
     return _analysis({"active_page": "stalker", "error": None, "v": None}, "stalker.html", work)
@@ -819,7 +847,7 @@ def _track_by_tag() -> dict:
     }
 
 
-_RISK_CACHE = TTLCache(ttl_seconds=300)
+_RISK_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
 
 
 def _risk_snapshot():
@@ -845,7 +873,7 @@ def _risk_rows(payload: dict, scope: str) -> list[dict]:
     return out
 
 
-_RESEARCH_CACHE = TTLCache(ttl_seconds=300)
+_RESEARCH_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
 
 
 def _research_snapshot():

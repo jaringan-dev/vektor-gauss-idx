@@ -31,12 +31,21 @@ class TTLCache:
         ttl_seconds: float,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
+        serve_stale: bool = False,
+        background: Callable[[Callable[[], None]], None] | None = None,
     ):
+        """`serve_stale=True` (stale-while-revalidate, 13 Nov 2026): once a value exists, a visitor NEVER waits for the recompute. An expired
+        (or version-changed) value is returned at once, flagged as a cache hit with its original computed-at stamp (the page still prints
+        when the numbers were built), and ONE background thread per key rebuilds it. Only the very first computation blocks. `background`
+        runs the refresh (default: a daemon thread); tests inject a synchronous one."""
         self.ttl = ttl_seconds
         self._clock = clock
         self._wall = wall
         self._lock = threading.Lock()
         self._entries: dict[Hashable, _Entry] = {}
+        self.serve_stale = serve_stale
+        self._refreshing: set[Hashable] = set()
+        self._background = background or self._thread
 
     def get_or_compute(
         self,
@@ -54,15 +63,43 @@ class TTLCache:
         simultaneous cold requests may both compute — harmless for read-only queries.
         """
         now = self._clock()
+        start_refresh = False
         with self._lock:
             e = self._entries.get(key)
-            if e is not None and not fresh and e.version == version and now - e.mono < self.ttl:
-                return e.value, e.wall, True
+            if e is not None and not fresh:
+                if e.version == version and now - e.mono < self.ttl:
+                    return e.value, e.wall, True
+                if self.serve_stale:                      # expired or version moved: answer now, rebuild behind the visitor's back
+                    if key not in self._refreshing:
+                        self._refreshing.add(key)
+                        start_refresh = True
+                    stale = (e.value, e.wall, True)
+        if e is not None and not fresh and self.serve_stale:
+            if start_refresh:
+                self._background(lambda: self._refresh(key, compute, version))
+            return stale
+        entry = self._store(key, compute, version)
+        return entry.value, entry.wall, False
+
+    def _store(self, key: Hashable, compute: Callable[[], Any], version: Any) -> _Entry:
         value = compute()
         entry = _Entry(self._clock(), self._wall(), version, value)
         with self._lock:
             self._entries[key] = entry
-        return value, entry.wall, False
+        return entry
+
+    def _refresh(self, key: Hashable, compute: Callable[[], Any], version: Any) -> None:
+        try:
+            self._store(key, compute, version)
+        except Exception:  # noqa: BLE001 — a failed rebuild keeps the old value; the next visit tries again
+            pass
+        finally:
+            with self._lock:
+                self._refreshing.discard(key)
+
+    @staticmethod
+    def _thread(fn: Callable[[], None]) -> None:
+        threading.Thread(target=fn, daemon=True, name="vg-cache-refresh").start()
 
     def clear(self) -> None:
         with self._lock:

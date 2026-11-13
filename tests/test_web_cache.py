@@ -92,3 +92,76 @@ def test_clear():
     cache.get_or_compute("k", lambda: "A")
     cache.clear()
     assert cache.get_or_compute("k", lambda: "B")[2] is False
+
+
+# ---- stale-while-revalidate (13 Nov 2026): a visitor never waits for a rebuild once a value exists -------------------------------------
+
+def _swr(ttl=600):
+    clock = Clock()
+    queued = []
+    cache = TTLCache(ttl, clock=clock, wall=lambda: 5_000_000 + clock.t, serve_stale=True, background=queued.append)
+    return cache, clock, queued
+
+
+def test_stale_value_is_returned_at_once_and_rebuilt_in_the_background():
+    cache, clock, queued = _swr(ttl=600)
+    cache.get_or_compute("k", lambda: "old")
+    clock.t += 601
+    calls = []
+    v, wall, hit = cache.get_or_compute("k", lambda: calls.append(1) or "new")
+    assert (v, hit) == ("old", True) and calls == []                   # answered from the old value, nothing computed yet
+    assert wall == 5_000_000 + 1000.0                                  # still stamped with when it was really built
+    assert len(queued) == 1
+    queued.pop()()                                                     # the background rebuild runs
+    v, _, hit = cache.get_or_compute("k", lambda: "never")
+    assert (v, hit) == ("new", True) and calls == [1]
+
+
+def test_only_one_rebuild_per_key_runs_at_a_time():
+    cache, clock, queued = _swr(ttl=10)
+    cache.get_or_compute("k", lambda: "old")
+    clock.t += 11
+    for _ in range(5):
+        cache.get_or_compute("k", lambda: "new")
+    assert len(queued) == 1
+    queued.pop()()
+    clock.t += 11
+    cache.get_or_compute("k", lambda: "newer")                         # the key is free again once the rebuild finished
+    assert len(queued) == 1
+
+
+def test_a_changed_version_is_also_served_stale_while_it_rebuilds():
+    cache, _, queued = _swr()
+    cache.get_or_compute("k", lambda: "v1", version=1)
+    v, _, hit = cache.get_or_compute("k", lambda: "v2", version=2)
+    assert (v, hit) == ("v1", True) and len(queued) == 1
+    queued.pop()()
+    assert cache.get_or_compute("k", lambda: "x", version=2)[0] == "v2"
+
+
+def test_the_first_computation_still_blocks_and_fresh_still_forces_a_rebuild():
+    cache, _, queued = _swr()
+    assert cache.get_or_compute("k", lambda: "A") == ("A", 5_000_000 + 1000.0, False)
+    v, _, hit = cache.get_or_compute("k", lambda: "B", fresh=True)
+    assert (v, hit) == ("B", False) and queued == []
+
+
+def test_a_failed_background_rebuild_keeps_the_old_value_and_allows_another_try():
+    cache, clock, queued = _swr(ttl=10)
+    cache.get_or_compute("k", lambda: "old")
+    clock.t += 11
+
+    def boom():
+        raise RuntimeError("db down")
+
+    cache.get_or_compute("k", boom)
+    queued.pop()()                                                     # swallowed, nothing raised
+    v, _, hit = cache.get_or_compute("k", lambda: "retry")
+    assert (v, hit) == ("old", True) and len(queued) == 1              # still the old value, and a new rebuild was queued
+
+
+def test_the_default_cache_is_unchanged_it_blocks_on_expiry():
+    cache, clock = _cache(ttl=10)
+    cache.get_or_compute("k", lambda: "old")
+    clock.t += 11
+    assert cache.get_or_compute("k", lambda: "new") == ("new", 5_000_000 + clock.t, False)
