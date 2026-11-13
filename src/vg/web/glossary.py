@@ -222,7 +222,7 @@ _T = [
          caveat="Wide intervals mean little data, not a weak pattern."),
     Term("eff_blocks", "Independent observations", "Signals on the same day, and 5-day returns on neighbouring days, move together, so 1,000 signals are not 1,000 pieces of evidence. "
          "This is roughly how many independent observations they amount to.", "research",
-         how="Days that had at least one signal ÷ 5."),
+         how="Days that had at least one signal ÷ 5.", caveat="A rule of thumb, not an estimate. The two-way interval (by stock and time) is what accounts for the same stocks being flagged repeatedly."),
     Term("neutral_edge", "Size- and liquidity-matched edge", "The edge when each flagged stock is compared with stocks of the same size and the same liquidity on the same day, "
          "instead of with the whole market. It removes the effect of simply flagging small, jumpy stocks.", "research",
          caveat="Beta is not removed. Sector and past-return (momentum) are corrected in the separate sector + momentum adjusted column, as an additive correction rather than a joint regression."),

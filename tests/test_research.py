@@ -213,11 +213,12 @@ def test_analyze_separates_a_real_edge_from_noise_and_applies_fdr():
 
 def test_analyze_skips_patterns_with_no_signals_and_arrays_respect_scope_and_window():
     days = _days(30)
-    rows = [("A", days[2], True, 2, 0.02, 0.01, 0.006, 0.008), ("A", days[3], False, 3, 0.03, 0.02, 0.01, 0.015),
-            ("A", days[20], True, 1, 0.0, 0.0, 0.003, 0.001)]
+    rows = [("A", days[2], True, 2, 0.02, 0.01, 0.006, 0.008, 0.012), ("A", days[3], False, 3, 0.03, 0.02, 0.01, 0.015, 0.025),
+            ("A", days[20], True, 1, 0.0, 0.0, 0.003, 0.001, 0.002)]
     d_all, per = rs.arrays(days, rows, scope="all")
     assert per["A"]["n"][2] == 2 and per["A"]["n"][3] == 3 and sum(per["A"]["n"]) == 6
     assert per["A"]["fac"][2] == pytest.approx(0.008) and sum(per["A"]["fac"]) == pytest.approx(0.024)
+    assert per["A"]["unc"][2] == pytest.approx(0.012) and sum(per["A"]["unc"]) == pytest.approx(0.039)
     d_liq, per_l = rs.arrays(days, rows, scope="liquid")
     assert per_l["A"]["n"][3] == 0 and sum(per_l["A"]["n"]) == 3
     d_since, per_s = rs.arrays(days, rows, scope="all", since=days[10])
@@ -389,16 +390,36 @@ def test_the_cli_text_shows_the_adjusted_column():
     assert "sector+mom" in text and "Fades after sector and momentum controls" in text and "None" not in text
 
 
-def test_the_query_is_a_sequence_of_indexed_analysed_temp_tables_and_one_final_select():
-    stmts = rs._statements()
-    assert stmts[-1].lstrip().startswith("WITH j AS") and "FROM j" in stmts[-1]
-    creates = [x for x in stmts if x.lstrip().startswith("CREATE TEMP TABLE")]
-    assert len(creates) == 12 and all("ON COMMIT DROP" in x for x in creates)                   # nothing outlives the transaction
-    assert sum(1 for x in stmts if x.startswith("ANALYZE")) == 12 and sum(1 for x in stmts if x.startswith("CREATE INDEX")) == 12
-    assert stmts.index("ANALYZE r_bk") < stmts.index([x for x in stmts if "TABLE r_sb" in x][0])   # built before they are read
-    assert rs._sql().count(";\n") == len(stmts) - 1
+def test_the_query_is_a_sequence_of_indexed_analysed_temp_tables_then_a_daily_select_and_a_cluster_select():
+    setup, daily, cluster = rs._statements()
+    creates = [x for x in setup if x.lstrip().startswith("CREATE TEMP TABLE")]
+    assert len(creates) == 16 and all("ON COMMIT DROP" in x for x in creates)                    # nothing outlives the transaction
+    assert sum(1 for x in setup if x.startswith("ANALYZE")) == 15 and sum(1 for x in setup if x.startswith("CREATE INDEX")) == 15
+    assert setup.index("ANALYZE r_bk") < setup.index([x for x in setup if "TABLE r_sb" in x][0])   # built before they are read
+    assert daily.lstrip().startswith("SELECT tag, session_date, liq") and "FROM r_j" in daily and "AS s_unc" in daily and "AS s_fac" in daily
+    assert cluster.lstrip().startswith("SELECT t.scope, t.tag") and "FROM (SELECT DISTINCT scope, tag" in cluster
+    assert rs._sql().count(";\n") == len(setup) + 1                                              # setup + daily + cluster, separated
     custom = rs._statements("(SELECT 1 AS x) q")
-    assert "(SELECT 1 AS x) q" in " ".join(custom)
+    assert "(SELECT 1 AS x) q" in " ".join([*custom[0], custom[1]])
+
+
+def test_without_cluster_the_cluster_tables_and_select_are_left_out():
+    setup, daily, cluster = rs._statements(with_cluster=False)
+    assert cluster is None and not any("r_cell" in x or "r_e " in x for x in setup)
+    assert len([x for x in setup if x.lstrip().startswith("CREATE TEMP TABLE")]) == 14 and "FROM r_j" in daily
+
+
+def test_the_unclipped_matched_edge_reads_the_raw_returns_with_the_same_leave_out_benchmark():
+    sql = rs._sql()
+    assert "b.r5 AS r5u" in sql and "sum(r5u) AS s5u" in sql and "sum(r5u) AS fsu" in sql
+    assert "(bm.s5u - fl.fsu) / (bm.n5 - fl.fn) AS lo_bu" in sql and "sum(r5u - lo_bu) AS s_unc" in sql
+
+
+def test_cluster_cells_are_stock_by_block_with_a_five_day_block_and_both_scopes():
+    sql = rs._sql()
+    assert "((row_number() OVER (ORDER BY session_date)) - 1) / %(block)s AS blk" in sql
+    assert "CROSS JOIN (VALUES ('all'), ('liquid')) v(sc)" in sql and "WHERE v.sc = 'all' OR j.liq" in sql
+    assert "GROUP BY v.sc, j.tag, j.ticker, j.blk" in sql
 
 
 def test_load_series_runs_every_statement_in_order_with_the_same_parameters_and_reads_the_last_one(monkeypatch):
@@ -418,8 +439,10 @@ def test_load_series_runs_every_statement_in_order_with_the_same_parameters_and_
             self.last = sql
 
         def fetchall(self):
-            if self.last.lstrip().startswith("WITH j AS"):
-                return [("T", date(2026, 1, 5), True, 3, 0.01, 0.02, 0.03, 0.04)]
+            if self.last.lstrip().startswith("SELECT tag, session_date, liq"):
+                return [("T", date(2026, 1, 5), True, 3, 0.01, 0.02, 0.03, 0.04, 0.05)]
+            if self.last.lstrip().startswith("SELECT t.scope, t.tag"):
+                return [("all", "T", 3.0, 0.01, 0.02, 0.03, 0.04, 5, 1.0, 2.0, 3.0, 4.0, 6, 1.5, 2.5, 3.5, 4.5, 0.5, 0.6, 0.7, 0.8)]
             if "FROM market_breadth2 ORDER BY" in self.last:
                 return [(date(2026, 1, 5),)]
             return []
@@ -436,12 +459,19 @@ def test_load_series_runs_every_statement_in_order_with_the_same_parameters_and_
 
     monkeypatch.setattr(vg.db, "connect", lambda: Conn())
     cal, rows, idx = rs.load_series()
-    assert rows == [("T", date(2026, 1, 5), True, 3, 0.01, 0.02, 0.03, 0.04)] and cal == [date(2026, 1, 5)]
+    assert rows == [("T", date(2026, 1, 5), True, 3, 0.01, 0.02, 0.03, 0.04, 0.05)] and cal == [date(2026, 1, 5)]
     texts = [t for t, _ in seen]
     first = lambda prefix: next(i for i, t in enumerate(texts) if t.startswith(prefix))  # noqa: E731
-    assert first("CREATE TEMP TABLE r_bk") < first("ANALYZE r_sb") < first("WITH j AS")
-    final_params = [p for t, p in seen if t.startswith("WITH j AS")][0]
+    assert first("CREATE TEMP TABLE r_bk") < first("ANALYZE r_sb") < first("SELECT tag, session_date, liq")
+    assert not any(t.startswith("SELECT t.scope") for t in texts) and not any("r_cell" in t for t in texts)      # no cluster unless asked
+    final_params = [p for t, p in seen if t.startswith("SELECT tag, session_date, liq")][0]
     assert final_params["wlo"] == rs.WINSOR and final_params["liq"] == rs.LIQUID_VALUE_IDR and final_params["fee"] == rs.FEE
+    assert final_params["block"] == rs.BLOCK
+    seen.clear()
+    cal, rows, idx, pieces = rs.load_series(with_cluster=True)                                                   # the same, plus the cluster pieces
+    assert seen[-2][0].startswith("SELECT t.scope") or any(t.startswith("SELECT t.scope") for t, _ in seen)
+    assert pieces["all"]["T"]["gs"] == 5 and pieces["all"]["T"]["gb"] == 6 and pieces["all"]["T"]["neut"]["vb"] == pytest.approx(1.5)
+    assert pieces["all"]["T"]["net"] == {"mean": 0.04, "vs": 4.0, "vb": 4.5, "vc": 0.8}
 
 
 # ---- independent-observation floor (13 Nov 2026) ------------------------------------------------------------------------------

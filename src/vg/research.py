@@ -144,6 +144,28 @@ def effective_blocks(counts: list[float], block: int = BLOCK) -> float:
     return sum(1 for c in counts if c > 0) / block
 
 
+Z95 = 1.959964
+
+
+def two_way(m: dict, n: float, gs: int, gb: int) -> dict:
+    """Two-way cluster-robust (Cameron-Gelbach-Miller) standard error of a mean, clustering on STOCKS and on BLOCKS of days at once.
+
+    The block bootstrap respects that signals on one day, and on neighbouring days, move together; it does not know that the same
+    stock is flagged again and again across days (its returns share the stock's own noise). Here `m` carries the mean and, for the
+    sums of squared cluster sums, `vs` (over the `gs` stocks), `vb` (over the `gb` blocks) and `vc` (over the stock x block cells).
+    V = G_s/(G_s-1) * vs + G_b/(G_b-1) * vb - G_c/(G_c-1) * vc with G_c = min(G_s, G_b), floored at the larger one-way variance when
+    the subtraction goes negative (the usual repair), and se = sqrt(V) / n. The interval is mean +- 1.96 se. Fewer than two clusters on
+    either side gives no standard error (None), never a made-up one."""
+    mean = m["mean"]
+    if n <= 0 or gs < 2 or gb < 2:
+        return {"point": mean, "se": None, "lo": None, "hi": None, "t": None}
+    v_s, v_b = gs / (gs - 1) * m["vs"], gb / (gb - 1) * m["vb"]
+    g = min(gs, gb)
+    v = max(v_s + v_b - g / (g - 1) * m["vc"], v_s, v_b)
+    se = math.sqrt(v) / n
+    return {"point": mean, "se": se, "lo": mean - Z95 * se, "hi": mean + Z95 * se, "t": (mean / se) if se > 0 else None}
+
+
 # ---------------------------------------------------------------------------------------
 # K12: walk-forward folds and market regimes
 # ---------------------------------------------------------------------------------------
@@ -236,35 +258,63 @@ def _thin(r: dict) -> bool:
     return r["n"] < MIN_N or r["days"] < MIN_DAYS
 
 
+def cluster_ok(r: dict, key: str) -> bool | None:
+    """Is the two-way cluster-robust interval of `key` ('neut', 'fac', 'unc', 'net') above zero? None when the result has no cluster
+    block (older snapshots, the broker and pattern studies): nothing to test, so nothing is held against it."""
+    cl = (r.get("cl") or {}).get(key)
+    if cl is None:
+        return None
+    return cl.get("lo") is not None and cl["lo"] > 0
+
+
 def pays(r: dict) -> bool:
-    """The ECONOMIC test, separate from the statistical one: after modelled costs the edge is positive with its whole interval,
-    survives testing many patterns, is at least HURDLE_NET on average, and was positive in at least 70% of the half-years."""
+    """The ECONOMIC test, separate from the statistical one: after modelled costs the edge is positive with its whole interval
+    (bootstrap AND, when computed, two-way clustered), survives testing many patterns, is at least HURDLE_NET on average, was positive
+    in at least 70% of the half-years, and survives the sector + momentum controls."""
     net = r["edge_net"]
     q, pos = r.get("q_net"), r.get("folds_pos")
     return (not _thin(r) and net.get("lo") is not None and net["lo"] > 0 and q is not None and q < Q_MAX
-            and (net.get("point") or 0) >= HURDLE_NET and (pos or 0) >= 0.7 and factor_ok(r) is not False)
+            and (net.get("point") or 0) >= HURDLE_NET and (pos or 0) >= 0.7 and factor_ok(r) is not False
+            and cluster_ok(r, "net") is not False)
 
 
-def matched_ok(r: dict) -> bool:
-    """The size x liquidity matched edge (before costs) is above zero with its whole interval AND q is below Q_MAX after correcting
-    for testing many patterns. A missing q-value is never a pass (it used to be, before 13 Nov 2026)."""
+def bootstrap_matched_ok(r: dict) -> bool:
+    """The size x liquidity matched edge (before costs) is above zero with its whole block-bootstrap interval AND q is below Q_MAX
+    after correcting for testing many patterns. A missing q-value is never a pass (it used to be, before 13 Nov 2026)."""
     neut, qn = r["edge_neut"], r.get("q_neut")
     return not _thin(r) and neut.get("lo") is not None and neut["lo"] > 0 and qn is not None and qn < Q_MAX
 
 
+def matched_ok(r: dict) -> bool:
+    """`bootstrap_matched_ok` AND, when computed, the two-way cluster-robust interval (stock x block of days) is above zero too:
+    a pattern that flags the same stocks again and again must not look more certain than its independent stocks justify."""
+    return bootstrap_matched_ok(r) and cluster_ok(r, "neut") is not False
+
+
 def factor_ok(r: dict) -> bool | None:
-    """Does the edge survive the sector + momentum controls (`edge_fac`)? None when the result predates them (nothing to test)."""
+    """Does the edge survive the sector + momentum controls (`edge_fac`), also clustered? None when the result predates them."""
     fac = r.get("edge_fac")
     if fac is None:
         return None
     qf = r.get("q_fac")
-    return fac.get("lo") is not None and fac["lo"] > 0 and qf is not None and qf < Q_MAX
+    ok = fac.get("lo") is not None and fac["lo"] > 0 and qf is not None and qf < Q_MAX
+    return ok and cluster_ok(r, "fac") is not False
+
+
+def clip_ok(r: dict) -> bool | None:
+    """Does the matched edge survive WITHOUT clipping extreme returns (`edge_unc`: interval above zero and its own q below Q_MAX)?
+    None when the result has no unclipped edge. A pattern that is real only because the tails were clipped depends on the clipping."""
+    unc = r.get("edge_unc")
+    if unc is None:
+        return None
+    qu = r.get("q_unc")
+    return unc.get("lo") is not None and unc["lo"] > 0 and qu is not None and qu < Q_MAX and cluster_ok(r, "unc") is not False
 
 
 def signal_exists(r: dict) -> bool:
-    """The STATISTICAL test: the matched edge is real (`matched_ok`) AND, when sector and momentum controls exist, still real
-    after them (`factor_ok`). A signal that only exists before those controls is not a signal."""
-    return matched_ok(r) and factor_ok(r) is not False
+    """The STATISTICAL test: the matched edge is real (`matched_ok`) AND, where those checks exist, still real after the sector +
+    momentum controls (`factor_ok`) and without clipping (`clip_ok`). A signal that only exists before those is not a signal."""
+    return matched_ok(r) and factor_ok(r) is not False and clip_ok(r) is not False
 
 
 def strength(r: dict) -> str:
@@ -275,10 +325,14 @@ def strength(r: dict) -> str:
     if pays(r):
         return "Candidate: survives costs, factors and time"
     if neut["lo"] is not None and neut["lo"] > 0:
-        if not matched_ok(r):                           # (11 Nov 2026) "real" must survive testing many patterns; (13 Nov) a missing q fails
+        if not bootstrap_matched_ok(r):                 # (11 Nov 2026) "real" must survive testing many patterns; (13 Nov) a missing q fails
             return "Weak: may be luck among many patterns"
-        if factor_ok(r) is False:                       # (13 Nov 2026) real against size/liquidity peers, gone against sector and momentum
+        if cluster_ok(r, "neut") is False:              # (13 Nov 2026) the same stocks flagged again and again are not independent evidence
+            return "Weak: not robust to the same stocks being flagged repeatedly"
+        if factor_ok(r) is False:                       # real against size/liquidity peers, gone against sector and momentum
             return "Fades after sector and momentum controls"
+        if clip_ok(r) is False:                         # real only because extreme returns were clipped
+            return "Depends on clipping extreme returns"
         return "Real but too small to pay the costs"
     if raw["lo"] is not None and raw["lo"] > 0:
         return "Mostly a size or liquidity effect"
@@ -291,10 +345,18 @@ def layers(r: dict) -> tuple[str, str]:
     if _thin(r):
         return "Too little data to say", "Too little data to say"
     if signal_exists(r):
-        signal = ("Yes: above zero against matched peers and after sector and momentum controls, even after correcting for testing many patterns"
-                  if factor_ok(r) else "Yes: the matched edge is above zero, even after correcting for testing many patterns")
-    elif matched_ok(r):
+        if r.get("cl") and r.get("edge_unc") is not None and r.get("edge_fac") is not None:
+            signal = "Yes: above zero against matched peers, after sector and momentum controls, without clipping and clustered by stock, even after correcting for testing many patterns"
+        elif factor_ok(r):
+            signal = "Yes: above zero against matched peers and after sector and momentum controls, even after correcting for testing many patterns"
+        else:
+            signal = "Yes: the matched edge is above zero, even after correcting for testing many patterns"
+    elif bootstrap_matched_ok(r) and cluster_ok(r, "neut") is False:
+        signal = "No: real if every flag were independent, but not once repeated flags on the same stocks are accounted for"
+    elif matched_ok(r) and factor_ok(r) is False:
         signal = "No: real against size/liquidity peers, but gone once sector and momentum are controlled"
+    elif matched_ok(r) and clip_ok(r) is False:
+        signal = "No: real only with extreme returns clipped; not without clipping"
     elif r["edge_neut"].get("lo") is not None and r["edge_neut"]["lo"] > 0:
         signal = "Maybe: above zero, but could be luck among the many patterns tested"
     else:
@@ -310,20 +372,28 @@ def layers(r: dict) -> tuple[str, str]:
 
 def avoid_signal(r: dict) -> bool:
     """Reliable AVOID-signal: stocks carrying this pattern underperform their size/liquidity-matched peers, with the whole
-    interval below zero, surviving the correction for testing many patterns (q_neg), and in at least 70% of the half-years.
-    Before costs on purpose: avoiding a stock costs nothing, so the question is only whether the shortfall is real."""
+    interval below zero (bootstrap AND, when computed, two-way clustered), surviving the correction for testing many patterns
+    (q_neg), and in at least 70% of the half-years. Before costs on purpose: avoiding a stock costs nothing, so the question is
+    only whether the shortfall is real."""
     neut = r["edge_neut"]
     base = (not _thin(r) and neut.get("hi") is not None and neut["hi"] < 0 and r.get("q_neg") is not None
             and r["q_neg"] < Q_MAX and (r.get("folds_neg_neut") or 0) >= 0.7)
+    cl = (r.get("cl") or {}).get("neut")
+    if base and cl is not None and not (cl.get("hi") is not None and cl["hi"] < 0):
+        return False
     fac = r.get("edge_fac")
     if not base or fac is None:
         return base
     # with the sector + momentum controls available the shortfall must survive them too (13 Nov 2026)
+    cl_fac = (r.get("cl") or {}).get("fac")
+    if cl_fac is not None and not (cl_fac.get("hi") is not None and cl_fac["hi"] < 0):
+        return False
     return (fac.get("hi") is not None and fac["hi"] < 0 and r.get("q_neg_fac") is not None and r["q_neg_fac"] < Q_MAX
             and (r.get("folds_neg_fac") or 0) >= 0.7)
 
 
-def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, block: int = BLOCK, reps: int = REPS) -> dict:
+def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, block: int = BLOCK, reps: int = REPS,
+            cluster: dict | None = None) -> dict:
     """per_tag: {tag: {"n": [...], "raw": [...], "neut": [...], "cost": [...]}} aligned with `days`. Returns {tag: result}."""
     reg = regime_labels(days, index_close)
     out: dict[str, dict] = {}
@@ -359,6 +429,13 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
             valid_fac = [f for f in fold_edges(days, a["fac"], n) if f["edge"] is not None]
             r["folds_pos_fac"] = (sum(1 for f in valid_fac if f["edge"] > 0) / len(valid_fac)) if valid_fac else None
             r["folds_neg_fac"] = (sum(1 for f in valid_fac if f["edge"] < 0) / len(valid_fac)) if valid_fac else None
+        if "unc" in a:                                   # matched edge WITHOUT clipping extreme returns (13 Nov 2026)
+            r["edge_unc"] = interval(a["unc"], n, block=block, reps=reps)
+            r["p_unc"] = r["edge_unc"]["p"]
+        piece = (cluster or {}).get(tag)
+        if piece:                                        # two-way (stock x block of days) cluster-robust intervals
+            r["cl"] = {k: two_way(piece[k], piece["n"], piece["gs"], piece["gb"]) for k in ("neut", "fac", "unc", "net")}
+            r["n_stocks"], r["n_blocks"] = piece["gs"], piece["gb"]
         out[tag] = r
     tags = list(out)
     for tag, q in zip(tags, bh_qvalues([out[t]["p_net"] for t in tags])):
@@ -367,6 +444,9 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
         out[tag]["q_neut"] = q
     for tag, q in zip(tags, bh_qvalues([out[t]["p_neg"] for t in tags])):    # is the matched edge significantly NEGATIVE?
         out[tag]["q_neg"] = q
+    unc_tags = [t for t in tags if "edge_unc" in out[t]]
+    for tag, q in zip(unc_tags, bh_qvalues([out[t]["p_unc"] for t in unc_tags])):          # does it survive WITHOUT clipping?
+        out[tag]["q_unc"] = q
     fac_tags = [t for t in tags if "edge_fac" in out[t]]
     for tag, q in zip(fac_tags, bh_qvalues([out[t]["p_fac"] for t in fac_tags])):          # does it survive sector + momentum control?
         out[tag]["q_fac"] = q
@@ -389,14 +469,16 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
 # market_breadth2; the size x liquidity neutral edge reads every traded stock-day's v2 return from ret2_daily, so a signal and
 # its bucket are measured with one formula. (Before: raw used v1, and the buckets used close-to-close split-only returns, which
 # turned rights issues into -90% "returns".)
-def _statements(source: str | None = None) -> list[str]:
-    """The research query as a SEQUENCE of statements: temp tables (dropped at commit), each indexed and analysed, then the final
-    SELECT. `source`: a subquery with columns session_date, ticker, tag, ret2_h5 (default: the tag rows, engine.EVAL_SOURCE). Always a
-    constant from code (pattern_research.SOURCE), never user input.
+def _statements(source: str | None = None, with_cluster: bool = True) -> tuple[list[str], str, str | None]:
+    """The research query as (setup statements, per-day SELECT, cluster SELECT or None). The setup is a sequence of temp tables
+    (dropped at commit), each indexed and analysed. `source`: a subquery with columns session_date, ticker, tag, ret2_h5 (default:
+    the tag rows, engine.EVAL_SOURCE). Always a constant from code (pattern_research.SOURCE), never user input.
 
     Why not one big statement (13 Nov 2026): the factor-adjusted version as a single statement with a dozen joins between CTEs was
     run for 28 minutes and 1.7 GB without finishing (the old one took 5 minutes); the planner had no statistics on the CTEs. With temp
-    tables that are indexed and ANALYZEd the plan is stable and the intermediate sets are built once, not once per join."""
+    tables that are indexed and ANALYZEd the plan is stable and the intermediate sets are built once, not once per join.
+
+    The per-day SELECT feeds the block bootstrap; the cluster SELECT feeds the two-way (stock x block-of-days) standard errors."""
     from .engine import EVAL_SOURCE
 
     src = source or EVAL_SOURCE
@@ -407,7 +489,8 @@ def _statements(source: str | None = None) -> list[str]:
     # WINSORIZED (11 Nov 2026): every traded stock's 5-day return is clipped, day by day, to that day's WINSOR / 1-WINSOR
     # percentiles of all traded stocks, before the matched edge and the after-cost edge are formed (the signal AND its comparison
     # group alike). Before, a mean edge could rest on a handful of illiquid jumps (BROKER-ASING-DIST: mean +5.2%, median +1.0%,
-    # one +142%). The raw edge stays unclipped: it is the Track record page's number.
+    # one +142%). The raw edge stays unclipped: it is the Track record page's number. UNCLIPPED matched edge (13 Nov 2026, `s_unc`):
+    # the same leave-out size x liquidity comparison on the raw returns, so the effect of the clipping itself can be seen.
     # FACTOR-ADJUSTED benchmark (13 Nov 2026, audit stage 3): the size x liquidity bucket cannot see that signals pile up in one sector
     # on a day that sector rallies, or in stocks that just ran up. So a second benchmark adds, to the bucket mean, the amount by which
     # the signal's SECTOR (tickers.sector), its 5-day price change tercile (signal_components.price_chg_5d) and its 20-day strength
@@ -416,19 +499,21 @@ def _statements(source: str | None = None) -> list[str]:
     # sparse to match on all factors at once. A group with no non-flagged stock contributes 0. Stocks without a sector or a past
     # return fall into their own 'NA' / 0 group. Same winsorised returns, same rows as the matched edge, so the two stay comparable.
     grouped = [
-        ("r_bm", "SELECT session_date, sz, lq, sum(r5) AS s5, count(*) AS n5 FROM r_bk GROUP BY 1, 2, 3", "(session_date, sz, lq)"),
+        ("r_bm", "SELECT session_date, sz, lq, sum(r5) AS s5, sum(r5u) AS s5u, count(*) AS n5 FROM r_bk GROUP BY 1, 2, 3", "(session_date, sz, lq)"),
         ("r_sm", "SELECT session_date, sec, sum(r5) AS s, count(*) AS n FROM r_bk GROUP BY 1, 2", "(session_date, sec)"),
         ("r_m5m", "SELECT session_date, mo5, sum(r5) AS s, count(*) AS n FROM r_bk GROUP BY 1, 2", "(session_date, mo5)"),
         ("r_m20m", "SELECT session_date, mo20, sum(r5) AS s, count(*) AS n FROM r_bk GROUP BY 1, 2", "(session_date, mo20)"),
         ("r_am", "SELECT session_date, sum(r5) AS s, count(*) AS n FROM r_bk GROUP BY 1", "(session_date)"),
-        ("r_fl", "SELECT tag, session_date, sz, lq, sum(r5) AS fs, count(*) AS fn FROM r_sb GROUP BY 1, 2, 3, 4", "(tag, session_date, sz, lq)"),
+        ("r_fl", "SELECT tag, session_date, sz, lq, sum(r5) AS fs, sum(r5u) AS fsu, count(*) AS fn FROM r_sb GROUP BY 1, 2, 3, 4",
+         "(tag, session_date, sz, lq)"),
         ("r_fls", "SELECT tag, session_date, sec, sum(r5) AS fs, count(*) AS fn FROM r_sb GROUP BY 1, 2, 3", "(tag, session_date, sec)"),
         ("r_fl5", "SELECT tag, session_date, mo5, sum(r5) AS fs, count(*) AS fn FROM r_sb GROUP BY 1, 2, 3", "(tag, session_date, mo5)"),
         ("r_fl20", "SELECT tag, session_date, mo20, sum(r5) AS fs, count(*) AS fn FROM r_sb GROUP BY 1, 2, 3", "(tag, session_date, mo20)"),
         ("r_fla", "SELECT tag, session_date, sum(r5) AS fs, count(*) AS fn FROM r_sb GROUP BY 1, 2", "(tag, session_date)"),
     ]
+    adj = "COALESCE(lo_s - lo_a, 0) + COALESCE(lo_5 - lo_a, 0) + COALESCE(lo_20 - lo_a, 0)"
     stmts = [
-        # every traded stock-day with its clipped 5-day return and its factor groups
+        # every traded stock-day with its clipped (r5) and unclipped (r5u) 5-day return and its factor groups
         """CREATE TEMP TABLE r_bk ON COMMIT DROP AS
 WITH base AS (
   SELECT r.session_date, r.ticker, r.r5, p.close * p.listed_shares AS mcap, p.value,
@@ -436,13 +521,13 @@ WITH base AS (
   FROM ret2_daily r JOIN price_bars p USING (session_date, ticker)
   LEFT JOIN tickers t ON t.ticker = r.ticker
   LEFT JOIN signal_components sc ON sc.session_date = r.session_date AND sc.ticker = r.ticker
-  WHERE r.r5 IS NOT NULL AND p.value > 0 AND p.listed_shares > 0
+  WHERE r.r5 IS NOT NULL AND p.value > 0 AND p.listed_shares > 0 AND r.session_date >= %(since)s
 ), pc AS (
   SELECT session_date, percentile_cont(%(wlo)s) WITHIN GROUP (ORDER BY r5) AS lo,
          percentile_cont(%(whi)s) WITHIN GROUP (ORDER BY r5) AS hi
   FROM base GROUP BY 1
 )
-SELECT b.session_date, b.ticker, LEAST(GREATEST(b.r5, pc.lo), pc.hi) AS r5, b.sec,
+SELECT b.session_date, b.ticker, LEAST(GREATEST(b.r5, pc.lo), pc.hi) AS r5, b.r5 AS r5u, b.sec,
        ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.mcap) AS sz,
        ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.value) AS lq,
        CASE WHEN b.m5 IS NULL THEN 0 ELSE ntile(3) OVER (PARTITION BY b.session_date, (b.m5 IS NULL) ORDER BY b.m5) END AS mo5,
@@ -452,55 +537,104 @@ FROM base b JOIN pc USING (session_date)""",
         "ANALYZE r_bk",
         # the flagged stock-days: each (tag, day, ticker) once, with the same groups
         f"""CREATE TEMP TABLE r_sb ON COMMIT DROP AS
-SELECT g.tag, g.session_date, g.ticker, g.ret2_h5, bk.r5, bk.sz, bk.lq, bk.sec, bk.mo5, bk.mo20
+SELECT g.tag, g.session_date, g.ticker, g.ret2_h5, bk.r5, bk.r5u, bk.sz, bk.lq, bk.sec, bk.mo5, bk.mo20
 FROM (SELECT DISTINCT s.tag, s.session_date, s.ticker, s.ret2_h5 FROM {src} s WHERE s.ret2_h5 IS NOT NULL) g
 JOIN r_bk bk ON bk.session_date = g.session_date AND bk.ticker = g.ticker""",
         "CREATE INDEX ON r_sb (session_date, ticker)",
         "ANALYZE r_sb",
+        # the block of 5 consecutive trading days each session belongs to (the time cluster of the two-way standard errors)
+        """CREATE TEMP TABLE r_days ON COMMIT DROP AS
+SELECT session_date, ((row_number() OVER (ORDER BY session_date)) - 1) / %(block)s AS blk FROM market_breadth2""",
+        "CREATE INDEX ON r_days (session_date)",
+        "ANALYZE r_days",
     ]
     for name, select, index in grouped:
         stmts += [f"CREATE TEMP TABLE {name} ON COMMIT DROP AS {select}", f"CREATE INDEX ON {name} {index}", f"ANALYZE {name}"]
-    stmts.append("""
-WITH j AS (
-  SELECT sb.tag, sb.session_date, p.value, p.close, sc.atr14, sb.ret2_h5, mb.ret2_h5_all, sb.r5,
-         (bm.s5 - fl.fs) / (bm.n5 - fl.fn) AS lo_b,
-         CASE WHEN sm.n > fls.fn THEN (sm.s - fls.fs) / (sm.n - fls.fn) END AS lo_s,
-         CASE WHEN m5m.n > fl5.fn THEN (m5m.s - fl5.fs) / (m5m.n - fl5.fn) END AS lo_5,
-         CASE WHEN m20m.n > fl20.fn THEN (m20m.s - fl20.fs) / (m20m.n - fl20.fn) END AS lo_20,
-         CASE WHEN am.n > fla.fn THEN (am.s - fla.fs) / (am.n - fla.fn) END AS lo_a
-  FROM r_sb sb
-  JOIN market_breadth2 mb ON mb.session_date = sb.session_date
-  JOIN price_bars p ON p.session_date = sb.session_date AND p.ticker = sb.ticker
-  JOIN r_bm bm ON bm.session_date = sb.session_date AND bm.sz = sb.sz AND bm.lq = sb.lq
-  JOIN r_fl fl ON fl.tag = sb.tag AND fl.session_date = sb.session_date AND fl.sz = sb.sz AND fl.lq = sb.lq
-  JOIN r_sm sm ON sm.session_date = sb.session_date AND sm.sec = sb.sec
-  JOIN r_fls fls ON fls.tag = sb.tag AND fls.session_date = sb.session_date AND fls.sec = sb.sec
-  JOIN r_m5m m5m ON m5m.session_date = sb.session_date AND m5m.mo5 = sb.mo5
-  JOIN r_fl5 fl5 ON fl5.tag = sb.tag AND fl5.session_date = sb.session_date AND fl5.mo5 = sb.mo5
-  JOIN r_m20m m20m ON m20m.session_date = sb.session_date AND m20m.mo20 = sb.mo20
-  JOIN r_fl20 fl20 ON fl20.tag = sb.tag AND fl20.session_date = sb.session_date AND fl20.mo20 = sb.mo20
-  JOIN r_am am ON am.session_date = sb.session_date
-  JOIN r_fla fla ON fla.tag = sb.tag AND fla.session_date = sb.session_date
-  LEFT JOIN signal_components sc ON sc.session_date = sb.session_date AND sc.ticker = sb.ticker
-  WHERE bm.n5 > fl.fn
-)
-SELECT tag, session_date, (value >= %(liq)s) AS liq, count(*) AS n,
+    stmts += [
+        # one row per flagged stock-day with every benchmark already looked up
+        f"""CREATE TEMP TABLE r_j ON COMMIT DROP AS
+SELECT sb.tag, sb.session_date, sb.ticker, d.blk, (p.value >= %(liq)s) AS liq, sb.ret2_h5, mb.ret2_h5_all, sb.r5, sb.r5u,
+       (bm.s5 - fl.fs) / (bm.n5 - fl.fn) AS lo_b,
+       (bm.s5u - fl.fsu) / (bm.n5 - fl.fn) AS lo_bu,
+       CASE WHEN sm.n > fls.fn THEN (sm.s - fls.fs) / (sm.n - fls.fn) END AS lo_s,
+       CASE WHEN m5m.n > fl5.fn THEN (m5m.s - fl5.fs) / (m5m.n - fl5.fn) END AS lo_5,
+       CASE WHEN m20m.n > fl20.fn THEN (m20m.s - fl20.fs) / (m20m.n - fl20.fn) END AS lo_20,
+       CASE WHEN am.n > fla.fn THEN (am.s - fla.fs) / (am.n - fla.fn) END AS lo_a,
+       LEAST(%(cap)s, %(fee)s
+             + (CASE WHEN p.close < 200 THEN 1 WHEN p.close < 500 THEN 2 WHEN p.close < 2000 THEN 5 WHEN p.close < 5000 THEN 10 ELSE 25 END) / p.close
+             + 2 * %(kappa)s * COALESCE(sc.atr14 / p.close, 0.03) * sqrt(%(qty)s / GREATEST(p.value, 1))) AS cost_i
+FROM r_sb sb
+JOIN market_breadth2 mb ON mb.session_date = sb.session_date
+JOIN r_days d ON d.session_date = sb.session_date
+JOIN price_bars p ON p.session_date = sb.session_date AND p.ticker = sb.ticker
+JOIN r_bm bm ON bm.session_date = sb.session_date AND bm.sz = sb.sz AND bm.lq = sb.lq
+JOIN r_fl fl ON fl.tag = sb.tag AND fl.session_date = sb.session_date AND fl.sz = sb.sz AND fl.lq = sb.lq
+JOIN r_sm sm ON sm.session_date = sb.session_date AND sm.sec = sb.sec
+JOIN r_fls fls ON fls.tag = sb.tag AND fls.session_date = sb.session_date AND fls.sec = sb.sec
+JOIN r_m5m m5m ON m5m.session_date = sb.session_date AND m5m.mo5 = sb.mo5
+JOIN r_fl5 fl5 ON fl5.tag = sb.tag AND fl5.session_date = sb.session_date AND fl5.mo5 = sb.mo5
+JOIN r_m20m m20m ON m20m.session_date = sb.session_date AND m20m.mo20 = sb.mo20
+JOIN r_fl20 fl20 ON fl20.tag = sb.tag AND fl20.session_date = sb.session_date AND fl20.mo20 = sb.mo20
+JOIN r_am am ON am.session_date = sb.session_date
+JOIN r_fla fla ON fla.tag = sb.tag AND fla.session_date = sb.session_date
+LEFT JOIN signal_components sc ON sc.session_date = sb.session_date AND sc.ticker = sb.ticker
+WHERE bm.n5 > fl.fn""",
+        "CREATE INDEX ON r_j (tag, session_date)",
+        "ANALYZE r_j",
+    ]
+    daily = f"""
+SELECT tag, session_date, liq, count(*) AS n,
        sum(ret2_h5 - ret2_h5_all) AS s_raw,
        sum(r5 - lo_b) AS s_neut,
-       sum(LEAST(%(cap)s, %(fee)s
-             + (CASE WHEN close < 200 THEN 1 WHEN close < 500 THEN 2 WHEN close < 2000 THEN 5 WHEN close < 5000 THEN 10 ELSE 25 END) / close
-             + 2 * %(kappa)s * COALESCE(atr14 / close, 0.03) * sqrt(%(qty)s / GREATEST(value, 1)))) AS cost,
-       sum(r5 - (lo_b + COALESCE(lo_s - lo_a, 0) + COALESCE(lo_5 - lo_a, 0) + COALESCE(lo_20 - lo_a, 0))) AS s_fac
-FROM j
+       sum(cost_i) AS cost,
+       sum(r5 - (lo_b + {adj})) AS s_fac,
+       sum(r5u - lo_bu) AS s_unc
+FROM r_j
 GROUP BY 1, 2, 3
-""")
-    return stmts
+"""
+    if not with_cluster:
+        return stmts, daily, None
+    # TWO-WAY CLUSTERING (13 Nov 2026): signals of the same stock on neighbouring days move together, and so do all signals of one
+    # block of days. Per (scope, tag, stock, block) cell the sum of x - mean, then the Cameron-Gelbach-Miller pieces: the sum of
+    # squared cluster sums over STOCKS, over BLOCKS and over CELLS (the intersection), for the four measures. Done in SQL so only
+    # one small row per (scope, tag) comes back.
+    cell = f"""CREATE TEMP TABLE r_cell ON COMMIT DROP AS
+SELECT v.sc AS scope, j.tag, j.ticker, j.blk, count(*) AS n,
+       sum(j.r5 - j.lo_b) AS x_neut,
+       sum(j.r5 - (j.lo_b + COALESCE(j.lo_s - j.lo_a, 0) + COALESCE(j.lo_5 - j.lo_a, 0) + COALESCE(j.lo_20 - j.lo_a, 0))) AS x_fac,
+       sum(j.r5u - j.lo_bu) AS x_unc,
+       sum(j.r5 - j.lo_b - j.cost_i) AS x_net
+FROM r_j j CROSS JOIN (VALUES ('all'), ('liquid')) v(sc)
+WHERE v.sc = 'all' OR j.liq
+GROUP BY v.sc, j.tag, j.ticker, j.blk"""
+    stmts += [cell, "CREATE INDEX ON r_cell (scope, tag)", "ANALYZE r_cell"]
+    sums = lambda grp: ("sum(a * a) AS a2, sum(b * b) AS b2, sum(c * c) AS c2, sum(d * d) AS d2, count(*) AS g FROM ("
+                        f"SELECT scope, tag, {grp}, sum(e_neut) AS a, sum(e_fac) AS b, sum(e_unc) AS c, sum(e_net) AS d FROM r_e GROUP BY scope, tag, {grp}) q "
+                        "GROUP BY scope, tag")
+    stmts.append("""CREATE TEMP TABLE r_e ON COMMIT DROP AS
+SELECT c.scope, c.tag, c.ticker, c.blk, c.n, t.nn, t.m_neut, t.m_fac, t.m_unc, t.m_net,
+       c.x_neut - t.m_neut * c.n AS e_neut, c.x_fac - t.m_fac * c.n AS e_fac, c.x_unc - t.m_unc * c.n AS e_unc, c.x_net - t.m_net * c.n AS e_net
+FROM r_cell c JOIN (SELECT scope, tag, sum(n) AS nn, sum(x_neut) / sum(n) AS m_neut, sum(x_fac) / sum(n) AS m_fac,
+                           sum(x_unc) / sum(n) AS m_unc, sum(x_net) / sum(n) AS m_net FROM r_cell GROUP BY scope, tag) t USING (scope, tag)""")
+    cluster = f"""
+SELECT t.scope, t.tag, t.nn, t.m_neut, t.m_fac, t.m_unc, t.m_net,
+       s.g AS gs, s.a2 AS sa, s.b2 AS sb, s.c2 AS sc, s.d2 AS sd,
+       b.g AS gb, b.a2 AS ba, b.b2 AS bb, b.c2 AS bc, b.d2 AS bd,
+       c.a2 AS ca, c.b2 AS cb, c.c2 AS cc, c.d2 AS cd
+FROM (SELECT DISTINCT scope, tag, nn, m_neut, m_fac, m_unc, m_net FROM r_e) t
+JOIN (SELECT scope, tag, {sums('ticker')}) s ON s.scope = t.scope AND s.tag = t.tag
+JOIN (SELECT scope, tag, {sums('blk')}) b ON b.scope = t.scope AND b.tag = t.tag
+JOIN (SELECT scope, tag, sum(e_neut * e_neut) AS a2, sum(e_fac * e_fac) AS b2, sum(e_unc * e_unc) AS c2, sum(e_net * e_net) AS d2
+      FROM r_e GROUP BY scope, tag) c ON c.scope = t.scope AND c.tag = t.tag
+"""
+    return stmts, daily, cluster
 
 
 def _sql(source: str | None = None) -> str:
     """The whole research query as one text (the statements separated by semicolons): what the tests read. `load_series` runs the
     statements one by one."""
-    return ";\n".join(_statements(source))
+    setup, daily, cluster = _statements(source)
+    return ";\n".join([*setup, daily, *([cluster] if cluster else [])])
 
 
 WORK_MEM_DEFAULT = "128MB"
@@ -516,8 +650,11 @@ def work_mem() -> str:
     return v if re.fullmatch(r"\d{1,5}(kB|MB|GB)", v) else WORK_MEM_DEFAULT
 
 
-def load_series(source: str | None = None):
-    """(calendar, rows, index_close). rows: [(tag, day, liquid, n, s_raw, s_neut, cost, s_fac)]. `source`: see _sql."""
+def load_series(source: str | None = None, with_cluster: bool = False, data_since: date | None = None):
+    """(calendar, rows, index_close) -- and, with `with_cluster`, a fourth item: {scope: {tag: pieces for the two-way standard errors}}.
+    rows: [(tag, day, liquid, n, s_raw, s_neut, cost, s_fac, s_unc)]. `source`: see _sql. The cluster statements are only run on
+    request (`run` asks; the broker and pattern studies do not). `data_since` restricts the stock-days used to that date onward: a
+    DIAGNOSTIC to check the query on a small slice (a few months) without the memory of the whole history, never for a real result."""
     from .db import connect
 
     with connect() as conn, conn.cursor() as cur:
@@ -527,15 +664,33 @@ def load_series(source: str | None = None):
         cur.execute("SELECT set_config('work_mem', %s, true)", (work_mem(),))
         cur.execute("SELECT session_date FROM market_breadth2 ORDER BY session_date")
         calendar = [r[0] for r in cur.fetchall()]
-        params = {"liq": LIQUID_VALUE_IDR, "cap": COST_CAP, "fee": FEE, "kappa": KAPPA, "qty": QTY_IDR, "wlo": WINSOR, "whi": 1 - WINSOR}
-        *setup, final = _statements(source)
+        params = {"liq": LIQUID_VALUE_IDR, "cap": COST_CAP, "fee": FEE, "kappa": KAPPA, "qty": QTY_IDR, "wlo": WINSOR, "whi": 1 - WINSOR,
+                  "block": BLOCK, "since": data_since or date(1900, 1, 1)}
+        setup, daily, cluster = _statements(source, with_cluster)
         for stmt in setup:                                  # temp tables (dropped when this transaction ends), indexed and analysed
             cur.execute(stmt, params)
-        cur.execute(final, params)
-        rows = [(t, d, bool(l), int(n), float(a), float(b), float(c), float(f)) for t, d, l, n, a, b, c, f in cur.fetchall()]
+        cur.execute(daily, params)
+        rows = [(t, d, bool(l), int(n), float(a), float(b), float(c), float(f), float(u)) for t, d, l, n, a, b, c, f, u in cur.fetchall()]
+        pieces: dict = {}
+        if cluster:
+            cur.execute(cluster, params)
+            for r in cur.fetchall():
+                pieces.setdefault(r[0], {})[r[1]] = _cluster_row(r)
         cur.execute("SELECT session_date, close FROM index_bars WHERE index_code = 'COMPOSITE' ORDER BY session_date")
         index_close = {d: float(c) for d, c in cur.fetchall() if c}
-    return calendar, rows, index_close
+    return (calendar, rows, index_close, pieces) if with_cluster else (calendar, rows, index_close)
+
+
+def _cluster_row(r) -> dict:
+    """One (scope, tag) row of the cluster SELECT as plain floats: N, the four means, and for each measure (matched, adjusted,
+    unclipped, after-cost) the sums of squared cluster sums over stocks, blocks and cells."""
+    scope, tag, nn, m_neut, m_fac, m_unc, m_net, gs, sa, sb, sc, sd, gb, ba, bb, bc, bd, ca, cb, cc, cd = r
+    f = float
+    return {"n": f(nn), "gs": int(gs), "gb": int(gb),
+            "neut": {"mean": f(m_neut), "vs": f(sa), "vb": f(ba), "vc": f(ca)},
+            "fac": {"mean": f(m_fac), "vs": f(sb), "vb": f(bb), "vc": f(cb)},
+            "unc": {"mean": f(m_unc), "vs": f(sc), "vb": f(bc), "vc": f(cc)},
+            "net": {"mean": f(m_net), "vs": f(sd), "vb": f(bd), "vc": f(cd)}}
 
 
 def arrays(calendar: list[date], rows: list[tuple], *, scope: str, since: date | None = None) -> tuple[list[date], dict]:
@@ -543,21 +698,22 @@ def arrays(calendar: list[date], rows: list[tuple], *, scope: str, since: date |
     days = [d for d in calendar if since is None or d >= since]
     pos = {d: i for i, d in enumerate(days)}
     per: dict[str, dict] = {}
-    for tag, day, liq, n, raw, neut, cost, fac in rows:
+    for tag, day, liq, n, raw, neut, cost, fac, unc in rows:
         if day not in pos or (scope == "liquid" and not liq):
             continue
-        a = per.setdefault(tag, {k: [0.0] * len(days) for k in ("n", "raw", "neut", "cost", "fac")})
+        a = per.setdefault(tag, {k: [0.0] * len(days) for k in ("n", "raw", "neut", "cost", "fac", "unc")})
         i = pos[day]
         a["n"][i] += n
         a["raw"][i] += raw
         a["neut"][i] += neut
         a["cost"][i] += cost
         a["fac"][i] += fac
+        a["unc"][i] += unc
     return days, per
 
 
-def run(forward_since: date | None, *, reps: int = REPS, source: str | None = None) -> dict:
-    calendar, rows, index_close = load_series(source)
+def run(forward_since: date | None, *, reps: int = REPS, source: str | None = None, data_since: date | None = None) -> dict:
+    calendar, rows, index_close, pieces = load_series(source, with_cluster=True, data_since=data_since)
     result: dict = {"window": [calendar[0].isoformat(), calendar[-1].isoformat()] if calendar else None,
                     "forward_since": forward_since.isoformat() if forward_since else None,
                     "params": {"block": BLOCK, "reps": reps, "embargo": EMBARGO, "fold": "half-year", "regime_window": REGIME_WINDOW,
@@ -569,7 +725,7 @@ def run(forward_since: date | None, *, reps: int = REPS, source: str | None = No
             if window == "forward" and since is None:
                 continue
             days, per = arrays(calendar, rows, scope=scope, since=since)
-            res = analyze(days, per, index_close, reps=reps)
+            res = analyze(days, per, index_close, reps=reps, cluster=pieces.get(scope) if since is None else None)
             result["results"].setdefault(scope, {})[window] = res
     return result
 
@@ -601,7 +757,7 @@ def load_snapshot():
 def format_text(result: dict, scope: str = "all", window: str = "full") -> str:
     res = result["results"].get(scope, {}).get(window, {})
     lines = [f"window {result['window']}  scope={scope}  sample={window}  (retrospective; neutral = size x liquidity matched; costs modelled per signal)",
-             f"{'pattern':26} {'n':>7} {'days':>5} {'raw edge [95% CI]':>24} {'neutral [95% CI]':>24} {'qN':>5} {'sector+mom [CI]':>24} {'qF':>5} {'net of cost [CI]':>24} {'q':>6} {'folds+':>6}  verdict"]
+             f"{'pattern':26} {'n':>7} {'days':>5} {'raw edge [95% CI]':>24} {'neutral [95% CI]':>24} {'qN':>5} {'sector+mom [CI]':>24} {'qF':>5} {'by stock+time [CI]':>24} {'unclipped [CI]':>24} {'qU':>5} {'net of cost [CI]':>24} {'q':>6} {'folds+':>6}  verdict"]
 
     def cell(e):
         if e["point"] is None or e["lo"] is None:
@@ -614,8 +770,11 @@ def format_text(result: dict, scope: str = "all", window: str = "full") -> str:
         qn = "-" if r.get("q_neut") is None else f"{r['q_neut']:.2f}"
         qf = "-" if r.get("q_fac") is None else f"{r['q_fac']:.2f}"
         fac = cell(r["edge_fac"]) if r.get("edge_fac") else "n/a"
+        two = cell(r["cl"]["neut"]) if r.get("cl") else "n/a"
+        unc = cell(r["edge_unc"]) if r.get("edge_unc") else "n/a"
+        qu = "-" if r.get("q_unc") is None else f"{r['q_unc']:.2f}"
         mom = " (price-based)" if r.get("price_conditioned") else ""
         avoid = f" [AVOID-SIGNAL: matched shortfall {r['avoid_value'] * 100:.2f}% per trade]" if r.get("avoid") else ""
         lines.append(f"{tag:26} {r['n']:7d} {r['days']:5d} {cell(r['edge_raw']):>24} {cell(r['edge_neut']):>24} {qn:>5} "
-                     f"{fac:>24} {qf:>5} {cell(r['edge_net']):>24} {q:>6} {fp:>6}  {r['strength']}{mom}{avoid}")
+                     f"{fac:>24} {qf:>5} {two:>24} {unc:>24} {qu:>5} {cell(r['edge_net']):>24} {q:>6} {fp:>6}  {r['strength']}{mom}{avoid}")
     return "\n".join(lines)

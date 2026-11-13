@@ -18,6 +18,14 @@ from vg.web import app as webapp
 from .test_web_home import client  # noqa: F401 — the shared page-test fixture
 
 
+def _piece(rng, mean):
+    from .test_research_cluster import _cgm_by_hand, _obs
+
+    obs = _obs(rng, mean=mean, noise=0.02, stock_sd=0.005)
+    _m, _se, m, gs, gb = _cgm_by_hand(obs)
+    return {"n": float(len(obs)), "gs": gs, "gb": gb, "neut": m, "fac": m, "unc": m, "net": dict(m, mean=m["mean"] - 0.005)}
+
+
 def _payload():
     rng = random.Random(21)
     days = [date(2023, 1, 2) + timedelta(days=i) for i in range(1000) if (date(2023, 1, 2) + timedelta(days=i)).weekday() < 5][:700]
@@ -25,9 +33,11 @@ def _payload():
     def tag(mean, cost):
         n = [6.0] * len(days)
         raw = [6 * (mean + rng.gauss(0, 0.007)) for _ in days]
-        return {"n": n, "raw": raw, "neut": list(raw), "cost": [6 * cost] * len(days)}
+        return {"n": n, "raw": raw, "neut": list(raw), "cost": [6 * cost] * len(days), "unc": [x * 1.1 for x in raw]}
 
-    res = rs.analyze(days, {"GOOD-PAYS": tag(0.03, 0.005), "REAL-COSTLY": tag(0.004, 0.017), "BAD-AVOID": tag(-0.01, 0.005)}, {}, reps=200)
+    cluster = {t: _piece(rng, m) for t, m in (("GOOD-PAYS", 0.03), ("REAL-COSTLY", 0.004), ("BAD-AVOID", -0.01))}
+    res = rs.analyze(days, {"GOOD-PAYS": tag(0.03, 0.005), "REAL-COSTLY": tag(0.004, 0.017), "BAD-AVOID": tag(-0.01, 0.005)}, {}, reps=200,
+                     cluster=cluster)
     params = {"block": 5, "reps": 200, "embargo": 10, "fold": "half-year", "regime_window": 60, "regime_band": 0.03, "fee": 0.004,
               "kappa": 0.5, "qty_idr": 100_000_000, "alpha": 0.05, "winsor": 0.01, "hurdle_net": rs.HURDLE_NET}
     return {"window": ["2023-01-02", "2025-09-30"], "forward_since": None, "params": params, "results": {"all": {"full": res}, "liquid": {"full": res}}}
@@ -62,3 +72,24 @@ def test_a_snapshot_saved_before_the_new_fields_still_renders(client, monkeypatc
     monkeypatch.setattr(webapp, "_research_snapshot", lambda: (p, dt.datetime(2026, 11, 3, 9, 0)))
     r = client.get("/research")
     assert r.status_code == 200 and "Exploratory" in r.text and "<b>Signal:</b>" not in r.text and "Avoid-signal: " not in r.text
+
+
+def test_page_shows_the_two_way_and_unclipped_columns_and_explains_them(client, monkeypatch):
+    monkeypatch.setattr(webapp, "_research_snapshot", lambda: (_payload(), dt.datetime(2026, 11, 13, 9, 0)))
+    t = client.get("/research").text
+    for needle in ("Matched, by stock and time", "Matched, unclipped", "q unclipped", "Cameron-Gelbach-Miller", "Depends on clipping extreme returns",
+                   "not robust to the same stocks being flagged repeatedly", "Too little data:"):
+        assert needle in t, needle
+    body = t.split("<tbody>", 1)[-1].split("</tbody>", 1)[0]
+    assert "None" not in body and body.count("wide-note") >= 3 * 6          # every pattern shows the six interval cells (raw, matched, adjusted, two-way, unclipped, after costs)
+
+
+def test_a_snapshot_without_the_cluster_block_still_renders_with_empty_cells(client, monkeypatch):
+    p = _payload()
+    for res in p["results"].values():
+        for r in res["full"].values():
+            for k in ("cl", "n_stocks", "n_blocks", "edge_unc", "p_unc", "q_unc"):
+                r.pop(k, None)
+    monkeypatch.setattr(webapp, "_research_snapshot", lambda: (p, dt.datetime(2026, 11, 3, 9, 0)))
+    r = client.get("/research")
+    assert r.status_code == 200 and "Matched, by stock and time" in r.text

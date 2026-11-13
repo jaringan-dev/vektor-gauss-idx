@@ -298,6 +298,8 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--sample", choices=("full", "forward"), default="full")
     rc.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
     rc.add_argument("--save", action="store_true", help="store the result in analysis_snapshot for the dashboard (/research)")
+    rc.add_argument("--data-since", type=date.fromisoformat, default=None, metavar="YYYY-MM-DD",
+                    help="DIAGNOSTIC: use only stock-days from this date on (a quick, small run to check the query); refused together with --save")
 
     ei = sub.add_parser("edge-inference",
                         help="per pattern and horizon (H+1/3/5/10): is the market-adjusted edge of first-flag episodes more than luck? block-bootstrap CI + BH q over all tests")
@@ -1104,7 +1106,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import research
         from .config import CONFIG
 
-        result = research.run(CONFIG.forward_since, reps=args.reps)
+        if args.data_since and args.save:
+            print("--data-since is a diagnostic slice of the history: it is never saved to the dashboard snapshot")
+            return 2
+        result = research.run(CONFIG.forward_since, reps=args.reps, data_since=args.data_since)
         print(research.format_text(result, args.scope, args.sample))
         if args.save:
             research.save_snapshot(result)
