@@ -33,17 +33,20 @@ class TTLCache:
         wall: Callable[[], float] = time.time,
         serve_stale: bool = False,
         background: Callable[[Callable[[], None]], None] | None = None,
+        max_entries: int | None = None,
     ):
         """`serve_stale=True` (stale-while-revalidate, 13 Nov 2026): once a value exists, a visitor NEVER waits for the recompute. An expired
         (or version-changed) value is returned at once, flagged as a cache hit with its original computed-at stamp (the page still prints
         when the numbers were built), and ONE background thread per key rebuilds it. Only the very first computation blocks. `background`
-        runs the refresh (default: a daemon thread); tests inject a synchronous one."""
+        runs the refresh (default: a daemon thread); tests inject a synchronous one. `max_entries` bounds memory for caches keyed by something a
+        visitor chooses (a ticker): past it the oldest entries are dropped first."""
         self.ttl = ttl_seconds
         self._clock = clock
         self._wall = wall
         self._lock = threading.Lock()
         self._entries: dict[Hashable, _Entry] = {}
         self.serve_stale = serve_stale
+        self.max_entries = max_entries
         self._refreshing: set[Hashable] = set()
         self._background = background or self._thread
 
@@ -86,6 +89,9 @@ class TTLCache:
         entry = _Entry(self._clock(), self._wall(), version, value)
         with self._lock:
             self._entries[key] = entry
+            if self.max_entries is not None and len(self._entries) > self.max_entries:
+                for old in sorted(self._entries, key=lambda k: self._entries[k].mono)[: len(self._entries) - self.max_entries]:
+                    del self._entries[old]
         return entry
 
     def _refresh(self, key: Hashable, compute: Callable[[], Any], version: Any) -> None:

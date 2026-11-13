@@ -24,3 +24,34 @@ def _no_live_hsc_list(monkeypatch):
     monkeypatch.setattr(hsc, "load_events", lambda: [])
     yield
     hsc.invalidate()
+
+
+_PAGE_CACHES = ("_STOCK_CACHE", "_HEALTH_CACHE", "_RUNLOG_CACHE")
+
+
+def _clear_page_caches() -> None:
+    import sys
+
+    app = sys.modules.get("vg.web.app")
+    if app is not None:
+        for name in _PAGE_CACHES:
+            getattr(app, name).clear()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_page_caches(monkeypatch):
+    """The per-ticker, health and run-log page caches (13 Nov 2026) live for minutes, but tests fake the loader for the same ticker again and
+    again (even twice inside one test). Clear them at the start of each test AND whenever a test swaps a loader with monkeypatch.setattr."""
+    _clear_page_caches()
+    original = type(monkeypatch).setattr
+
+    def setattr_then_clear(self, *a, **kw):
+        out = original(self, *a, **kw)
+        _clear_page_caches()
+        return out
+
+    type(monkeypatch).setattr = setattr_then_clear
+    try:
+        yield
+    finally:
+        type(monkeypatch).setattr = original

@@ -6,6 +6,10 @@ Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: 
 
 ---
 
+### ✅ CACHE /stock/{ticker} DAN /health (kode lokal, BELUM di-deploy) — 13 Nov ±17:40
+- Sebelum: `/stock/BBCA` 1,6 dtk (tanpa cache, 686 KB), `/health` 1,25 dtk (cache 60 dtk tanpa SWR + panel `run_log` tak di-cache). Sesudah (`app.py`): `_STOCK_CACHE` (300 dtk, SWR, `max_entries=400` krn ticker dipilih pengunjung), `_HEALTH_CACHE` kini SWR, `_RUNLOG_CACHE` 60 dtk SWR, `system_health` ikut `_warm_pages`. `TTLCache(max_entries=)` baru = buang entri tertua dulu. Tes: `test_max_entries...`; `tests/conftest.py` membersihkan ketiga cache tiap tes dan tiap `monkeypatch.setattr` (tes lama memalsukan loader utk ticker yg sama berulang). 1.674 lulus (+1 gagal lingkungan `test_task_scripts`).
+- Catatan jujur: data `/stock` kini bisa setua ±5 menit (+ satu pemuatan) dan `/health` ±1 menit; cap waktu bangun halaman lain tak berubah. Pengunjung pertama per ticker tetap menunggu ±1,5 dtk.
+
 ### ✅ DEPLOY KE HELIPOD: BL-33 + label KSEI + kecepatan web + log putus perekam — SELESAI 13 Nov 16:51 (izin user "Ya, kerjakan butir 1 dan gabung deploy-nya")
 - Langkah: push `094c90c` ke GitHub; di VPS cadangan kode lama `~/vg-src-before-bl33` (+ `~/Caddyfile.before-bl33`), `git merge --ff-only` (e171045 -> 094c90c), `systemctl restart vg-web`, Caddyfile baru divalidasi lalu `systemctl reload caddy`. Tak ada EOD/perekam berjalan saat itu.
 - TERVERIFIKASI di produksi: healthz 200; header CSP/COOP/CORP/Permissions-Policy/HSTS ada; header `Server` TIDAK ada; `/docs`, `/redoc`, `/openapi.json` = 404 walau dgn login; tanpa login 401; POST tanpa Origin = 403; jurnal `vg-web` 0 galat. Kecepatan setelah pemanasan: `/stalker` 17,8 dtk (hitungan pertama pasca-restart) -> 0,003 dtk; `/track-record` 0,11; `/coverage` 0,005; `/today` 0,03. Masih lambat: `/health` 1,25 dtk dan `/stock/BBCA` 1,6 dtk (tanpa cache).

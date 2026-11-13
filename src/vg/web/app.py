@@ -169,7 +169,7 @@ WARM_EVERY = 240.0      # seconds between background refreshes of the slow pages
 def _warm_pages() -> None:
     """Build the slow pages' data (tracker, broker list, coverage) so no visitor is the one who pays for it. Each call goes through the same
     caches the routes use, and those are stale-while-revalidate, so calling this often only starts a rebuild when something has expired."""
-    for page in (forward_tracker, stalker, coverage):
+    for page in (forward_tracker, stalker, coverage, system_health):
         try:
             page()
         except Exception:  # noqa: BLE001 — a page that fails here fails for its visitor too, and shows its own error panel
@@ -936,7 +936,9 @@ def research_page(scope: str = "all", sample: str = "full") -> HTMLResponse:
     return _render("research.html", ctx)
 
 
-_HEALTH_CACHE = TTLCache(ttl_seconds=60)
+_HEALTH_CACHE = TTLCache(ttl_seconds=60, serve_stale=True)
+_RUNLOG_CACHE = TTLCache(ttl_seconds=60, serve_stale=True)      # the run_log read is an unindexed sort: fine once a minute, never in a visitor's wait
+_STOCK_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=400)   # per ticker; the EOD run changes it once a day
 
 
 def _health_view() -> dict:
@@ -973,7 +975,7 @@ def system_health(runs: str = "all") -> HTMLResponse:
         except Exception as exc:  # noqa: BLE001
             ctx["eod_error"] = f"{type(exc).__name__}: {exc}"
         try:
-            ctx["runlog"] = runlog.view(runlog.load(), runs)
+            ctx["runlog"] = runlog.view(_RUNLOG_CACHE.get_or_compute(("runlog",), runlog.load)[0], runs)
         except Exception as exc:  # noqa: BLE001
             ctx["runlog_error"] = f"{type(exc).__name__}: {exc}"
     return _render("health.html", ctx)
@@ -1119,7 +1121,7 @@ def stock_detail(ticker: str, capital: float | None = None, risk_pct: float | No
         ctx["not_found"] = True
         return _render("stock.html", ctx, status_code=404)
     try:
-        raw = stockmod.load(t)
+        raw, _w, _h = _STOCK_CACHE.get_or_compute(("stock", t), lambda: stockmod.load(t))
         if raw is None:
             ctx["not_found"] = True
             return _render("stock.html", ctx, status_code=404)

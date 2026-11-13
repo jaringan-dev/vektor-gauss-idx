@@ -165,3 +165,12 @@ def test_the_default_cache_is_unchanged_it_blocks_on_expiry():
     cache.get_or_compute("k", lambda: "old")
     clock.t += 11
     assert cache.get_or_compute("k", lambda: "new") == ("new", 5_000_000 + clock.t, False)
+
+
+def test_max_entries_drops_the_oldest_first():
+    clock = Clock()
+    cache = TTLCache(600, clock=clock, wall=lambda: clock.t, max_entries=3)
+    for i in range(5):
+        clock.t += 1
+        cache.get_or_compute(i, lambda i=i: i)
+    assert sorted(cache._entries) == [2, 3, 4]
