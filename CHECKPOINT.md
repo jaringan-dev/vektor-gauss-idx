@@ -6,6 +6,11 @@ Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: 
 
 ---
 
+### ✅ DEPLOY KE HELIPOD: BL-33 + label KSEI + kecepatan web + log putus perekam — SELESAI 13 Nov 16:51 (izin user "Ya, kerjakan butir 1 dan gabung deploy-nya")
+- Langkah: push `094c90c` ke GitHub; di VPS cadangan kode lama `~/vg-src-before-bl33` (+ `~/Caddyfile.before-bl33`), `git merge --ff-only` (e171045 -> 094c90c), `systemctl restart vg-web`, Caddyfile baru divalidasi lalu `systemctl reload caddy`. Tak ada EOD/perekam berjalan saat itu.
+- TERVERIFIKASI di produksi: healthz 200; header CSP/COOP/CORP/Permissions-Policy/HSTS ada; header `Server` TIDAK ada; `/docs`, `/redoc`, `/openapi.json` = 404 walau dgn login; tanpa login 401; POST tanpa Origin = 403; jurnal `vg-web` 0 galat. Kecepatan setelah pemanasan: `/stalker` 17,8 dtk (hitungan pertama pasca-restart) -> 0,003 dtk; `/track-record` 0,11; `/coverage` 0,005; `/today` 0,03. Masih lambat: `/health` 1,25 dtk dan `/stock/BBCA` 1,6 dtk (tanpa cache).
+- BELUM diperiksa: tampilan di browser (CSP + font Google) — user perlu membuka https://vektorgauss.biz.id sekali dan memastikan halaman/font normal; bila rusak, rollback = salin `~/Caddyfile.before-bl33` dan `~/vg-src-before-bl33` lalu restart. Perekam baru ikut mencatat putus mulai Senin 16 Nov.
+
 ### ✅ PEREKAM: SATU BARIS PER PUTUS + RINGKASAN UPTIME — 13 Nov ±17:00
 - Latar: 13 Nov 103 koneksi/102 putus (buta cuma 15,8 dtk) vs 12 Nov 73/72 (buta 2.537 dtk, HTTP 502); `tradeflow.py` mendokumentasikan putus ±tiap 10 mnt sejak awal, kini ±tiap 4 mnt. Log hanya berisi ringkasan, jadi pola (periodik atau acak) tak bisa dibaca.
 - UBAH (`tradeflow.py`): `Recorder.drop_log` (diisi `record()` dgn `print`) menulis `drop HH:MM:SS up <dtk>s close_code=<kode> <galat>` tiap koneksi yg berakhir sebelum hari selesai; `Stats.uptimes`; ringkasan menambah `uptime per connection min/median/max a/b/c s`. Logger yg gagal tak mengganggu perekaman. 2 tes baru (`test_tradeflow.py`, 83 lulus). Berlaku mulai perekam Senin 16 Nov 08:55: baca `grep ^drop ~/record_trades.log` dan lihat apakah uptime konstan (batas sesi/proxy penyedia) atau acak; lalu lapor ke penyedia.
