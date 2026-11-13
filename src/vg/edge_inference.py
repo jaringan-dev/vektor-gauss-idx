@@ -30,8 +30,8 @@ from . import edge_portfolio, research
 from .web import edge
 
 HORIZONS = edge.HORIZONS
-MIN_N = 100               # episodes
-MIN_DAYS = 40             # distinct signal days
+MIN_N = research.MIN_N                    # episodes
+MIN_DAYS = research.MIN_DAYS              # distinct signal days = research.MIN_EFF_BLOCKS independent blocks (13 Nov 2026; was 40)
 SCOPES = ("all", "liquid")
 SNAPSHOT_NAME = "edge_inference_v1"
 Q_MAX = research.Q_MAX

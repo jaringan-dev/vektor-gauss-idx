@@ -87,6 +87,8 @@
           q after costs below 0.10, and a positive edge in at least 70% of the periods.
           “Real but too small” needs a matched interval above zero <i>and</i> q matched below 0.10; above zero but not passing q (or with no q at all) is “Weak: may be luck among many patterns”.
           Under each verdict the <b>Signal</b> and <b>Pays</b> lines state the statistical and the economic answer separately.</li>
+        <li><b>Too little data:</b> fewer than {{ params.min_n or 100 }} signals, or signals on fewer than {{ params.min_days or 150 }} different days ({{ params.min_eff_blocks or 30 }} independent blocks of {{ params.block }} days; before 13 Nov 2026 the floor was 40 days, which is only 8 blocks and let a pattern with 147 signals “pass” after costs).
+          Such a pattern keeps its numbers but is never called real, a candidate or an avoid-signal.</li>
         <li><b>Avoid-signal:</b> the matched edge is <i>below</i> zero with its whole interval, a separate q-value (testing the negative side across all patterns) is below 0.10, and it was negative in at least 70% of the half-years.
           It is measured before costs, because not buying costs nothing; the figure is the average shortfall per 5-day trade relative to matched peers. It says to hold off, not to sell short (retail short selling is not available on IDX).</li>
         <li><span class="pbadge">price-based: may be momentum</span> the pattern's own rule uses the 5-day price move; its edge may be ordinary short-term momentum or reversal.</li>

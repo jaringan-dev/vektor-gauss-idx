@@ -46,6 +46,11 @@ PRICE_CONDITIONED = frozenset({
     "TIKET-BESAR-AKUM", "TIKET-KECIL-MARKUP", "BROKER-ASING-AKUM", "BROKER-ASING-DIST", "BROKER2-ASING-AKUM", "BROKER2-ASING-DIST",
 })
 Q_MAX = 0.10              # false-discovery line for the q-values
+MIN_EFF_BLOCKS = 30       # independent observations a pattern needs before ANY verdict beyond "too little data" (13 Nov 2026): days with a
+                          # signal / BLOCK. 40 signal days (the old floor) is only 8 independent blocks: INSIDER2-AKUM (45 days) "passed"
+                          # after costs on that. A tag with fewer is reported with its numbers but never labelled real, candidate or avoid.
+MIN_DAYS = MIN_EFF_BLOCKS * BLOCK      # = 150 signal days
+MIN_N = 100
 HURDLE_NET = 0.005        # economic hurdle (13 Nov 2026): a pattern only "pays" if its average trade clears at least +0.5% AFTER costs, on top of
                           # a positive interval and a q below Q_MAX; an assumption to argue with, not a measurement
 WINSOR = 0.01             # daily cross-sectional clip of 5-day returns for the matched / after-cost edges (1st and 99th percentile)
@@ -227,7 +232,8 @@ def round_trip_cost(price: float, value: float, atr: float | None, *, fee: float
 # ---------------------------------------------------------------------------------------
 
 def _thin(r: dict) -> bool:
-    return r["n"] < 100 or r["days"] < 40
+    """Too few signals, or too few independent blocks of them (MIN_DAYS signal days = MIN_EFF_BLOCKS blocks), to say anything."""
+    return r["n"] < MIN_N or r["days"] < MIN_DAYS
 
 
 def pays(r: dict) -> bool:
@@ -556,7 +562,7 @@ def run(forward_since: date | None, *, reps: int = REPS, source: str | None = No
                     "forward_since": forward_since.isoformat() if forward_since else None,
                     "params": {"block": BLOCK, "reps": reps, "embargo": EMBARGO, "fold": "half-year", "regime_window": REGIME_WINDOW,
                                "regime_band": REGIME_BAND, "fee": FEE, "kappa": KAPPA, "qty_idr": QTY_IDR, "alpha": ALPHA,
-                               "winsor": WINSOR, "hurdle_net": HURDLE_NET, "factors": "sector, 5d price change tercile, 20d relative strength tercile"},
+                               "winsor": WINSOR, "hurdle_net": HURDLE_NET, "min_n": MIN_N, "min_days": MIN_DAYS, "min_eff_blocks": MIN_EFF_BLOCKS, "factors": "sector, 5d price change tercile, 20d relative strength tercile"},
                     "results": {}}
     for scope in ("all", "liquid"):
         for window, since in (("full", None), ("forward", forward_since)):

@@ -107,7 +107,7 @@
         <thead><tr><th scope="col" style="text-align:left">Pattern</th>{% for h in ('H+1', 'H+3', 'H+5', 'H+10') %}<th scope="col">{{ h }}<br><span class="note">after costs · 95% range · q</span></th>{% endfor %}</tr></thead>
         <tbody>
           {% for r in edge_inf.rows %}
-          <tr><td style="text-align:left">{{ tag_chip(r.tag) }}</td>{% for c in r.cells %}<td>{% if c.n %}<span class="{{ c.net_c }}">{{ c.net }}</span>{% if c.tested %}<br><span class="note">{{ c.ci }} · q {{ c.q }}</span>{% else %}<br><span class="badge warn" title="Fewer than 100 episodes or 40 signal days: shown, not tested">thin</span>{% endif %}{% if c.cls %}<br><span class="badge {{ c.cls }}" title="{{ c.verdict }}">{{ c.verdict }}</span>{% endif %}{% else %}N/A{% endif %}</td>{% endfor %}</tr>
+          <tr><td style="text-align:left">{{ tag_chip(r.tag) }}</td>{% for c in r.cells %}<td>{% if c.n %}<span class="{{ c.net_c }}">{{ c.net }}</span>{% if c.tested %}<br><span class="note">{{ c.ci }} · q {{ c.q }}</span>{% else %}<br><span class="badge warn" title="Fewer than 100 episodes or 150 signal days (30 independent blocks): shown, not tested">thin</span>{% endif %}{% if c.cls %}<br><span class="badge {{ c.cls }}" title="{{ c.verdict }}">{{ c.verdict }}</span>{% endif %}{% else %}N/A{% endif %}</td>{% endfor %}</tr>
           {% endfor %}
         </tbody>
       </table>

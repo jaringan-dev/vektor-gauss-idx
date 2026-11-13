@@ -288,8 +288,8 @@ def table(groups: dict, scope: str = "all", min_n: int = 1) -> list[dict]:
 # Inference: does a pattern beat the whole market under the same rule, and is its own net above zero? (audit stage 2)
 # ---------------------------------------------------------------------------------------
 
-MIN_N = 100                      # trades; below this (or MIN_DAYS signal days) a pattern is reported, not tested
-MIN_DAYS = 40
+MIN_N = research.MIN_N           # trades; below this (or MIN_DAYS signal days) a pattern is reported, not tested
+MIN_DAYS = research.MIN_DAYS     # = research.MIN_EFF_BLOCKS independent blocks of 5 days (13 Nov 2026; was 40 days = 8 blocks)
 Q_MAX = 0.10
 KEYS = ("hold", *(f"{r:g}" for r in TARGET_R))          # the ten-day hold and the three targets
 

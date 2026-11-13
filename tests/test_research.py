@@ -442,3 +442,31 @@ def test_load_series_runs_every_statement_in_order_with_the_same_parameters_and_
     assert first("CREATE TEMP TABLE r_bk") < first("ANALYZE r_sb") < first("WITH j AS")
     final_params = [p for t, p in seen if t.startswith("WITH j AS")][0]
     assert final_params["wlo"] == rs.WINSOR and final_params["liq"] == rs.LIQUID_VALUE_IDR and final_params["fee"] == rs.FEE
+
+
+# ---- independent-observation floor (13 Nov 2026) ------------------------------------------------------------------------------
+
+def test_a_pattern_needs_thirty_independent_blocks_before_any_verdict():
+    assert rs.MIN_EFF_BLOCKS == 30 and rs.MIN_DAYS == 150 and rs.MIN_N == 100
+    assert rs.strength(_res(days=149)) == "Too little data" and rs.strength(_res(days=150)) == "No evidence of an edge"
+    # the case that "passed" on 45 signal days: a big after-cost edge, tiny q, but only nine independent blocks
+    big = dict(n=147, days=45, edge_neut={"lo": 0.03}, q_neut=0.01, edge_net={"lo": 0.03, "point": 0.07}, q_net=0.01, folds_pos=1.0)
+    assert rs.strength(_res(**big)) == "Too little data" and rs.pays(_res(**big)) is False and rs.signal_exists(_res(**big)) is False
+    assert rs.layers(_res(**big)) == ("Too little data to say", "Too little data to say")
+    assert rs.avoid_signal(_res(n=147, days=45, edge_neut={"hi": -0.02}, q_neg=0.01, folds_neg_neut=1.0)) is False
+    enough = dict(big, days=150)
+    assert rs.strength(_res(**enough)).startswith("Candidate")
+
+
+def test_analyze_marks_a_short_history_as_too_little_data_even_with_a_strong_edge():
+    rng = random.Random(41)
+    out = rs.analyze(_days(700), {"SPARSE": _sparse(rng, 100, 0.05), "DENSE": _sparse(rng, 400, 0.05)}, {}, reps=100)
+    assert out["SPARSE"]["days"] == 100 and out["SPARSE"]["strength"] == "Too little data"
+    assert out["SPARSE"]["economics"].startswith("Too little data")
+    assert out["DENSE"]["days"] == 400 and out["DENSE"]["strength"] != "Too little data"
+
+
+def _sparse(rng, active_days, edge, per_day=6, days=700):
+    n = [float(per_day) if i < active_days else 0.0 for i in range(days)]
+    raw = [per_day * (edge + rng.gauss(0, 0.007)) if i < active_days else 0.0 for i in range(days)]
+    return {"n": n, "raw": raw, "neut": list(raw), "cost": [per_day * 0.005 if i < active_days else 0.0 for i in range(days)]}

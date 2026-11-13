@@ -157,7 +157,7 @@
           <tr><td style="text-align:left">{{ tag_chip(x.tag) }}</td>
             {% for c in x.cells %}<td>{% if c.ok %}<span class="{{ c.net_c }}">{{ c.net }}</span>{% if c.tested %} <span class="note">q {{ c.net_q }}</span><br><span class="note">{{ c.net_ci }}</span>
               <br><span class="{{ c.exc_c }}">{{ c.exc }}</span> <span class="note">q {{ c.exc_q }}</span><br><span class="note">{{ c.exc_ci }}</span>{% if c.cls %}<br><span class="badge {{ c.cls }}" title="{{ c.verdict }}">{{ c.verdict }}</span>{% endif %}
-              {% else %}<br><span class="badge warn" title="Fewer than 100 trades or 40 sessions: shown, not tested">thin</span>{% endif %}{% else %}n/a{% endif %}</td>{% endfor %}
+              {% else %}<br><span class="badge warn" title="Fewer than 100 trades or 150 sessions (30 independent blocks): shown, not tested">thin</span>{% endif %}{% else %}n/a{% endif %}</td>{% endfor %}
           </tr>
           {% endfor %}
         </tbody>

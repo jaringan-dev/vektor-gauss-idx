@@ -98,3 +98,12 @@ def test_format_text_has_a_row_per_test_and_never_prints_none():
     res = ei.analyze(days, {"REAL": {5: _series(days, 0.02, 0.05, 2, 4, cost=0.004)}}, reps=100)
     text = ei.format_text({"family_size": {"all": 1}, "params": {"basis": "x"}, "results": {"all": res}}, "all")
     assert "REAL" in text and "None" not in text
+
+
+def test_the_floor_is_thirty_independent_blocks_so_120_signal_days_are_not_tested():
+    assert ei.MIN_DAYS == 150 and ei.MIN_N == 100
+    days = _days(300)
+    short = {"n": [2.0] * 120 + [0.0] * 180, "g": [0.2] * 120 + [0.0] * 180, "c": [0.0] * 300}
+    out = ei.analyze(days, {"SHORT": {5: short}, "LONG": {5: _series(days, 0.02, 0.05, 2, 9, cost=0.004)}}, reps=100)
+    assert out["SHORT"][5]["verdict"] == ei.THIN and out["SHORT"][5]["gross"]["p"] is None
+    assert out["LONG"][5]["gross"]["p"] is not None

@@ -469,3 +469,14 @@ def test_load_inputs_still_returns_everything_in_one_list_and_validates_first(mo
     assert len(sigs) == 3 and window == (D, D)
     with pytest.raises(ValueError):
         risk_eval.iter_inputs(entry_mode="open")                # raised by the call itself, before any iteration or database access
+
+
+def test_a_pattern_on_fewer_than_150_session_days_is_reported_not_tested_however_strong():
+    """The 13 Nov 2026 floor: 30 independent blocks (150 session days). 100 days of a +5% edge is still 'too little data'."""
+    assert risk_eval.MIN_DAYS == 150 == risk_eval.research.MIN_DAYS
+    sigs = _universe(_days(300), 0.0, 0.01)
+    keep = set(_days(300)[:100])                                  # EDGE signals exist on only the first 100 sessions
+    sigs = [x for x in sigs if x[0].tag != "EDGE" or x[0].day in keep]
+    inf = risk_eval.inference(risk_eval.evaluate(sigs), "all", reps=100)
+    assert inf["EDGE"]["hold"]["days"] == 100 and inf["EDGE"]["hold"]["verdict"] == risk_eval.THIN and inf["EDGE"]["hold"]["net"]["p"] is None
+    assert inf["NOISE"]["hold"]["verdict"] != risk_eval.THIN       # 300 days: tested
