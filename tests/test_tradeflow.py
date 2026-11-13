@@ -714,3 +714,36 @@ def test_the_summary_says_how_many_tape_rows_were_written():
     rec.handle(msg(tn=n(1)))
     rec.flush(force=True)
     assert "tape rows 1" in rec.summary() and "failed writes" not in rec.summary()
+
+
+# ---- every drop leaves one line and the summary says how long connections live (13 Nov 2026) ------------------------------------------
+
+def test_each_dropped_connection_logs_one_line_with_its_uptime_and_error():
+    w = World()
+    w.sockets = [Socket(w, msg(tn=n(1)), ("tick", 240), ConnectionError("no close frame received or sent")),
+                 Socket(w, SNAP, msg(tn=n(5)), ("tick", 600), ConnectionError("HTTP 502")),
+                 Socket(w, SNAP, ("tick", 30000))]
+    lines = []
+    rec = w.recorder(flush_seconds=1000, drop_log=lines.append)
+    assert rec.run() == 0
+    assert len(lines) == 2
+    assert lines[0].startswith("drop 10:04:00 up 240s close_code=None ") and "no close frame" in lines[0]
+    assert lines[1].startswith("drop 10:14:00 up 600s ") and "HTTP 502" in lines[1]
+    assert "uptime per connection min/median/max 240/600/" in rec.summary()
+
+
+def test_no_drop_line_when_the_run_simply_ends_and_the_logger_never_breaks_the_recorder():
+    w = World()
+    w.sockets = [Socket(w, msg(tn=n(1)), ("tick", 30000))]
+    lines = []
+    rec = w.recorder(flush_seconds=1000, drop_log=lines.append)
+    assert rec.run() == 0 and lines == []                        # the day ended: that is not a drop
+
+    w = World()
+    w.sockets = [Socket(w, msg(tn=n(1)), ("tick", 120), ConnectionError("x")), Socket(w, SNAP, ("tick", 30000))]
+
+    def broken(line):
+        raise OSError("disk full")
+
+    rec = w.recorder(flush_seconds=1000, drop_log=broken)
+    assert rec.run() == 0 and rec.book.counts.accepted == 4      # logger failed; recording went on (1 live + 3 won back from the snapshot)

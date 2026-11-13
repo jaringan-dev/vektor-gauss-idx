@@ -437,6 +437,7 @@ class Stats:
     tape_error: str = ""
     last_error: str = ""
     gaps: int = 0               # reconnects after a drop
+    uptimes: list = field(default_factory=list)   # seconds each connection stayed up before it ended (13 Nov 2026: is the drop periodic?)
     blind_seconds: float = 0.0  # time from each drop to the first message of the next connection (an upper bound on what was missed)
     recovered: int = 0          # trades a reconnect's snapshot gave back that the dropped connection had not delivered
     stopped: str = ""           # why the run ended
@@ -466,6 +467,7 @@ class Recorder:
     book: MinuteBook = None  # type: ignore[assignment]
     stats: Stats = field(default_factory=Stats)
     tape: Any = None                             # a RawTape (every frame kept raw); None = not kept (tests, dry runs)
+    drop_log: Any = None                         # (line) -> None, one line per connection that ended; None = silent (tests)
 
     def __post_init__(self) -> None:
         self.today = self.clock().date()
@@ -608,6 +610,12 @@ class Recorder:
                 except Exception as exc:  # noqa: BLE001 - every way a connection can end is handled here
                     code = close_code(exc)
                     self.stats.last_error = f"{type(exc).__name__}: {exc}"[:200]
+                    if opened is not None:
+                        up = self.mono() - opened
+                        self.stats.uptimes.append(up)
+                        if self.drop_log is not None and not self._over():
+                            with contextlib.suppress(Exception):
+                                self.drop_log(f"drop {self.clock().strftime('%H:%M:%S')} up {up:.0f}s close_code={code} {self.stats.last_error[:120]}")
                     self.flush(force=True)
                     healthy = opened is not None and self.mono() - opened >= HEALTHY_SECONDS
                     if healthy:
@@ -647,7 +655,8 @@ class Recorder:
         c, s = self.book.counts, self.stats
         out = (f"trades {c.accepted:,} (duplicates {c.duplicates:,}, rejected {c.rejected:,}); connections {s.connections}; "
                f"blind {s.blind_seconds:.1f} s over {s.gaps} drops, {s.recovered} trades won back from snapshots; "
-               f"rows written {s.rows_written:,} in {s.flushes} flushes; size-count rows {s.lot_rows_written:,}"
+               + (f"uptime per connection min/median/max {min(s.uptimes):.0f}/{sorted(s.uptimes)[len(s.uptimes) // 2]:.0f}/{max(s.uptimes):.0f} s; " if s.uptimes else "")
+               + f"rows written {s.rows_written:,} in {s.flushes} flushes; size-count rows {s.lot_rows_written:,}"
                + (f" ({s.lot_write_errors} failed writes)" if s.lot_write_errors else "")
                + f"; tape rows {s.tape_rows_written:,}"
                + (f" ({s.tape_write_errors} failed writes, {c.tape_dropped} dropped: {s.tape_error})" if s.tape_write_errors or c.tape_dropped else "")
@@ -669,7 +678,8 @@ def record(*, max_seconds: float | None = None, flush_seconds: float = FLUSH_SEC
            close_at: time = CLOSE_AT, open_at: time = OPEN_AT) -> int:
     """The `vg record-trades` command. Returns the exit code; prints one summary line and writes one `run_log` row (not on a dry run)."""
     rec = Recorder(writer=(lambda rows: 0) if dry_run else write_rows, flush_seconds=flush_seconds,
-                   max_seconds=max_seconds, close_at=close_at, open_at=open_at)
+                   max_seconds=max_seconds, close_at=close_at, open_at=open_at,
+                   drop_log=lambda line: print(line, flush=True))
     code = 2
     try:
         if not dry_run and _is_session_day(rec.today, max_seconds):
