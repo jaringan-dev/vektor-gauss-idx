@@ -47,4 +47,5 @@ def test_sunday_block_also_refreshes_the_stop_target_snapshot_without_ever_faili
     assert "backup.sh" in sunday and "vg risk-eval --save" in sunday
     assert "nice -n 10 timeout 2400 vg risk-eval --save > /dev/null || echo" in sunday   # low priority, bounded and best-effort: it can neither hold EOD up nor abort it
     assert sunday.index("backup.sh") < sunday.index("risk-eval")            # the backup is never delayed by it
-    assert "vg research --save > /dev/null || true" in sunday and sunday.index("risk-eval") < sunday.index("vg research")
+    assert "nice -n 10 timeout 2400 vg research --save > /dev/null || echo" in sunday and sunday.index("risk-eval") < sunday.index("vg research")
+    assert "|| true" not in sunday.split("vg research --save", 1)[1].split("\n", 1)[0]                  # bounded and best-effort, like risk-eval
