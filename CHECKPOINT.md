@@ -6,7 +6,7 @@ Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: 
 
 ---
 
-### ✅ CACHE /stock/{ticker} DAN /health (kode lokal, BELUM di-deploy) — 13 Nov ±17:40
+### ✅ CACHE /stock/{ticker} DAN /health — DEPLOYED 13 Nov 17:19 (6680db4; cadangan `~/vg-src-before-cache2`; terukur: `/stock/BBCA` 1,72 dtk pertama -> 0,08 berikutnya, TLKM 1,13 -> 0,06, `/health` 0,41, `/stalker` 0,004, `/track-record` 0,13, jurnal 0 galat) — 13 Nov ±17:40
 - Sebelum: `/stock/BBCA` 1,6 dtk (tanpa cache, 686 KB), `/health` 1,25 dtk (cache 60 dtk tanpa SWR + panel `run_log` tak di-cache). Sesudah (`app.py`): `_STOCK_CACHE` (300 dtk, SWR, `max_entries=400` krn ticker dipilih pengunjung), `_HEALTH_CACHE` kini SWR, `_RUNLOG_CACHE` 60 dtk SWR, `system_health` ikut `_warm_pages`. `TTLCache(max_entries=)` baru = buang entri tertua dulu. Tes: `test_max_entries...`; `tests/conftest.py` membersihkan ketiga cache tiap tes dan tiap `monkeypatch.setattr` (tes lama memalsukan loader utk ticker yg sama berulang). 1.674 lulus (+1 gagal lingkungan `test_task_scripts`).
 - Catatan jujur: data `/stock` kini bisa setua ±5 menit (+ satu pemuatan) dan `/health` ±1 menit; cap waktu bangun halaman lain tak berubah. Pengunjung pertama per ticker tetap menunggu ±1,5 dtk.
 
