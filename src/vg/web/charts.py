@@ -541,7 +541,7 @@ def ownership_stack(months: list[dict], *, width: int = W, uid: str = "own", tip
                 y0, y1 = y(run + v), y(run)
                 run += v
                 op = "1" if side == "local" else ".5"
-                tip = f"<title>{label} · {name} {OWNER_LABEL[code].lower()}: {_fmt_lot(v)} lot ({v / tot * 100:.1f}% of all)</title>" if tips else ""
+                tip = f"<title>{label} · {name} {OWNER_LABEL[code].lower()}: {_fmt_lot(v)} lot ({v / tot * 100:.1f}% of the KSEI-registered shares)</title>" if tips else ""
                 body.append(f'<rect x="{x - cw / 2:.1f}" y="{y0:.1f}" width="{cw:.1f}" height="{max(0.4, y1 - y0):.1f}" fill="{OWNER_COLOR[code]}" '
                             f'opacity="{op}">{tip}</rect>')
     body.append(f'<line x1="{PAD_L}" x2="{width - PAD_R}" y1="{stack_bottom}" y2="{stack_bottom}" stroke="var(--border)"/>')
@@ -556,7 +556,7 @@ def ownership_stack(months: list[dict], *, width: int = W, uid: str = "own", tip
             share = g[key] / tot
             y0, y1 = ys(run + share), ys(run)
             run += share
-            tip = f'<title>{m["d"].strftime("%b %Y")} · {name}: {share * 100:.1f}% of all shares</title>' if tips else ""
+            tip = f'<title>{m["d"].strftime("%b %Y")} · {name}: {share * 100:.1f}% of the KSEI-registered shares</title>' if tips else ""
             body.append(f'<rect x="{x - cw / 2:.1f}" y="{y0:.1f}" width="{cw:.1f}" height="{max(0.4, y1 - y0):.1f}" fill="{col}">{tip}</rect>')
     every = 1 if step >= 24 else 3                                # phone width: a label every third month
     for i, (m, x) in enumerate(zip(months, xs)):

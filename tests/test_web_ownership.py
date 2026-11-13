@@ -63,7 +63,7 @@ def test_ownership_chart_is_an_accessible_svg_with_exact_numbers_in_the_hover_te
     svg = charts.ownership_stack(_series(14))
     assert svg.startswith("<svg") and 'role="img"' in svg and "<title" in svg and "<desc" in svg
     assert "KSEI balance position by holder type" in svg
-    assert "Local individual: " in svg and "Foreign corporate: " in svg and "% of all)" in svg
+    assert "Local individual: " in svg and "Foreign corporate: " in svg and "% of the KSEI-registered shares)" in svg
     assert "Foreign" in svg and "100%" in svg and "lot" in svg
     assert "None" not in svg and "nan" not in svg.lower()
 
@@ -71,7 +71,7 @@ def test_ownership_chart_is_an_accessible_svg_with_exact_numbers_in_the_hover_te
 def test_ownership_chart_draws_one_slice_per_nonzero_category_and_a_three_group_strip():
     svg = charts.ownership_stack(_series(3))
     stack = len(re.findall(r"<title>[^<]* lot \(", svg))
-    strip = len(re.findall(r"<title>[A-Z][a-z]{2} \d{4} · (?:Local individual|Local institution|Foreign): [\d.]+% of all shares", svg))
+    strip = len(re.findall(r"<title>[A-Z][a-z]{2} \d{4} · (?:Local individual|Local institution|Foreign): [\d.]+% of the KSEI-registered shares", svg))
     assert stack == 3 * 5                                                              # ID, CP, MF local + CP, MF foreign (IB is None -> skipped)
     assert strip == 3 * 3
 
@@ -228,3 +228,14 @@ def test_job_title_is_translated_for_insiders_and_never_shown_for_other_reporter
     v = stockmod.disclosure_view({"rows": rows, "total": 4, "filings": []})
     assert [r["role"] for r in v["rows"]] == ["Director", "Commissioner", "Substantial holder (5%+)", "Reporter type not read"]
     assert "Alamat" not in str(v)                                                       # the parser's address note never reaches the page
+
+
+
+def test_the_percentages_say_what_they_are_a_share_of_the_ksei_registered_base_not_of_all_shares():
+    """Found 7 Nov 2026 (SGER): the percentages are computed on the scripless (KSEI-registered) shares, so a tooltip saying "of all shares" was wrong;
+    when old shares are deposited at KSEI the split moves without any trading. The label must name the base."""
+    import re
+
+    src = open(__import__("vg.web.charts", fromlist=["x"]).__file__, encoding="utf-8").read()
+    assert "of all shares" not in src and "% of all)" not in src
+    assert len(re.findall(r"% of the KSEI-registered shares", src)) == 2
