@@ -51,6 +51,34 @@ def test_failed_runs_warn_only_above_the_noise_floor_and_a_blocked_gate_is_a_pro
     assert _by(st.build_checks(_facts(blocked_24h=1)))["Quality gate"].level == st.BAD
 
 
+def test_a_blocked_source_is_a_warning_named_after_its_phase_and_never_a_quality_gate_problem():
+    c = _by(st.build_checks(_facts(source_blocked_24h={"collect_hsc": 1})))
+    assert "Quality gate" not in c
+    assert c["Source blocked"].level == st.WARN and "collect_hsc ×1" in c["Source blocked"].text
+    both = _by(st.build_checks(_facts(blocked_24h=1, source_blocked_24h={"collect_hsc": 1})))
+    assert both["Quality gate"].level == st.BAD and both["Source blocked"].level == st.WARN
+
+
+def test_only_the_quality_gate_phase_counts_as_a_blocked_gate_in_the_run_log_query(monkeypatch):
+    rows = [("collect_hsc", "blocked", 1), ("quality_gate", "blocked", 2), ("collect_broker", "error", 3)]
+
+    class Cur:
+        def __init__(self): self.sql = []
+        def execute(self, q, *a): self.sql.append(q)
+        def fetchall(self): return rows if len(self.sql) == 1 else []
+        def fetchone(self): return None
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    class Conn(Cur):
+        def cursor(self): return self.cur
+    conn = Conn(); conn.cur = Cur()
+    import vg.db
+    monkeypatch.setattr(vg.db, "connect", lambda: conn)
+    facts = st._run_log_facts(NOW)
+    assert facts["blocked_24h"] == 2 and facts["source_blocked_24h"] == {"collect_hsc": 1} and facts["failed_24h"] == {"collect_broker": 3}
+
+
 @pytest.mark.parametrize("age,status,level", [(8, "ok", st.OK), (31, "ok", st.WARN), (61, "ok", st.BAD), (8, "error", st.WARN)])
 def test_backfill_silence_and_errors_are_detected(age, status, level):
     deep = {"total_days": 805, "pending_days": 700, "pending_calls": 140_000,

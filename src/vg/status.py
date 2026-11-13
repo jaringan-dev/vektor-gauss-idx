@@ -96,6 +96,9 @@ def build_checks(f: dict) -> list[Check]:
         out.append(Check(WARN, "Collector errors", f"{n_failed} failed runs in the last 24 h ({top})"))
     else:
         out.append(Check(OK, "Collector errors", f"{n_failed} failed run{'s' if n_failed != 1 else ''} in the last 24 h"))
+    if f.get("source_blocked_24h"):
+        top = ", ".join(f"{k} ×{v}" for k, v in sorted(f["source_blocked_24h"].items(), key=lambda kv: -kv[1])[:3])
+        out.append(Check(WARN, "Source blocked", f"a data source refused the request in the last 24 h ({top}); the quality gate is not involved"))
 
     for level, name, text in f.get("watch") or []:               # vg.watch: did every collection run, the recorder, the feed allowance
         out.append(Check(level, name, html.escape(text)))
@@ -210,10 +213,12 @@ def _run_log_facts(now: datetime) -> dict:
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT phase, status, count(*) FROM run_log WHERE started_at > now() - interval '24 hours' "
                     "AND status IN ('error', 'blocked') GROUP BY 1, 2")
-        failed, blocked = {}, 0
+        failed, blocked, source_blocked = {}, 0, {}
         for phase, status, n in cur.fetchall():
-            if status == "blocked":
-                blocked += n
+            if status == "blocked" and phase == "quality_gate":
+                blocked += n                                    # only the EOD gate's own verdict stops compute
+            elif status == "blocked":
+                source_blocked[phase] = source_blocked.get(phase, 0) + n   # a source refused us (HTTP 403/1020): not the gate
             else:
                 failed[phase] = failed.get(phase, 0) + n
         cur.execute("SELECT phase, status, rows_affected, error, started_at FROM run_log WHERE phase = 'broker_deep' "
@@ -226,7 +231,8 @@ def _run_log_facts(now: datetime) -> dict:
                         key=lambda x: x["started_at"], reverse=True)
         cur.execute("SELECT name, computed_at FROM analysis_snapshot WHERE name IN ('risk_eval_v1', 'research_v1')")
         snaps = {n: t.isoformat() for n, t in cur.fetchall()}
-    return {"failed_24h": failed, "blocked_24h": blocked, "last_deep": last_deep, "recent_runs": recent, "snapshots": snaps}
+    return {"failed_24h": failed, "blocked_24h": blocked,
+            "source_blocked_24h": source_blocked, "last_deep": last_deep, "recent_runs": recent, "snapshots": snaps}
 
 
 def _disk_fact() -> tuple[float, float, str]:
