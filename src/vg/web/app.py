@@ -169,7 +169,9 @@ async def _lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Vektor Gauss — Superadmin", lifespan=_lifespan)
+# /docs, /redoc and /openapi.json are switched off: behind the login they only hand a stranger who guessed the password a map of every route
+# (audit BL-33 / VG-SEC-007).
+app = FastAPI(title="Vektor Gauss — Superadmin", lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # Password gate + security headers. Credentials are read per request; with no VG_WEB_PASSWORD only the headers apply.
 app.add_middleware(AuthMiddleware, creds=lambda: (CONFIG.web_user, CONFIG.web_password))
 
@@ -315,12 +317,17 @@ async def _form(request: Request) -> dict[str, str]:
 
 def _same_origin(request: Request) -> bool:
     """A change is only accepted from a page of this dashboard. Login is HTTP Basic, which the browser re-sends by itself, so another site
-    could otherwise post a form here; a browser always labels such a post with the page it came from. No Origin at all (curl, tests) is allowed."""
-    origin = request.headers.get("origin")
-    if origin is None:
-        return True
+    could otherwise post a form here; a browser always labels such a post with the page it came from (`Origin`). Since 13 Nov 2026 a post
+    with NO such label is refused (it used to be allowed for curl and tests): the only fallbacks are the browser's own `Sec-Fetch-Site:
+    same-origin` and a `Referer` on this host, both of which a page on another site cannot forge. (Audit BL-33 / VG-SEC-007.)"""
     allowed = {request.headers.get("host", ""), request.headers.get("x-forwarded-host", "")} - {""}      # a proxy may carry the public name
-    return urlparse(origin).netloc in allowed                                                           # "null" never matches
+    origin = request.headers.get("origin")
+    if origin is not None:
+        return urlparse(origin).netloc in allowed                                                       # "null" never matches
+    if request.headers.get("sec-fetch-site") == "same-origin":
+        return True
+    referer = request.headers.get("referer")
+    return bool(referer) and urlparse(referer).netloc in allowed
 
 
 @app.post("/watchlist/add")

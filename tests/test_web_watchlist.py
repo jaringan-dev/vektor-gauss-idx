@@ -174,6 +174,7 @@ def page(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(wl, "add", lambda raw: state["calls"].append(("add", raw)) or {"added": ["BBCA"], "exists": [], "unknown": [], "invalid": [], "full": False, "empty": False})
     monkeypatch.setattr(wl, "remove", lambda raw: state["calls"].append(("remove", raw)) or ["BBCA"])
     client.state = state
+    client.headers["Origin"] = "http://testserver"           # a browser always labels a post with the page it came from (BL-33)
     return client
 
 
@@ -281,3 +282,22 @@ def test_the_referrer_policy_leaks_nothing_but_lets_the_browser_label_the_dashbo
 
     assert (b"referrer-policy", b"same-origin") in auth._SECURITY_HEADERS
     assert not any(v == b"no-referrer" for _k, v in auth._SECURITY_HEADERS)
+
+
+def test_a_post_with_no_origin_at_all_is_refused_since_13_nov_2026(page):
+    page.headers.pop("Origin")
+    for path, data in (("/watchlist/add", {"tickers": "BBCA"}), ("/watchlist/remove", {"ticker": "BBCA"})):
+        r = page.post(path, data=data, follow_redirects=False)                                 # curl-like: no Origin, no Sec-Fetch-Site, no Referer
+        assert r.status_code == 403 and "Refused" in r.text
+    assert page.state["calls"] == []
+
+
+def test_the_browsers_own_same_origin_markers_are_the_only_fallbacks_when_origin_is_missing(page):
+    page.headers.pop("Origin")
+    ok = page.post("/watchlist/add", data={"tickers": "BBCA"}, headers={"Sec-Fetch-Site": "same-origin"}, follow_redirects=False)
+    assert ok.status_code == 303
+    ok = page.post("/watchlist/add", data={"tickers": "TLKM"}, headers={"Referer": "http://testserver/today"}, follow_redirects=False)
+    assert ok.status_code == 303
+    for bad in ({"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}, {"Referer": "https://evil.example/today"}, {"Referer": ""}):
+        assert page.post("/watchlist/add", data={"tickers": "ZZZZ"}, headers=bad, follow_redirects=False).status_code == 403, bad
+    assert [c[1] for c in page.state["calls"]] == ["BBCA", "TLKM"]

@@ -6,9 +6,13 @@ on anything other than the local machine. Rules:
   * `vg serve --host <non-loopback>` REFUSES to start unless VG_WEB_PASSWORD is set and long enough (`startup_error`);
   * with a password set, every request (except /healthz) needs HTTP Basic credentials; comparisons are constant-time;
   * repeated failures from one client address are throttled (HTTP 429) so a password cannot be guessed at speed;
-  * all responses carry no-store / no-sniff / no-frame headers and `Referrer-Policy: same-origin` (nothing is leaked to another site, but
-    a browser can still label a form post from this dashboard with its own address, which the watchlist forms check; `no-referrer`
-    made it send `Origin: null` for every post, so the dashboard could not tell its own forms from a stranger's).
+  * all responses carry no-store / no-sniff / no-frame headers, a Content-Security-Policy, and `Referrer-Policy: same-origin` (nothing is
+    leaked to another site, but a browser can still label a form post from this dashboard with its own address, which the watchlist forms
+    check; `no-referrer` made it send `Origin: null` for every post, so the dashboard could not tell its own forms from a stranger's);
+  * the throttle is bounded in memory (MAX_TRACKED clients) and has a GLOBAL limit: when failures from all addresses together pass
+    GLOBAL_MAX_FAILURES in FAIL_WINDOW, wrong credentials are refused outright (429) without being evaluated, so a guess spread over many
+    addresses is slowed too; correct credentials always pass that global limit (the owner is never locked out by strangers).
+  (Audit stage: BL-33 / VG-SEC-007, 13 Nov 2026.)
 
 Basic auth sends the password in every request, so it must travel over an encrypted path (Tailscale/WireGuard, or HTTPS
 from a tunnel). The setup guide (PHONE-ACCESS.md) says so, and recommends the encrypted route first.
@@ -28,12 +32,23 @@ EXEMPT_PATHS = frozenset({"/healthz"})
 MAX_FAILURES = 8          # failures allowed per client within FAIL_WINDOW before it is locked out
 FAIL_WINDOW = 300.0       # seconds
 LOCKOUT = 600.0           # seconds
+MAX_TRACKED = 5000        # clients remembered at once (the table used to grow without bound under a scan from many addresses)
+GLOBAL_MAX_FAILURES = 120  # failures from ALL clients together within FAIL_WINDOW before wrong credentials are refused outright
+
+# The dashboard serves its own HTML with inline styles and scripts and loads only the Google fonts from outside.
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+       "base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 
 _SECURITY_HEADERS = [
     (b"cache-control", b"no-store"),
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
     (b"referrer-policy", b"same-origin"),
+    (b"content-security-policy", CSP.encode()),
+    (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), payment=()"),
+    (b"cross-origin-opener-policy", b"same-origin"),
+    (b"cross-origin-resource-policy", b"same-origin"),
 ]
 
 
@@ -85,6 +100,7 @@ class AuthMiddleware:
         self.clock = clock
         self._fails: dict[str, deque] = defaultdict(deque)
         self._locked_until: dict[str, float] = {}
+        self._all_fails: deque = deque()                 # the time of every failure, from any client
 
     # -- throttle ---------------------------------------------------------------------------------------------
     def _locked(self, who: str) -> bool:
@@ -105,6 +121,30 @@ class AuthMiddleware:
             q.popleft()
         if len(q) >= MAX_FAILURES:
             self._locked_until[who] = now + LOCKOUT
+        self._all_fails.append(now)
+        self._trim_global(now)
+        if len(self._fails) + len(self._locked_until) > MAX_TRACKED:
+            self._prune(now)
+
+    def _trim_global(self, now: float) -> None:
+        while self._all_fails and now - self._all_fails[0] > FAIL_WINDOW:
+            self._all_fails.popleft()
+
+    def _global_limit_hit(self) -> bool:
+        self._trim_global(self.clock())
+        return len(self._all_fails) >= GLOBAL_MAX_FAILURES
+
+    def _prune(self, now: float) -> None:
+        """Forget what no longer matters, then the oldest clients if that is not enough: memory stays bounded whatever the scan."""
+        for who in [w for w, until in self._locked_until.items() if now >= until]:
+            del self._locked_until[who]
+        for who in [w for w, q in self._fails.items() if not q or now - q[-1] > FAIL_WINDOW]:
+            self._fails.pop(who, None)
+        extra = len(self._fails) + len(self._locked_until) - MAX_TRACKED
+        if extra > 0:
+            for who in sorted(self._fails, key=lambda w: self._fails[w][-1] if self._fails[w] else 0)[:extra]:
+                if who not in self._locked_until:                  # a client that is locked out stays locked
+                    self._fails.pop(who, None)
 
     # -- ASGI -------------------------------------------------------------------------------------------------
     async def __call__(self, scope, receive, send):
@@ -133,6 +173,9 @@ class AuthMiddleware:
             await self.app(scope, receive, send_with_headers)
             return
         if header is not None:                     # a missing header is just the browser's first, unauthenticated request
+            if self._global_limit_hit():             # too many wrong guesses from everywhere: refuse without evaluating more of them
+                await self._respond(send_with_headers, 429, b"Too many failed attempts. Try again later.", [(b"retry-after", b"300")])
+                return
             self._fail(who)
         await self._respond(send_with_headers, 401, b"Authentication required.",
                             [(b"www-authenticate", b'Basic realm="Vektor Gauss", charset="UTF-8"')])

@@ -245,7 +245,7 @@ membandingkannya dengan baris DB yang berasal dari byte itu (`raw_sha`) — hany
 | Cek hidup | `/healthz` | untuk `vg.status` dan penjadwal |
 
 Semua grafik adalah SVG dari server (`charts.py`), tanpa JavaScript dan tanpa pustaka grafik. Autentikasi HTTP Basic aktif bila server
-dibuka ke jaringan (`auth.py`); formulir mengecek Origin sebagai pertahanan CSRF.
+dibuka ke jaringan (`auth.py`). Pengerasan BL-33 (13 Nov 2026): `/docs`, `/redoc`, `/openapi.json` mati; Content-Security-Policy (hanya `self` + font Google), Permissions-Policy, COOP/CORP; POST DITOLAK tanpa `Origin` (fallback hanya `Sec-Fetch-Site: same-origin` atau `Referer` host sendiri) sebagai pertahanan CSRF; tabel throttle dibatasi `MAX_TRACKED` klien dan ada batas GLOBAL (`GLOBAL_MAX_FAILURES` kegagalan dari semua alamat per jendela -> 429 tanpa mengevaluasi tebakan; kata sandi benar tetap lolos); `uvicorn server_header=False`; `deploy/vps/Caddyfile` membuang header `Server` (diterapkan manual di server). Token bot Telegram tak pernah masuk teks galat (`telegram.TelegramError`, BL-07).
 
 ### Telegram dan pemantauan
 

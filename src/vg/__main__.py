@@ -1151,7 +1151,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         gate = "password required" if CONFIG.web_password else "no password (local only)"
         print(f"superadmin dashboard → http://{args.host}:{args.port}  [{gate}]  (Ctrl-C to stop)")
-        uvicorn.run("vg.web.app:app", host=args.host, port=args.port, reload=args.reload)
+        uvicorn.run("vg.web.app:app", host=args.host, port=args.port, reload=args.reload, server_header=False)
         return 0
 
     return 1

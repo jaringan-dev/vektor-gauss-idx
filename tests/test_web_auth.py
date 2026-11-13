@@ -125,3 +125,97 @@ def test_the_real_app_is_wired_and_enforces_when_a_password_is_configured(monkey
 def test_serve_script_is_a_foreground_runner_that_reads_host_and_password_from_env():
     text = (Path(__file__).resolve().parent.parent / "scripts" / "serve.sh").read_text(encoding="utf-8")
     assert "exec python -m vg serve" in text and "VG_WEB_HOST" in text and "VG_WEB_PORT" in text
+
+
+# ---- BL-33 / VG-SEC-007: hardening (13 Nov 2026) ---------------------------------------------------------------------------------
+
+def test_every_response_carries_a_content_security_policy_that_allows_only_what_the_pages_need():
+    for r in (_client().get("/"), _client().get("/", headers=_basic())):
+        csp = r.headers["content-security-policy"]
+        for part in ("default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "connect-src 'self'",
+                     "https://fonts.googleapis.com", "https://fonts.gstatic.com"):
+            assert part in csp, part
+        assert "script-src 'self' 'unsafe-inline'" in csp and "*" not in csp.replace("'self'", "")          # no wildcard source anywhere
+        assert r.headers["permissions-policy"].startswith("camera=()") and r.headers["cross-origin-opener-policy"] == "same-origin"
+        assert r.headers["cross-origin-resource-policy"] == "same-origin"
+
+
+def test_the_real_pages_load_nothing_from_outside_that_the_policy_would_block():
+    import re
+
+    root = Path(__file__).resolve().parent.parent / "src" / "vg" / "web" / "templates"
+    allowed = ("https://fonts.googleapis.com", "https://fonts.gstatic.com", "http://www.w3.org")          # w3.org = an SVG namespace, never fetched
+    for path in root.rglob("*.html"):
+        for url in re.findall(r"""(?:src|href)=["'](https?://[^"']+)["']""", path.read_text(encoding="utf-8")):
+            assert url.startswith(allowed), (path.name, url)
+    assert "<script src=" not in "".join(p.read_text(encoding="utf-8") for p in root.rglob("*.html"))          # only inline scripts
+
+
+def test_the_throttle_table_stays_bounded_under_a_scan_from_many_addresses(monkeypatch):
+    monkeypatch.setattr(auth, "MAX_TRACKED", 50)
+    monkeypatch.setattr(auth, "GLOBAL_MAX_FAILURES", 10**9)                                              # isolate the memory bound
+    t = [0.0]
+    mw = auth.AuthMiddleware(lambda *a: None, creds=lambda: ("vg", PW), clock=lambda: t[0])
+    for i in range(500):
+        t[0] += 0.01
+        mw._fail(f"10.0.{i // 250}.{i % 250}")
+        assert len(mw._fails) + len(mw._locked_until) <= 50 + 1
+    mw._locked_until["9.9.9.9"] = t[0] + 600
+    for i in range(500, 700):
+        t[0] += 0.01
+        mw._fail(f"10.1.{i // 250}.{i % 250}")
+    assert "9.9.9.9" in mw._locked_until                                                                  # a locked-out client stays locked
+
+
+def test_failures_from_many_addresses_together_trip_the_global_limit_but_the_right_password_still_passes(monkeypatch):
+    monkeypatch.setattr(auth, "GLOBAL_MAX_FAILURES", 5)
+    t = [0.0]
+    c = _client(clock=lambda: t[0])
+    # TestClient always comes from one address: spread the failures by driving the middleware's counter directly
+    mw = next(m for m in c.app.user_middleware if m.cls is auth.AuthMiddleware)
+    assert mw is not None
+    for _ in range(5):
+        assert c.get("/", headers=_basic(password="guess")).status_code in (401, 429)
+    r = c.get("/", headers=_basic(password="another guess"))
+    assert r.status_code == 429 and r.headers["retry-after"] == "300"                                    # refused without being evaluated
+    assert r.headers["content-security-policy"]                                                          # and still carries the headers
+
+
+def test_the_global_limit_ages_out_and_never_blocks_the_owner(monkeypatch):
+    monkeypatch.setattr(auth, "GLOBAL_MAX_FAILURES", 3)
+    monkeypatch.setattr(auth, "MAX_FAILURES", 10**6)                                                     # leave the per-client lockout out of it
+    t = [0.0]
+    c = _client(clock=lambda: t[0])
+    for _ in range(3):
+        c.get("/", headers=_basic(password="guess"))
+    assert c.get("/", headers=_basic(password="guess")).status_code == 429
+    assert c.get("/", headers=_basic()).status_code == 200                                               # the right password is never blocked by strangers
+    t[0] += auth.FAIL_WINDOW + 1
+    assert c.get("/", headers=_basic(password="guess")).status_code == 401                               # the window has passed: evaluated again
+
+
+def test_the_interactive_docs_and_the_openapi_map_are_switched_off_in_the_real_app(monkeypatch):
+    pytest.importorskip("psycopg")
+    from vg.web import app as webapp
+
+    monkeypatch.setattr(webapp.CONFIG, "web_password", PW, raising=False)
+    monkeypatch.setattr(webapp.CONFIG, "web_user", "vg", raising=False)
+    c = TestClient(webapp.app)
+    for path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
+        assert c.get(path, headers=_basic()).status_code == 404, path                                    # even WITH the password: nothing to find
+    assert webapp.app.docs_url is None and webapp.app.redoc_url is None and webapp.app.openapi_url is None
+
+
+def test_the_server_does_not_announce_itself_and_caddy_strips_its_own_name(monkeypatch):
+    import sys
+    import types
+
+    from vg import __main__ as vgmain
+
+    seen = {}
+    fake = types.SimpleNamespace(run=lambda app, **kw: seen.update(kw))
+    monkeypatch.setitem(sys.modules, "uvicorn", fake)
+    assert vgmain.main(["serve", "--host", "127.0.0.1", "--port", "8799"]) == 0
+    assert seen["server_header"] is False and seen["host"] == "127.0.0.1" and seen["port"] == 8799
+    caddy = (Path(__file__).resolve().parent.parent / "deploy" / "vps" / "Caddyfile").read_text(encoding="utf-8")
+    assert "-Server" in caddy and "Strict-Transport-Security" in caddy

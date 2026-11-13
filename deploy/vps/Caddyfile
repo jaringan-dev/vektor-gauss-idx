@@ -4,6 +4,9 @@
 # (default forwarded_allow_ips=127.0.0.1), so the dashboard's login throttle counts the real visitor, not Caddy.
 vektorgauss.biz.id {
 	encode zstd gzip
-	header Strict-Transport-Security "max-age=31536000"
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
 	reverse_proxy 127.0.0.1:8787
 }
