@@ -1,0 +1,6 @@
+.rt-bar { display:block; height:8px; border-radius:4px; min-width:8px; overflow:hidden; background:color-mix(in srgb, var(--neg) 40%, transparent); }
+.rt-bar > i { display:block; height:100%; background:var(--pos); }
+.rt-status { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line, #8884); }
+.rt-status.live { color:var(--pos); border-color:var(--pos); }
+td.rt-wide { min-width:120px; }
+tr.rt-big td { font-weight:600; }

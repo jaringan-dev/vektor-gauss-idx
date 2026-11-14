@@ -12,6 +12,7 @@ import json
 import re
 import threading
 from contextlib import asynccontextmanager
+import hashlib
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -19,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .. import engine, research, risk, risk_eval
@@ -38,6 +40,40 @@ from .cache import TTLCache
 
 _TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 glossary.install(_TEMPLATES.env)
+
+# Stylesheets, scripts and the two web fonts are served from static/ (same origin, so the CSP needs nothing from outside).
+# static_url() appends a short content hash, so a changed file gets a new address and the old one can be cached for a year.
+_STATIC_DIR = Path(__file__).parent / "static"
+_STATIC_HASH: dict[str, tuple[tuple[int, int], str]] = {}
+
+
+def static_url(rel: str) -> str:
+    f = _STATIC_DIR / rel
+    try:
+        st = f.stat()
+    except OSError:
+        return f"/static/{rel}"
+    key = (st.st_mtime_ns, st.st_size)
+    hit = _STATIC_HASH.get(rel)
+    if hit is None or hit[0] != key:
+        hit = (key, hashlib.sha256(f.read_bytes()).hexdigest()[:10])
+        _STATIC_HASH[rel] = hit
+    return f"/static/{rel}?v={hit[1]}"
+
+
+class _Static(StaticFiles):
+    """StaticFiles + Cache-Control: an address with ?v=<hash> (and every font) never changes, so the browser keeps it for a year;
+    anything else is revalidated on each use (ETag). `private` because the whole site sits behind the login."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        if resp.status_code == 200:
+            versioned = path.startswith("fonts/") or "v" in parse_qs(scope.get("query_string", b"").decode("latin-1"))
+            resp.headers["Cache-Control"] = "private, max-age=31536000, immutable" if versioned else "private, no-cache"
+        return resp
+
+
+_TEMPLATES.env.globals["static_url"] = static_url
 from .. import hsc as _hsc  # noqa: E402
 
 _TEMPLATES.env.globals["hsc_info"] = _hsc.info   # the HSC risk badge next to every ticker link (cached official list)
@@ -198,6 +234,7 @@ async def _lifespan(_app: FastAPI):
 app = FastAPI(title="Vektor Gauss — Superadmin", lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # Password gate + security headers. Credentials are read per request; with no VG_WEB_PASSWORD only the headers apply.
 app.add_middleware(AuthMiddleware, creds=lambda: (CONFIG.web_user, CONFIG.web_password))
+app.mount("/static", _Static(directory=str(_STATIC_DIR)), name="static")
 
 
 # Formatting lives in fmt.py (shared with the plain-language summaries); short aliases keep the call sites readable.

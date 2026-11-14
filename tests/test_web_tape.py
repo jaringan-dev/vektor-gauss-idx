@@ -13,6 +13,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
 
 from vg.web import tape  # noqa: E402
+from ._assets import inline_assets  # noqa: E402
 
 WIB = tape.WIB
 NOW = datetime(2026, 11, 12, 10, 0, 43, tzinfo=WIB)
@@ -214,7 +215,7 @@ def test_the_page_draws_the_first_rows_the_controls_and_the_big_trades(client, m
     assert r.status_code == 200
     for needle in ("Latest trades", "Big trades, session", "TLKM", "BBCA", "09:15:32", 'id="tape-body"', 'data-last="2"', 'data-min="100"', 'data-side="S"',
                    'id="tape-pause"', 'name="min"', 'name="side"', "/api/running-trade/tape"):
-        assert needle in r.text, needle
+        assert needle in inline_assets(r.text), needle
     assert re.search(r'<option value="100" selected>', r.text) and re.search(r'<option value="S" selected>', r.text)
     assert 'class="rt-big"' in r.text                                                    # the big row is marked
 
@@ -254,7 +255,7 @@ def test_a_past_session_is_not_polled(client, monkeypatch):
 def test_the_page_script_only_writes_text_never_html(client, monkeypatch):
     _stub_minutes(monkeypatch)
     _stub_tape(monkeypatch, [row(1)])
-    js = re.search(r"<script>\s*\(function \(\) \{\s*var body = document.getElementById\(\"tape-body\"\).*?</script>", client.get("/running-trade").text, re.S).group(0)
+    js = re.search(r"<script>\s*\(function \(\) \{\s*var body = document.getElementById\(\"tape-body\"\).*?</script>", inline_assets(client.get("/running-trade").text), re.S).group(0)
     assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "document.write" not in js and "eval(" not in js
     assert "textContent" in js
 

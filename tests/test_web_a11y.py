@@ -8,7 +8,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "src" / "vg" / "web" / "templates"
-BASE = (TEMPLATES / "base.html").read_text(encoding="utf-8")
+STATIC = ROOT / "src" / "vg" / "web" / "static"
+# The page shell is base.html plus its stylesheet and script (moved out of the template into /static on 15 Nov 2026).
+BASE = "".join(p.read_text(encoding="utf-8") for p in (TEMPLATES / "base.html", STATIC / "css" / "base.css", STATIC / "js" / "base.js", STATIC / "js" / "glossary.js"))
 
 
 def _templates():
@@ -90,7 +92,7 @@ def test_the_two_copies_of_the_dark_palette_are_identical():
 
 
 def test_theme_choice_is_applied_before_first_paint_and_survives_blocked_storage():
-    head = BASE[:BASE.index("<style>")]
+    head = (TEMPLATES / "base.html").read_text(encoding="utf-8").split("<link rel=\"stylesheet\"")[0]
     assert 'localStorage.getItem("vg-theme")' in head and 'setAttribute("data-theme"' in head and "catch (e)" in head
     assert 'color-scheme: light dark' in BASE and ':root[data-theme="light"] { color-scheme: light; }' in BASE
 

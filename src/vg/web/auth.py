@@ -35,9 +35,10 @@ LOCKOUT = 600.0           # seconds
 MAX_TRACKED = 5000        # clients remembered at once (the table used to grow without bound under a scan from many addresses)
 GLOBAL_MAX_FAILURES = 120  # failures from ALL clients together within FAIL_WINDOW before wrong credentials are refused outright
 
-# The dashboard serves its own HTML with inline styles and scripts and loads only the Google fonts from outside.
-CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-       "font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+# The dashboard serves its own HTML, stylesheets, scripts and fonts (/static) and loads nothing from outside. 'unsafe-inline' stays only
+# for the few small inline snippets (theme flash guard, the glossary JSON) and for style="" attributes.
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+       "font-src 'self' data:; img-src 'self' data:; connect-src 'self'; object-src 'none'; "
        "base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 
 _SECURITY_HEADERS = [
@@ -155,7 +156,9 @@ class AuthMiddleware:
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 message = dict(message)
-                message["headers"] = list(message.get("headers", [])) + _SECURITY_HEADERS
+                have = {k.lower() for k, _ in message.get("headers", [])}
+                # A response that sets its own Cache-Control (the /static files, /api/suggest) keeps it; every other one is no-store.
+                message["headers"] = list(message.get("headers", [])) + [h for h in _SECURITY_HEADERS if h[0] not in have]
             await send(message)
 
         user, password = self.creds()

@@ -18,6 +18,8 @@ from vg.web import riskview
 
 from .test_risk_eval import D, _days, _flat, _universe
 from .test_web_home import client  # noqa: F401 — the shared page-test fixture
+from ._assets import inline_assets  # noqa: E402
+
 from .test_web_stock import _snapshot
 
 
@@ -160,10 +162,10 @@ def test_page_wording_follows_the_snapshots_entry_mode(client, monkeypatch, payl
     close = dict(payload)
     vw = dict(payload, entry_mode="vwap")
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (vw, dt.datetime(2026, 11, 13, 9, 0)))
-    t = client.get("/risk-test").text
+    t = inline_assets(client.get("/risk-test").text)
     assert "average price of the <i>next</i> session" in t and "after the signal, which is what an end-of-day signal allows" in t
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (close, dt.datetime(2026, 11, 13, 9, 0)))
-    t = client.get("/risk-test").text
+    t = inline_assets(client.get("/risk-test").text)
     assert "the signal day's close" in t and "vg risk-eval --entry vwap" in t
 
 
@@ -193,7 +195,7 @@ def test_rupiah_book_view_puts_the_baseline_first_and_marks_thin_patterns(payloa
 
 def test_page_shows_the_grid_and_the_rupiah_book_and_hides_them_for_an_older_snapshot(client, monkeypatch, payload):
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (payload, dt.datetime(2026, 11, 13, 9, 0)))
-    t = client.get("/risk-test").text
+    t = inline_assets(client.get("/risk-test").text)
     for needle in ('id="grid"', 'id="rp-portfolio"', "sensitivity grid", "of the 16 cells are above zero", "risk parity", "Final", "Equal weights", "Illiquid",
                    "Rp100 jt", "× ATR"):
         assert needle in t, needle
@@ -201,7 +203,7 @@ def test_page_shows_the_grid_and_the_rupiah_book_and_hides_them_for_an_older_sna
     for k in ("grid", "portfolio", "capital_idr"):
         old.pop(k, None)
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (old, dt.datetime(2026, 11, 3, 9, 0)))
-    t = client.get("/risk-test").text
+    t = inline_assets(client.get("/risk-test").text)
     assert 'id="grid"' not in t and 'id="rp-portfolio"' not in t and 'id="exits"' in t
 
 
@@ -214,7 +216,7 @@ def test_the_risk_parity_term_is_in_the_glossary():
 def test_every_risk_table_becomes_cards_on_a_phone_with_a_label_on_every_value(client, monkeypatch, payload):
     import re
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (payload, dt.datetime(2026, 11, 13, 9, 0)))
-    t = client.get("/risk-test").text
+    t = inline_assets(client.get("/risk-test").text)
     tables = re.findall(r"<table[^>]*>.*?</table>", t, re.S)
     assert len(tables) >= 3
     for tb in tables:
@@ -230,6 +232,6 @@ def test_every_risk_table_becomes_cards_on_a_phone_with_a_label_on_every_value(c
 def test_risk_cards_fold_after_eight_while_other_card_lists_keep_the_default(client, monkeypatch, payload):
     import re
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (payload, dt.datetime(2026, 11, 13, 9, 0)))
-    t = client.get("/risk-test").text
+    t = inline_assets(client.get("/risk-test").text)
     assert len(re.findall(r'<table class="sticky cards[^"]*" data-keep="8"', t)) >= 3
     assert 'parseInt(t.getAttribute("data-keep") || t.getAttribute("data-fold"), 10) || 15' in t               # tables without the attribute keep 15

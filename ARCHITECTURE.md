@@ -214,6 +214,8 @@ membandingkannya dengan baris DB yang berasal dari byte itu (`raw_sha`) — hany
 
 ### Dashboard web (FastAPI + Jinja2, `src/vg/web/`)
 
+Aset front-end (15 Nov 2026): CSS, JS, dan font tidak lagi inline di template. `src/vg/web/static/{css,js,fonts}/` dilayani di `/static` (`StaticFiles` + `Cache-Control`), template memakai `{{ static_url('css/base.css') }}` yang menambah `?v=<hash isi file>`: alamat berhash dan semua font di-cache 1 tahun (`private, immutable`), alamat tanpa hash divalidasi ulang (ETag). Font DM Sans dan Space Grotesk (latin, variabel) di-host sendiri; tidak ada permintaan ke Google dan CSP tidak lagi membuka `fonts.googleapis.com`/`fonts.gstatic.com`. Middleware auth tidak menimpa `Cache-Control` yang sudah diisi respons (halaman tetap `no-store`). Tetap inline hanya dua skrip kecil di `<head>` (tema/sidebar sebelum cat pertama) dan JSON glosarium. Tes yang membaca CSS/JS halaman memakai `tests/_assets.py::inline_assets` (menempelkan kembali isi file statis ke HTML). Lapisan tipografi/perataan ada di bagian akhir `static/css/base.css`; `base.js` menandai kolom teks (`t-left`) agar rata kiri.
+
 | Halaman | Rute | Modul / tabel utama |
 |---|---|---|
 | Screener | `/`, `/screener` | `home.py`, `listing.py`, `live_scores.py`, `bpi_window.py` (BPI 5 sesi dari ladder `broker_levels` yang dijumlahkan, read-only, bukan tag), `patterns.py` (badge), `evidence.py` (kolom Evidence + klaster "Most agreement"/"Warnings": tanda akumulasi yang sepakat + peringatan, deskriptif, bukan sinyal); sinyal dan harga |

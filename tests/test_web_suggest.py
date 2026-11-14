@@ -6,6 +6,7 @@ import pytest
 
 from vg.web import glossary
 from vg.web.suggest import Stock, suggest
+from ._assets import inline_assets  # noqa: E402
 
 STOCKS = [
     Stock("BBCA", "Bank Central Asia Tbk.", 9875.0, 0.0127),
@@ -92,5 +93,5 @@ def test_a_database_failure_still_answers_with_patterns_and_terms(client, monkey
 
 def test_the_search_box_is_a_combobox_wired_to_the_list(client, monkeypatch):
     webapp, c = client
-    html = webapp._TEMPLATES.env.get_template("search.html").render(q="", tickers=[], terms=[], tags=[], error=None, nav=[])
+    html = inline_assets(webapp._TEMPLATES.env.get_template("search.html").render(q="", tickers=[], terms=[], tags=[], error=None, nav=[]))
     assert 'role="combobox"' in html and 'aria-controls="q-sug"' in html and 'id="q-sug"' in html and "/api/suggest" in html

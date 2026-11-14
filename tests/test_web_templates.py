@@ -10,6 +10,7 @@ import pytest
 jinja2 = pytest.importorskip("jinja2")
 
 from vg.web import glossary  # noqa: E402
+from ._assets import inline_assets  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = ROOT / "src" / "vg" / "web" / "templates"
@@ -66,7 +67,7 @@ def _page(active, strip=OK_STRIP, **over):
     name, base = PAGES[active]
     ctx = dict(base, active_page=active, error=None, nav_groups=NAV, strip=strip)
     ctx.update(over)
-    return ENV.get_template(name).render(ctx)
+    return inline_assets(ENV.get_template(name).render(ctx))
 
 
 def _current_links(html: str) -> list[str]:

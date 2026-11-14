@@ -133,8 +133,9 @@ def test_every_response_carries_a_content_security_policy_that_allows_only_what_
     for r in (_client().get("/"), _client().get("/", headers=_basic())):
         csp = r.headers["content-security-policy"]
         for part in ("default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "connect-src 'self'",
-                     "https://fonts.googleapis.com", "https://fonts.gstatic.com"):
+                     "style-src 'self' 'unsafe-inline'", "font-src 'self' data:"):
             assert part in csp, part
+        assert "googleapis" not in csp and "gstatic" not in csp          # the fonts are served from /static now
         assert "script-src 'self' 'unsafe-inline'" in csp and "*" not in csp.replace("'self'", "")          # no wildcard source anywhere
         assert r.headers["permissions-policy"].startswith("camera=()") and r.headers["cross-origin-opener-policy"] == "same-origin"
         assert r.headers["cross-origin-resource-policy"] == "same-origin"
@@ -144,12 +145,20 @@ def test_the_real_pages_load_nothing_from_outside_that_the_policy_would_block():
     import re
 
     root = Path(__file__).resolve().parent.parent / "src" / "vg" / "web" / "templates"
-    allowed = ("https://fonts.googleapis.com", "https://fonts.gstatic.com", "http://www.w3.org")          # w3.org = an SVG namespace, never fetched
+    allowed = ("http://www.w3.org",)          # w3.org = an SVG namespace, never fetched; nothing else may come from outside
     for path in root.rglob("*.html"):
         for url in re.findall(r"""(?:src|href)=["'](https?://[^"']+)["']""", path.read_text(encoding="utf-8")):
             assert url.startswith(allowed), (path.name, url)
-    assert "<script src=" not in "".join(p.read_text(encoding="utf-8") for p in root.rglob("*.html"))          # only inline scripts
-
+    # scripts are either inline or one of our own /static files (never a third-party address)
+    for p in root.rglob("*.html"):
+        for src in re.findall(r"""<script[^>]*\ssrc="([^"]+)""", p.read_text(encoding="utf-8")):
+            assert src.startswith("{{ static_url('js/"), (p.name, src)
+    static = root.parent / "static"
+    for f in static.rglob("*.css"):          # a stylesheet may name no outside address (url(), @import)
+        css = re.sub(r"/\*.*?\*/", "", f.read_text(encoding="utf-8"), flags=re.S)
+        assert not re.search(r"(?:url\(|@import)\s*[\"']?https?:", css), f.name
+    for f in static.rglob("*.js"):           # nor may a script ask for one (fetch targets are same-origin paths)
+        assert not re.search(r"""fetch\(\s*["']https?:""", f.read_text(encoding="utf-8")), f.name
 
 def test_the_throttle_table_stays_bounded_under_a_scan_from_many_addresses(monkeypatch):
     monkeypatch.setattr(auth, "MAX_TRACKED", 50)

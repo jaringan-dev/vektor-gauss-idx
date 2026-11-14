@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from vg.web import app as webapp
 from vg.web import freshness, glossary, home
+from ._assets import inline_assets  # noqa: E402
 
 SD = date(2026, 11, 5)
 
@@ -298,7 +299,7 @@ def test_home_is_the_screener_with_three_header_cards_and_the_scored_table(clien
 
 
 def test_home_colours_bpi_badges_the_wash_stock_and_shows_na(client):
-    t = client.get("/").text
+    t = inline_assets(client.get("/").text)
     assert re.search(r'class="bpi pos heat" style="--i:0\.6">\+30\.0 pts', t) and re.search(r'class="bpi neg heat" style="--i:0\.36">-18\.0 pts', t)   # heat = |BPI| / 50
     assert t.count('class="badge wash"') == 1 and 'href="/pattern/AKUM-NETRAL-WASH"' in t
     assert re.search(r'<tr role="row" class="is-wash">\s*<td[^>]*>.*?RAJA', t, re.DOTALL)
@@ -345,14 +346,14 @@ def test_home_filters_and_sorting_work_through_the_address(client):
 
 def test_home_says_so_when_the_session_is_not_scored(client, monkeypatch):
     monkeypatch.setattr(home, "load", lambda sd: _raw([_raw_row("AAAA", "MARKUP")], last_scored=date(2026, 9, 3)))
-    t = client.get("/").text
+    t = inline_assets(client.get("/").text)
     assert "newest scored session is 2026-09-03" in t and 'class="answer notice"' in t
     assert "N/A" in t
 
 
 def test_home_handles_no_signals_and_database_failure(client, monkeypatch):
     monkeypatch.setattr(webapp.engine, "latest_signal_date", lambda: None)
-    assert "No signals yet" in client.get("/").text
+    assert "No signals yet" in inline_assets(client.get("/").text)
 
     def boom(sd):
         raise RuntimeError("db down")
@@ -384,7 +385,7 @@ def _top_links(html):
 
 
 def test_top_bar_lists_the_four_sections_in_order(client):
-    links = _top_links(client.get("/").text)
+    links = _top_links(inline_assets(client.get("/").text))
     assert [(h, label) for h, _c, label in links] == [("/", "Screener"), ("/stock/BBCA", "Stock Detail"),
                                                      ("/track-record", "Signal Evaluator"), ("/health", "System Monitor")]
 
@@ -404,7 +405,7 @@ def test_top_bar_highlights_exactly_the_current_section(client, monkeypatch, pat
 
 
 def test_top_bar_does_not_add_a_second_aria_current_page(client):
-    assert len(re.findall(r'<a [^>]*aria-current="page"[^>]*>', client.get("/").text)) == 1     # still only the sidebar's
+    assert len(re.findall(r'<a [^>]*aria-current="page"[^>]*>', inline_assets(client.get("/").text))) == 1     # still only the sidebar's
 
 
 @pytest.mark.parametrize("alias,canonical", [("/eval", "/track-record"), ("/system", "/health")])
@@ -436,7 +437,7 @@ def test_tag_chips_are_separated_by_a_space_so_a_table_cell_can_wrap_between_the
 
 
 def test_every_page_carries_the_wide_table_script(client):
-    t = client.get("/").text
+    t = inline_assets(client.get("/").text)
     assert "xscroll" in t and ".xhint" in t         # sticky first column, edge shadows and the hint for tables wider than their box
 
 
@@ -449,14 +450,14 @@ def test_today_breadth_counts_only_stocks_that_traded_like_market():
 
 def test_narrow_screen_css_keeps_mover_cards_swipeable_and_badges_wrappable():
     from pathlib import Path
-    root = Path(webapp.__file__).parent / "templates"
-    assert "@media (max-width:1100px)" in (root / "home.html").read_text()
-    assert ".ccard .ev { white-space:normal" in (root / "base.html").read_text()
+    root = Path(webapp.__file__).parent / "static" / "css"
+    assert "@media (max-width:1100px)" in (root / "home.css").read_text()
+    assert ".ccard .ev { white-space:normal" in (root / "base.css").read_text()
 
 
 def test_stock_section_bar_background_is_opaque():
     from pathlib import Path
-    css = (Path(webapp.__file__).parent / "templates" / "stock.html").read_text()
+    css = (Path(webapp.__file__).parent / "static" / "css" / "stock.css").read_text()
     assert "nav.toc { position:sticky; z-index:4; margin:0 0 14px; padding:6px 8px; background:var(--panel);" in css
 
 
@@ -469,7 +470,7 @@ def test_older_tag_is_hidden_when_its_certain_version_is_on_the_same_stock():
 
 
 def test_heat_cells_use_darker_ink_in_the_light_theme_and_phones_fold_long_card_lists(client):
-    t = client.get("/").text
+    t = inline_assets(client.get("/").text)
     assert "--pos-ink:#0a5526" in t and "td.bpi.heat.pos, td.hm.pos { color:var(--pos-ink); }" in t
     assert t.count("--pos-ink:var(--pos)") == 2                       # both dark palettes keep the bright ink
     assert "Show all" in t and "table.cut tbody tr.m-more" in t
@@ -495,13 +496,13 @@ def test_snapshot_age_uses_singular_for_one_day():
 
 
 def test_phone_filter_forms_pair_each_label_with_its_control(client):
-    t = client.get("/").text
+    t = inline_assets(client.get("/").text)
     assert "form.filterbar:not(:has(.filter)) { display:grid; grid-template-columns:max-content minmax(0,1fr);" in t
     assert "label:has(input[type=checkbox]) { grid-column:1 / -1; }" in t
 
 
 def test_phone_sticky_tables_leave_room_for_the_numbers(client):
-    t = client.get("/").text
+    t = inline_assets(client.get("/").text)
     assert "width:104px; max-width:104px; min-width:88px" in t and "table.sticky th, table.sticky td { padding-left:6px; padding-right:6px; }" in t
 
 
@@ -517,7 +518,7 @@ def test_inventory_says_when_the_period_holds_fewer_sessions_than_its_name():
 
 
 def test_phone_touch_targets_for_table_card_tape_and_strip_links(client):
-    t = client.get("/").text
+    t = inline_assets(client.get("/").text)
     assert "td a, th a, a.tk, a.sortlink, a.kpi-link, .ccard > a, .mv-card li a" in t and ".tape-pause { min-height:24px; }" in t
 
 
@@ -525,6 +526,6 @@ def test_long_track_record_tables_fold_on_a_phone_without_splitting_a_pattern(cl
     from pathlib import Path
     src = (Path(webapp.__file__).parent / "templates" / "forward_test.html").read_text()
     assert src.count('class="sticky cards') == 5 and src.count("data-keep=") == 5   # results, expectancy, distribution, inference, portfolio fold as cards
-    t = client.get("/").text
+    t = inline_assets(client.get("/").text)
     assert "table[data-fold]" in t and "table.cut tbody tr.m-more { display:none; }" in t
     assert "the start of the next group" in t                                        # the fold moves to a row whose first cell has content

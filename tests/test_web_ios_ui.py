@@ -19,6 +19,8 @@ from vg.web import charts, edge, eodlog, runlog
 from vg.web import stock as stockmod
 
 from .test_web_home import client  # noqa: F401 — the shared page-test fixture
+from ._assets import inline_assets  # noqa: E402
+
 from .test_web_stock import LATEST, _raw
 
 D = Decimal
@@ -38,7 +40,7 @@ def _contrast(a: str, b: str) -> float:
 # ---- the shell --------------------------------------------------------------------------------------------------------------------
 
 def test_the_sidebar_collapses_to_icons_and_remembers_it_without_breaking_when_storage_is_blocked(client):  # noqa: F811
-    t = client.get("/").text
+    t = inline_assets(client.get("/").text)
     assert 'id="side-toggle"' in t and 'aria-controls="sidebar"' in t and 'aria-expanded="true"' in t and 'aria-label="Collapse the sidebar"' in t
     head = t[:t.index("<style>")]
     assert 'getItem("vg-side") === "collapsed"' in head and "try {" in head              # applied before the first paint, in a try/catch
@@ -52,7 +54,7 @@ def test_the_sidebar_collapses_to_icons_and_remembers_it_without_breaking_when_s
 
 
 def test_every_sidebar_item_has_an_icon_a_tooltip_and_a_text_label_that_stays_readable_to_screen_readers(client):  # noqa: F811
-    t = client.get("/").text
+    t = inline_assets(client.get("/").text)
     side = re.search(r'<aside id="sidebar".*?</aside>', t, re.DOTALL).group(0)
     links = re.findall(r'<li><a href="[^"]+" title="([^"]+)"[^>]*><span class="ico" aria-hidden="true">(.+?)</span><span class="lbl">(.+?)</span></a></li>', side)
     n = sum(len(g["items"]) for g in webapp._NAV)
@@ -70,7 +72,7 @@ def test_the_active_item_is_a_filled_pill_with_enough_contrast():
 
 
 def test_surfaces_are_frosted_with_an_opaque_fallback(client):  # noqa: F811
-    css = client.get("/").text
+    css = inline_assets(client.get("/").text)
     assert css.count("backdrop-filter:saturate(180%) blur(18px)") >= 4
     assert "@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)))" in css
     assert "--r:16px" in css and "border-radius:var(--r)" in css                         # 16px: the fintech template's card radius

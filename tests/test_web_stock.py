@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from vg.web import app as webapp  # noqa: E402
 from vg.web import freshness, narrative  # noqa: E402
 from vg.web import stock as stockmod  # noqa: E402
+from ._assets import inline_assets  # noqa: E402
 
 LATEST = date(2026, 11, 3)
 
@@ -234,7 +235,7 @@ def test_stock_page_shows_the_evidence_next_to_the_levels(client, monkeypatch):
     assert "Has a rule like this paid off?" in r.text and "See the full test" in r.text
     assert "On " in r.text and "signals (3)" in r.text                      # the stock's own flagged pattern is listed
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (None, None))
-    assert "Has a rule like this paid off?" not in client.get("/stock/BBCA").text
+    assert "Has a rule like this paid off?" not in inline_assets(client.get("/stock/BBCA").text)
 
 
 def _with_charts(raw, n=30):
@@ -325,16 +326,16 @@ def test_unknown_pattern_is_404(client):
 
 def test_pattern_chips_everywhere_link_to_the_pattern_page(client, monkeypatch):
     monkeypatch.setattr(stockmod, "load", lambda t: _raw())
-    assert 'href="/pattern/BROKER2-ASING-AKUM"' in client.get("/stock/BBCA").text
-    assert 'href="/pattern/AKUM-ASING"' in client.get("/guide").text
-    assert "Open the pattern page" in client.get("/guide").text
+    assert 'href="/pattern/BROKER2-ASING-AKUM"' in inline_assets(client.get("/stock/BBCA").text)
+    assert 'href="/pattern/AKUM-ASING"' in inline_assets(client.get("/guide").text)
+    assert "Open the pattern page" in inline_assets(client.get("/guide").text)
 
 
 # ---- phones ---------------------------------------------------------------------------------------
 
 def test_stock_page_ships_both_chart_variants_and_css_swaps_them(client, monkeypatch):
     monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()))
-    t = client.get("/stock/BBCA").text
+    t = inline_assets(client.get("/stock/BBCA").text)
     assert t.count('class="chart-wide"') == 3 and t.count('class="chart-narrow"') == 3
     assert 'aria-labelledby="price-t price-d"' in t and 'aria-labelledby="price-m-t price-m-d"' in t
     assert ".chart-wide { display:none; }" in t and "grid kpis" in t
@@ -362,7 +363,7 @@ def test_wide_analysis_tables_become_cards_on_a_phone_and_keep_a_sticky_first_co
     import datetime as dt
 
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (_snapshot(), dt.datetime(2026, 11, 3, 9, 0)))
-    t = client.get("/risk-test").text
+    t = inline_assets(client.get("/risk-test").text)
     assert 'class="sticky cards' in t and 'data-label="1R stop"' in t       # phone: one card per pattern, every value labelled
     assert "table.sticky th:first-child" in t and "table.cards.sticky th:first-child" in t
 
@@ -375,7 +376,7 @@ def test_risk_plan_defaults_come_from_env_the_same_settings_the_digest_uses(clie
     monkeypatch.setattr(cfg, "fee_pct", 0.005, raising=False)
     monkeypatch.setattr(cfg, "account_balance", 50_000_000.0, raising=False)
     monkeypatch.setattr(cfg, "risk_pct", 0.02, raising=False)
-    t = client.get("/stock/BBCA").text
+    t = inline_assets(client.get("/stock/BBCA").text)
     assert "(3 × ATR)" in t and ">2.5R<" not in t and "2.5R" in t and "0.5% round-trip fee" in t
     assert 'name="capital"' in t and 'value="50.0"' in t and 'value="2.0"' in t
     assert "lots" in t                                                      # a lot count appears without typing anything
@@ -387,9 +388,9 @@ def test_snapshot_note_appears_when_the_tested_stop_differs_from_the_configured_
     monkeypatch.setattr(stockmod, "load", lambda t: _raw())
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (_snapshot(), dt.datetime(2026, 11, 3, 9, 0)))
     monkeypatch.setattr(webapp.CONFIG, "atr_sl_mult", 3.0, raising=False)
-    assert "The test used a 2 × ATR stop; your setting differs." in client.get("/stock/BBCA").text
+    assert "The test used a 2 × ATR stop; your setting differs." in inline_assets(client.get("/stock/BBCA").text)
     monkeypatch.setattr(webapp.CONFIG, "atr_sl_mult", 2.0, raising=False)
-    assert "your setting differs" not in client.get("/stock/BBCA").text
+    assert "your setting differs" not in inline_assets(client.get("/stock/BBCA").text)
 
 
 # ---- "Is the edge real?" (K10-K13) -----------------------------------------------------------------
@@ -659,7 +660,7 @@ def test_view_and_page_show_the_group_chart_with_its_caveats(client, monkeypatch
 
 def test_stock_page_sections_have_anchors_for_the_on_this_page_bar(client, monkeypatch):
     monkeypatch.setattr(stockmod, "load", lambda t: _raw())
-    t = client.get("/stock/BBCA").text
+    t = inline_assets(client.get("/stock/BBCA").text)
     assert '<nav id="toc" class="toc" aria-label="On this page" hidden></nav>' in t       # hidden until the script fills it
     for sid in ("patterns", "risk", "recent", "historical-edge", "ownership", "filings", "brokers"):
         assert re.search(rf'class="panel[^"]*" id="{sid}"', t), sid
@@ -669,7 +670,7 @@ def test_stock_page_sections_have_anchors_for_the_on_this_page_bar(client, monke
 
 def test_secondary_sections_start_folded_with_their_heading_visible(client, monkeypatch):
     monkeypatch.setattr(stockmod, "load", lambda t: _raw())
-    t = client.get("/stock/BBCA").text
+    t = inline_assets(client.get("/stock/BBCA").text)
     for sid, heading in (("brokers", "Biggest brokers"), ("ownership", "Ownership (KSEI, monthly)"),
                          ("filings", "Ownership filings")):
         assert re.search(rf'<details class="panel fold" id="{sid}">\s*<summary><h2>{re.escape(heading)}', t), sid

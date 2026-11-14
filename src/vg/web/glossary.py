@@ -466,4 +466,5 @@ def split_tags(tag_string: str | None) -> list[str]:
 def install(env) -> None:
     """Expose the glossary helpers to a Jinja environment (the app's and the template tests')."""
     env.globals.update(plain_tag=plain_tag, split_tags=split_tags, collapse_tags=collapse_tags, quad_key=quad_key, quad_word=quad_word)
+    env.globals.setdefault("static_url", lambda rel: f"/static/{rel}")     # the app installs the hashed version (app.static_url)
     env.globals.setdefault("hsc_info", lambda code: None)     # the app installs the real lookup (vg.hsc.info); templates alone show no badge
