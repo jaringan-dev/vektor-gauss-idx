@@ -498,3 +498,19 @@ def test_phone_filter_forms_pair_each_label_with_its_control(client):
     t = client.get("/").text
     assert "form.filterbar:not(:has(.filter)) { display:grid; grid-template-columns:max-content minmax(0,1fr);" in t
     assert "label:has(input[type=checkbox]) { grid-column:1 / -1; }" in t
+
+
+def test_phone_sticky_tables_leave_room_for_the_numbers(client):
+    t = client.get("/").text
+    assert "width:104px; max-width:104px; min-width:88px" in t and "table.sticky th, table.sticky td { padding-left:6px; padding-right:6px; }" in t
+
+
+def test_inventory_says_when_the_period_holds_fewer_sessions_than_its_name():
+    from datetime import date, timedelta
+    from vg.web import inventory
+    days = [date(2026, 10, 13) + timedelta(days=i) for i in range(24)]
+    rows = [(d, "AK", "F", 100 + i, 50, 1000, 500) for i, d in enumerate(days)] + [(d, "YP", "D", 10, 80, 100, 800) for d in days]
+    raw = {"days": days, "rows": rows, "closes": {d: 6000.0 for d in days}, "n_all": 24}
+    v = inventory.build_view(raw, "BBCA", "3M", "value", "all")
+    assert v["partial"] and v["requested"] == 63 and v["n_days"] == 24
+    assert not inventory.build_view(raw, "BBCA", "1M", "value", "all")["partial"]       # 21 sessions asked, 24 held

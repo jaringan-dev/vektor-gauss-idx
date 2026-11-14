@@ -148,6 +148,7 @@ def build_view(raw: dict, ticker: str, rng: str, unit: str, investor: str) -> di
         "investors": [{"key": k, "label": lb, "on": k == investor} for k, lb in INVESTORS],
         "n_all": raw.get("n_all", 0), "incomplete": not days and bool(raw.get("n_all")),
         "has_data": bool(days), "n_days": len(days), "first": days[0] if days else None, "last": days[-1] if days else None,
+        "requested": dict(RANGES).get(rng), "partial": bool(dict(RANGES).get(rng)) and 0 < len(days) < 0.9 * dict(RANGES)[rng],
         "short": 0 < len(days) < 5, "chart": chart, "chart_m": chart_m, "table": table, "n_brokers": len(series),
         "unit_word": "rupiah" if unit == "value" else "lots",
     }
