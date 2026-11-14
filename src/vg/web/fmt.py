@@ -4,6 +4,8 @@ market data is usually abbreviated (T / B / Jt)."""
 
 from __future__ import annotations
 
+import re
+
 
 def pct(x: float | None, dp: int = 2) -> str:
     """Signed percent: +1.23%."""
@@ -58,3 +60,16 @@ def money_words(x: float | None) -> str:
     if a >= 1e6:
         return f"Rp{a / 1e6:.0f} million"
     return f"Rp{a:,.0f}"
+
+
+_PLAIN_NUMBER = re.compile(r"\d[\d.,]*")
+
+
+def corp_detail(ca_type: str, exercise_ratio: str | None, proceed_ratio: str | None) -> str:
+    """The detail cell of a corporate-action row. KSEI gives a cash dividend as a bare number in the proceed column (BBCA interim
+    2026: "55", instrument IDR), so a plain number on a cash dividend is shown as rupiah per share; anything else (ratios such as
+    "5 : 1") is shown as KSEI wrote it."""
+    detail = (proceed_ratio or exercise_ratio or "").strip()
+    if ca_type == "cash_dividend" and _PLAIN_NUMBER.fullmatch(detail):
+        return f"Rp {detail}"
+    return detail

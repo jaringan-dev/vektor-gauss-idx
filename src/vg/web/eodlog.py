@@ -91,8 +91,16 @@ def view(runs: list[dict], budget_min: int = DEFAULT_BUDGET_MIN) -> dict | None:
 
 
 def log_path() -> Path:
+    """VG_EOD_LOG if set; else the first existing of <repo>/eod.log (the old PC layout) and <repo's parent>/eod.log (the VPS cron
+    appends to /home/ubuntu/eod.log, outside the app folder). Neither exists: the repo one, so the page says it is not available."""
     env = os.environ.get("VG_EOD_LOG")
-    return Path(env) if env else Path(__file__).resolve().parents[3] / "eod.log"
+    if env:
+        return Path(env)
+    repo = Path(__file__).resolve().parents[3]
+    for p in (repo / "eod.log", repo.parent / "eod.log"):
+        if p.exists():
+            return p
+    return repo / "eod.log"
 
 
 def load(path: Path | None = None, limit: int = 7) -> dict | None:

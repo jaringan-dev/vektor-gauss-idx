@@ -386,13 +386,13 @@ def _top_links(html):
 def test_top_bar_lists_the_four_sections_in_order(client):
     links = _top_links(client.get("/").text)
     assert [(h, label) for h, _c, label in links] == [("/", "Screener"), ("/stock/BBCA", "Stock Detail"),
-                                                     ("/eval", "Signal Evaluator"), ("/system", "System Monitor")]
+                                                     ("/track-record", "Signal Evaluator"), ("/health", "System Monitor")]
 
 
 @pytest.mark.parametrize("path,section", [("/", "/"), ("/today", "/"), ("/screener", "/"), ("/ranking", "/"),
-                                          ("/stock/BBCA", "/stock/BBCA"), ("/track-record", "/eval"), ("/eval", "/eval"),
-                                          ("/risk-test", "/eval"), ("/research", "/eval"),
-                                          ("/health", "/system"), ("/system", "/system"), ("/coverage", "/system")])
+                                          ("/stock/BBCA", "/stock/BBCA"), ("/track-record", "/track-record"), ("/eval", "/track-record"),
+                                          ("/risk-test", "/track-record"), ("/research", "/track-record"),
+                                          ("/health", "/health"), ("/system", "/health"), ("/coverage", "/health")])
 def test_top_bar_highlights_exactly_the_current_section(client, monkeypatch, path, section):
     from vg.web import stock as stockmod
 

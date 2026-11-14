@@ -91,3 +91,10 @@ def test_market_page_says_so_when_a_feed_is_empty_and_survives_a_dead_database(c
     webapp._MARKET_CACHE.clear()
     r = client.get("/market")
     assert r.status_code == 200 and "db down" in r.text
+
+
+def test_a_cash_dividend_shows_its_rupiah_amount_not_the_exercise_ratio():
+    rows = [("MIDI", date(2026, 11, 13), "cash_dividend", "1", "3.8"), ("MIDI", date(2026, 11, 13), "cash_dividend", "1", "3.8"),
+            ("CCCC", date(2026, 11, 25), "rights", "5 : 1", None), ("BBBB", date(2026, 11, 2), "stock_split", None, None)]
+    out = market._dedupe(rows, 10)
+    assert [(r["ticker"], r["ratio"]) for r in out] == [("MIDI", "Rp 3.8"), ("CCCC", "5 : 1"), ("BBBB", "")]

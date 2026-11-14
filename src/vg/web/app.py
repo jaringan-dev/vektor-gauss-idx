@@ -81,14 +81,14 @@ _NAV = [
     ]},
 ]
 
-# Top bar: the four main sections. `/eval` and `/system` serve the same pages as `/track-record` and `/health` (aliases, not
-# redirects, so the address the user clicked stays in the bar). The stock link opens a sample stock; the page highlights it
+# Top bar: the four main sections. It links the canonical addresses (`/track-record`, `/health`); `/eval` and `/system` still serve
+# the same pages (aliases, not redirects) so old bookmarks keep working. The stock link opens a sample stock; the page highlights it
 # for every /stock/... address.
 _TOP_NAV = [
     {"key": "screener", "label": "Screener", "href": "/"},
     {"key": "stock", "label": "Stock Detail", "href": "/stock/BBCA"},
-    {"key": "eval", "label": "Signal Evaluator", "href": "/eval"},
-    {"key": "system", "label": "System Monitor", "href": "/system"},
+    {"key": "eval", "label": "Signal Evaluator", "href": "/track-record"},
+    {"key": "system", "label": "System Monitor", "href": "/health"},
 ]
 # active_page (the sidebar key) -> top-bar section. A route can override it with ctx["section"] (the stock page does).
 _SECTION = {"home": "screener", "today": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "runtrade": "screener",

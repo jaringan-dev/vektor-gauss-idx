@@ -342,3 +342,18 @@ def test_the_system_page_still_renders_when_the_log_or_the_table_is_unavailable(
     monkeypatch.setattr(runlog, "load", boom)
     r = health.get("/system")
     assert r.status_code == 200 and "eod.log" in r.text and "relation run_log does not exist" in r.text and "N/A" in r.text
+
+
+def test_eod_log_is_found_next_to_the_app_folder_when_it_is_not_inside_it(tmp_path, monkeypatch):
+    app = tmp_path / "home" / "vektor-gauss" / "src" / "vg" / "web"
+    app.mkdir(parents=True)
+    fake = app / "eodlog.py"
+    monkeypatch.delenv("VG_EOD_LOG", raising=False)
+    monkeypatch.setattr(eodlog, "__file__", str(fake))
+    assert eodlog.log_path() == tmp_path / "home" / "vektor-gauss" / "eod.log"      # nothing exists: the repo path, so the page says "not available"
+    (tmp_path / "home" / "eod.log").write_text("x", encoding="utf-8")
+    assert eodlog.log_path() == tmp_path / "home" / "eod.log"                        # the VPS layout
+    (tmp_path / "home" / "vektor-gauss" / "eod.log").write_text("x", encoding="utf-8")
+    assert eodlog.log_path() == tmp_path / "home" / "vektor-gauss" / "eod.log"       # the old PC layout wins when both exist
+    monkeypatch.setenv("VG_EOD_LOG", str(tmp_path / "elsewhere.log"))
+    assert eodlog.log_path() == tmp_path / "elsewhere.log"

@@ -16,6 +16,7 @@ from ..engine import BPI_HIGH, WASH_OVERLAP_MIN
 from ..engine.scoring import SCORING_COLUMNS
 from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS
 from . import bpi_window, brokermap, charts, edge, fmt, live_scores
+from .fmt import corp_detail  # noqa: F401  (also imported from here by the tests)
 from .glossary import plain_tag, quad_key, quad_word
 from .narrative import broker_summary, stock_summary
 
@@ -24,20 +25,6 @@ HISTORY_DAYS = 190
 OWNERSHIP_MONTHS = 24
 DISCLOSURE_ROWS = 12
 CHART_SESSIONS = 90
-
-
-
-_PLAIN_NUMBER = re.compile(r"\d[\d.,]*")
-
-
-def corp_detail(ca_type: str, exercise_ratio: str | None, proceed_ratio: str | None) -> str:
-    """The "Detail (DPS / ratio)" cell. KSEI gives a cash dividend as a bare number in the proceed column (BBCA interim 2026: "55",
-    instrument IDR), so a plain number on a cash dividend is shown as rupiah per share; anything else (ratios such as "5 : 1") is
-    shown as KSEI wrote it."""
-    detail = (proceed_ratio or exercise_ratio or "").strip()
-    if ca_type == "cash_dividend" and _PLAIN_NUMBER.fullmatch(detail):
-        return f"Rp {detail}"
-    return detail
 
 def _f(v):
     return None if v is None else float(v)

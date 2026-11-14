@@ -41,9 +41,9 @@ def load() -> dict:
         out["filings"] = cur.fetchall()
         cur.execute("SELECT ticker, filed_date, title, is_halt FROM trading_halts ORDER BY filed_at DESC LIMIT %s", (FEED,))
         out["halts"] = cur.fetchall()
-        cur.execute("SELECT ticker, ex_date, type, exercise_ratio FROM corp_actions WHERE ex_date >= %s ORDER BY ex_date, ticker LIMIT %s", (session, UPCOMING * 3))
+        cur.execute("SELECT ticker, ex_date, type, exercise_ratio, proceed_ratio FROM corp_actions WHERE ex_date >= %s ORDER BY ex_date, ticker LIMIT %s", (session, UPCOMING * 3))
         out["upcoming"] = cur.fetchall()
-        cur.execute("SELECT ticker, ex_date, type, exercise_ratio FROM corp_actions WHERE ex_date < %s ORDER BY ex_date DESC, ticker LIMIT %s", (session, RECENT * 3))
+        cur.execute("SELECT ticker, ex_date, type, exercise_ratio, proceed_ratio FROM corp_actions WHERE ex_date < %s ORDER BY ex_date DESC, ticker LIMIT %s", (session, RECENT * 3))
         out["recent"] = cur.fetchall()
         cur.execute("SELECT ticker, action, event_at, description FROM hsc_events ORDER BY event_at DESC LIMIT %s", (FEED,))
         out["hsc"] = cur.fetchall()
@@ -74,11 +74,12 @@ def breadth(rows: list[dict]) -> dict:
 def _dedupe(rows: list[tuple], limit: int) -> list[dict]:
     """Corporate actions come from more than one source: keep one row per (ticker, date, type)."""
     seen, out = set(), []
-    for tk, d, typ, ratio in rows:
+    for tk, d, typ, *rest in rows:
+        ratio = fmt.corp_detail(typ, rest[0] if rest else None, rest[1] if len(rest) > 1 else None)   # rows may carry just the exercise ratio
         if (tk, d, typ) in seen:
             continue
         seen.add((tk, d, typ))
-        out.append({"ticker": tk, "date": d, "kind": TYPE_WORDS.get(typ, str(typ).replace("_", " ").capitalize()), "ratio": ratio or ""})
+        out.append({"ticker": tk, "date": d, "kind": TYPE_WORDS.get(typ, str(typ).replace("_", " ").capitalize()), "ratio": ratio})
         if len(out) == limit:
             break
     return out
