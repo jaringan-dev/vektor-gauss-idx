@@ -514,3 +514,8 @@ def test_inventory_says_when_the_period_holds_fewer_sessions_than_its_name():
     v = inventory.build_view(raw, "BBCA", "3M", "value", "all")
     assert v["partial"] and v["requested"] == 63 and v["n_days"] == 24
     assert not inventory.build_view(raw, "BBCA", "1M", "value", "all")["partial"]       # 21 sessions asked, 24 held
+
+
+def test_phone_touch_targets_for_table_card_tape_and_strip_links(client):
+    t = client.get("/").text
+    assert "td a, th a, a.tk, a.sortlink, a.kpi-link, .ccard > a, .mv-card li a" in t and ".tape-pause { min-height:24px; }" in t
