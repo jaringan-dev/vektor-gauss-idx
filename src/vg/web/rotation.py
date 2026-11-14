@@ -192,7 +192,7 @@ def build_view(raw: dict, p: dict) -> dict:
     for it in sorted(items, key=lambda i: (QUADRANT_ORDER.index(i["quad"]), -i["x"])):
         rows.append({"label": it["label"], "quad": it["quad"], "x": f"{it['x']:.1f}", "y": f"{it['y']:.1f}",
                      "d_x": f"{it['d_x']:+.1f}", "d_x_c": fmt.signcls(it["d_x"]), "d_y": f"{it['d_y']:+.1f}", "d_y_c": fmt.signcls(it["d_y"])})
-    chart = charts.rotation_chart(items, p["tail"])
+    chart = charts.rotation_chart(items, p["tail"], width=1080, height=520)   # fills a wide panel; the SVG scales down with it
     chart_m = charts.rotation_chart(items, p["tail"], width=charts.W_MOBILE, height=340, uid="rot-m", tips=False)
     counts = {q: sum(1 for i in items if i["quad"] == q) for q in QUADRANT_ORDER}
     dropped = [name if p["sector"] else sector_label(name) for name in dropped]

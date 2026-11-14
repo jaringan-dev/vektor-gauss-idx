@@ -251,3 +251,18 @@ def test_scale_amp_switches_to_the_typical_day_only_for_a_truly_extreme_one():
     typical = [(0.0, 0.10)] * 19
     assert charts._scale_amp([*typical, (0.0, 0.20)]) == pytest.approx(0.21)       # 20% vs an 11.5% typical half-range: < 2x, drawn whole
     assert charts._scale_amp([*typical, (0.0, 0.80)]) == pytest.approx(0.115)      # 80%: 7x, the typical day sets the axis
+
+
+def test_candles_level_labels_never_print_on_top_of_each_other():
+    import re
+    levels = [{"price": 100.0, "label": "1R", "kind": "target"}, {"price": 100.2, "label": "2R", "kind": "target"},
+              {"price": 100.4, "label": "3R", "kind": "target"}]
+    svg = charts.candles(_bars(), levels=levels)
+    texts = re.findall(r'<text x="[\d.]+" y="([\d.]+)" fill="var\(--pos\)">(\dR)', svg)
+    got = sorted(float(y) for y, _ in texts)
+    assert len(got) == 3 and all(b - a >= 11 for a, b in zip(got, got[1:]))
+
+
+def test_rotation_chart_can_be_drawn_wide_to_fill_the_panel():
+    items = [{"label": "A", "quad": "Outperform", "pts": [(101, 101), (102, 102)]}, {"label": "B", "quad": "Underperform", "pts": [(99, 99), (98, 98)]}]
+    assert 'viewBox="0 0 1080 520"' in charts.rotation_chart(items, 2, width=1080, height=520)

@@ -92,11 +92,20 @@ def candles(bars: list[dict], *, levels: list[dict] | None = None, tag_counts: d
     lo, hi = lo - pad, hi + pad
     y = _scale(lo, hi, top, price_bottom)
     body = []
-    level_ys = [y(lv["price"]) for lv in shown]
+    # Right-hand labels: risk levels first (nudged apart so two levels never print on top of each other), then gridline prices only
+    # where they would not touch a level label. 11px is the text height plus a hair.
+    label_ys: list[float] = []
+    level_text: list[tuple[float, dict]] = []
+    for lv in sorted(shown, key=lambda l: y(l["price"])):
+        ly = y(lv["price"]) - 3
+        while any(abs(ly - o) < 11 for o in label_ys):
+            ly += 11
+        label_ys.append(ly)
+        level_text.append((ly, lv))
     for i in range(5):                                        # horizontal grid + price labels
         v = lo + (hi - lo) * i / 4
         body.append(f'<line x1="{PAD_L}" x2="{width - PAD_R}" y1="{y(v):.1f}" y2="{y(v):.1f}" stroke="var(--border)" stroke-dasharray="2 4"/>')
-        if all(abs(y(v) - ly) > 12 for ly in level_ys):       # a level label wins over a plain gridline label
+        if all(abs(y(v) + 3 - ly) >= 11 for ly in label_ys):   # a level label wins over a plain gridline label
             body.append(f'<text x="{width - PAD_R + 4}" y="{y(v) + 3:.1f}" fill="var(--muted)">{_fmt_price(v)}</text>')
     cw = max(1.5, min(9.0, step * 0.62))
     for b, x in zip(bars, xs):
@@ -110,11 +119,11 @@ def candles(bars: list[dict], *, levels: list[dict] | None = None, tag_counts: d
             f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{y(b["h"]):.1f}" y2="{y(b["l"]):.1f}" stroke="{col}"/>'
             f'<rect x="{x - cw / 2:.1f}" y="{top_b:.1f}" width="{cw:.1f}" height="{max(1.0, bot_b - top_b):.1f}" '
             f'fill="{col if not up else "none"}" stroke="{col}"/></g>')
-    for lv in shown:                                          # risk levels
+    for ly, lv in level_text:                                 # risk levels
         col = "var(--neg)" if lv["kind"] == "stop" else "var(--pos)"
         yy = y(lv["price"])
         body.append(f'<line x1="{PAD_L}" x2="{width - PAD_R}" y1="{yy:.1f}" y2="{yy:.1f}" stroke="{col}" stroke-dasharray="6 4" opacity=".85"/>'
-                    f'<text x="{width - PAD_R + 4}" y="{yy - 3:.1f}" fill="{col}">{escape(lv["label"])} {_fmt_price(lv["price"])}</text>')
+                    f'<text x="{width - PAD_R + 4}" y="{ly:.1f}" fill="{col}">{escape(lv["label"])} {_fmt_price(lv["price"])}</text>')
     vmax = max((b["v"] or 0) for b in bars) or 1
     for b, x in zip(bars, xs):                                # volume
         h = (b["v"] or 0) / vmax * (vol_bottom - vol_top)

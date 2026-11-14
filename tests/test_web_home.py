@@ -452,3 +452,9 @@ def test_narrow_screen_css_keeps_mover_cards_swipeable_and_badges_wrappable():
     root = Path(webapp.__file__).parent / "templates"
     assert "@media (max-width:1100px)" in (root / "home.html").read_text()
     assert ".ccard .ev { white-space:normal" in (root / "base.html").read_text()
+
+
+def test_stock_section_bar_background_is_opaque():
+    from pathlib import Path
+    css = (Path(webapp.__file__).parent / "templates" / "stock.html").read_text()
+    assert "nav.toc { position:sticky; z-index:4; margin:0 0 14px; padding:6px 8px; background:var(--panel);" in css
