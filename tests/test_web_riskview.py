@@ -225,3 +225,11 @@ def test_every_risk_table_becomes_cards_on_a_phone_with_a_label_on_every_value(c
                 assert "data-label=" in td or 'class="key"' in td, td            # a card value without its label would be a bare number
     assert "Swipe the table sideways" not in t                                     # nothing to swipe any more
     assert "4R stop" not in t and "1R stop" in t and "Stopped out: share" in t
+
+
+def test_risk_cards_fold_after_eight_while_other_card_lists_keep_the_default(client, monkeypatch, payload):
+    import re
+    monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (payload, dt.datetime(2026, 11, 13, 9, 0)))
+    t = client.get("/risk-test").text
+    assert len(re.findall(r'<table class="sticky cards[^"]*" data-keep="8"', t)) >= 3
+    assert 'parseInt(t.getAttribute("data-keep"), 10) || 15' in t               # tables without the attribute keep 15

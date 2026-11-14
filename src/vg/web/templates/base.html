@@ -724,12 +724,12 @@
     })();
   </script>
   <script>
-    /* Long card lists on a phone: show the first 15 cards, the rest behind one button, so the page stays short.
+    /* Long card lists on a phone: show the first 15 cards (a table may ask for fewer with data-keep), the rest behind one button, so the page stays short.
        Without JavaScript, and on wide screens, every row stays visible. The server-paged screener is left alone. */
     (function () {
-      var KEEP = 15;
       [].slice.call(document.querySelectorAll("table.cards")).forEach(function (t) {
         if (t.id === "screener" || t.closest("#screener")) return;
+        var KEEP = parseInt(t.getAttribute("data-keep"), 10) || 15;      /* a table with big cards (Stop & target test) asks for fewer */
         var rows = [].slice.call(t.querySelectorAll("tbody > tr")).filter(function (r) { return !r.querySelector("td.note, #nomatch"); });
         if (rows.length <= KEEP + 5) return;
         rows.slice(KEEP).forEach(function (r) { r.classList.add("m-more"); });
