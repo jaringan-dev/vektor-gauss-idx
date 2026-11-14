@@ -24,7 +24,7 @@
 {%- endmacro %}
 
 {% macro tag_chips(codes, limit=3, more_href=none) -%}
-{% for c in codes[:limit] %}{{ tag_chip(c) }}{% endfor %}
+{% for c in codes[:limit] %}{{ tag_chip(c) }}{{ " " }}{% endfor %}
 {%- if codes|length > limit %}<a class="chip more" href="{{ more_href or '#' }}">+{{ codes|length - limit }} more</a>{% endif %}
 {%- endmacro %}
 

@@ -386,6 +386,23 @@
       table.cards #nomatch td, table.cards td.note { grid-column:1 / -1; }
     }
 
+    /* ---- wide tables: a box whose table is wider than the box scrolls sideways (the script below marks it). The first column stays in
+       view, the edges show that there is more on that side, and a line says so. Phones keep their own sticky column and swipe hint. ---- */
+    .xhint { display:none; color:var(--muted); font-size:12px; margin:0 0 6px; }
+    .compact th, .compact td { padding-left:7px; padding-right:7px; }
+    .xscroll:not(.xlite) table th:first-child, .xscroll:not(.xlite) table td:first-child { position:sticky; left:0; z-index:2; background:var(--panel);
+        max-width:240px; white-space:normal; border-right:1px solid var(--border); }
+    .xscroll:not(.xlite) table th:first-child { z-index:3; }
+    .xscroll:not(.xlite) table td:first-child .chip { white-space:normal; display:inline-block; }
+    .xscroll.more-r { box-shadow:inset -22px 0 14px -14px rgba(0,0,0,.4); }
+    .xscroll.more-l { box-shadow:inset 22px 0 14px -14px rgba(0,0,0,.4); }
+    .xscroll.more-l.more-r { box-shadow:inset 22px 0 14px -14px rgba(0,0,0,.4), inset -22px 0 14px -14px rgba(0,0,0,.4); }
+    .xscroll:focus-visible { outline:2px solid var(--link); outline-offset:-2px; }
+    .compact td.wrap, .compact th.wrap { min-width:220px; }
+    .compact td.wrap .chip { white-space:normal; }
+    .compact td.vcol, .compact th.vcol, td.vcol, th.vcol { min-width:360px; }
+    @media (min-width:641px) { .xhint { display:block; } }
+
     /* coverage heatmap (F1): state = colour + symbol + number, never colour alone */
     table.cov th[scope="row"] { text-align:left; font-weight:500; color:var(--fg); }
     table.cov td, table.cov thead th { text-align:center; }
@@ -677,6 +694,65 @@
         show();
       });
       show();
+    })();
+  </script>
+  <script>
+    /* Wide tables. A box (.panel, .table-scroll) whose table is wider than the box scrolls sideways. First try slimmer cell padding; if the
+       table still does not fit, mark the box (class xscroll): sticky first column, edge shadows, a keyboard-focusable scroll region and a
+       one-line hint. Re-checked when the window is resized or a folded section opens. Nothing here changes any number. */
+    (function () {
+      var made = [];
+      function tableOf(b) {
+        var ts = b.querySelectorAll("table");           /* table.cards is an ordinary table on wide screens; on phones it becomes cards and never overflows */
+        for (var i = 0; i < ts.length; i++) if (ts[i].offsetWidth > b.clientWidth - 30) return ts[i];
+        return null;
+      }
+      function over(b) { return b.scrollWidth > b.clientWidth + 2; }
+      function edges(b) {
+        b.classList.toggle("more-l", b.scrollLeft > 2);
+        b.classList.toggle("more-r", b.scrollLeft + b.clientWidth < b.scrollWidth - 2);
+      }
+      function reset() {
+        made.forEach(function (m) {
+          m.box.classList.remove("xscroll", "xlite", "compact", "more-l", "more-r");
+          if (m.hint && m.hint.parentNode) m.hint.parentNode.removeChild(m.hint);
+          if (m.aria) { m.box.removeAttribute("tabindex"); m.box.removeAttribute("role"); m.box.removeAttribute("aria-label"); }
+          if (m.fn) m.box.removeEventListener("scroll", m.fn);
+        });
+        made = [];
+      }
+      function run() {
+        reset();
+        [].slice.call(document.querySelectorAll(".panel, .table-scroll")).forEach(function (b) {
+          if (!over(b) || !tableOf(b)) return;
+          b.classList.add("compact");
+          var t = tableOf(b);
+          if (!over(b) || !t) { made.push({ box: b }); return; }          /* slimmer padding was enough */
+          b.classList.add("xscroll");
+          if (b.classList.contains("table-scroll")) b.classList.add("xlite");
+          if (!over(b)) { made.push({ box: b }); return; }                /* the capped first column was enough: nothing to scroll, no hint */
+          var h = null;
+          if (!b.classList.contains("xlite")) {
+            h = document.createElement("p");
+            h.className = "xhint"; h.textContent = "Wide table: scroll sideways to see every column. The first column stays in view.";
+            t.parentNode.insertBefore(h, t);
+          }
+          var aria = !b.hasAttribute("role");
+          if (aria) {
+            b.setAttribute("tabindex", "0"); b.setAttribute("role", "region");
+            b.setAttribute("aria-label", (t.getAttribute("aria-label") || "Table") + ", scrolls sideways");
+          }
+          var fn = function () { edges(b); };
+          b.addEventListener("scroll", fn, { passive: true });
+          made.push({ box: b, hint: h, fn: fn, aria: aria });
+          edges(b);
+        });
+      }
+      var timer = null;
+      function later() { clearTimeout(timer); timer = setTimeout(run, 150); }
+      window.addEventListener("load", run); window.addEventListener("resize", later);
+      document.addEventListener("toggle", later, true);
+      if (document.readyState === "complete") run();
     })();
   </script>
   <script>

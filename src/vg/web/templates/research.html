@@ -46,7 +46,7 @@
           <th scope="col">Sector + momentum adjusted</th><th scope="col">q adjusted</th>
           <th scope="col">Matched, by stock and time</th><th scope="col">Matched, unclipped</th><th scope="col">q unclipped</th>
           {{ th('net_edge', 'After costs') }}<th scope="col">Cost</th>
-          <th scope="col">q after costs</th><th scope="col">Folds + after costs</th><th scope="col" style="text-align:left">Verdict</th>
+          <th scope="col">q after costs</th><th scope="col">Folds + after costs</th><th scope="col" class="vcol" style="text-align:left">Verdict</th>
         </tr></thead>
         <tbody>
           {% for r in rows %}
@@ -57,7 +57,7 @@
             {{ ci(r.fac) }}<td{% if r.q_fac_ok %} style="font-weight:600"{% endif %}>{{ r.q_fac }}</td>
             {{ ci(r.cl_neut) }}{{ ci(r.unc) }}<td{% if r.q_unc_ok %} style="font-weight:600"{% endif %}>{{ r.q_unc }}</td>
             {{ ci(r.net) }}<td>{{ r.cost }}</td><td>{{ r.q }}</td><td>{{ r.folds_pos }}</td>
-            <td class="wrap"{% if r.candidate %} style="font-weight:600"{% endif %}>{{ r.strength }}
+            <td class="wrap vcol"{% if r.candidate %} style="font-weight:600"{% endif %}>{{ r.strength }}
               {% if r.signal %}<div class="wide-note" style="margin:2px 0 0"><b>Signal:</b> {{ r.signal }}</div><div class="wide-note" style="margin:0"><b>Pays:</b> {{ r.economics }}</div>{% endif %}
               {% if r.avoid %}<div style="margin-top:3px"><span class="badge warn" title="The matched edge is below zero with its whole interval, in most half-years, after correcting for testing many patterns (q {{ r.q_neg }}). Before costs: not buying costs nothing.">Avoid-signal: {{ r.avoid_value }} shortfall</span></div>{% endif %}</td>
           </tr>

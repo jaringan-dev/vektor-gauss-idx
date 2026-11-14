@@ -75,9 +75,10 @@
     .table-scroll { max-height:max(320px, min(65vh, calc(100vh - 500px))); overflow:auto; }   /* 500: header + movers tape/cards + tiles + toolbar */
     #screener th, #screener td { padding:3px 8px; font-size:13px; white-space:nowrap; }
     #screener .badge, #screener .chip { padding:0 6px; line-height:20px; font-size:11px; margin-top:0; margin-bottom:0; }   /* the 24px tap-target height stays */
-    /* Signals wrap inside their cell (each chip stays whole) so the table fits its box instead of scrolling sideways. */
-    #screener td.wrap { white-space:normal; min-width:240px; }
-    #screener td.wrap .chip, #screener td.wrap .badge { white-space:nowrap; margin:1px 2px; }
+    /* Signals wrap inside their cell so the table fits its box instead of scrolling sideways: chips break between each other (see the
+       space the tag_chips macro prints) and a chip wider than the cell wraps its own words. */
+    #screener td.wrap { white-space:normal; min-width:220px; }
+    #screener td.wrap .chip, #screener td.wrap .badge { white-space:normal; margin:1px 2px; }
     #screener thead th { position:sticky; top:0; z-index:2; font-size:10.5px;
                          background:color-mix(in srgb, var(--panel) 86%, transparent);
                          -webkit-backdrop-filter:saturate(180%) blur(10px); backdrop-filter:saturate(180%) blur(10px);

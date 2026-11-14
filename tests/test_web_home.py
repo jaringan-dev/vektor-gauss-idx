@@ -426,3 +426,16 @@ def test_the_pages_without_a_top_bar_context_still_render():
     glossary.install(env)
     out = env.get_template("screener.html").render(active_page="screener", error=None, session_date=None, rows=[])
     assert "<header class=\"topnav\">" not in out and "<body>" in out
+
+
+def test_tag_chips_are_separated_by_a_space_so_a_table_cell_can_wrap_between_them():
+    out = webapp._TEMPLATES.env.from_string('{% from "_macros.html" import tag_chips %}{{ tag_chips(codes, 2) }}').render(
+        codes=["AKUM-ASING", "MARKUP", "FLOAT-ASING-PADAT"])
+    assert out.count('class="chip tg"') == 2 and 'class="chip more"' in out
+    assert re.search(r"</a>\s+<a", out)          # without it the chips are one unbreakable run and the Signals column cannot shrink
+
+
+def test_every_page_carries_the_wide_table_script(client):
+    t = client.get("/").text
+    assert "xscroll" in t and ".xhint" in t         # sticky first column, edge shadows and the hint for tables wider than their box
+
