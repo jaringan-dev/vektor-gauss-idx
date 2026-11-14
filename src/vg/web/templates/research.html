@@ -2,8 +2,8 @@
 {% from "_macros.html" import term, th, tag_chip, db_error, disclaimer %}
 {% block subtitle %}Is the edge real?{% endblock %}
 
-{% macro ci(c) -%}
-<td class="{{ c.c }}">{{ c.t }}<div class="wide-note" style="margin:0;{% if c.sig %}font-weight:600{% endif %}">{{ c.ci }}</div></td>
+{% macro ci(c, label) -%}
+<td class="{{ c.c }}" data-label="{{ label }}">{{ c.t }}<div class="wide-note" style="margin:0;{% if c.sig %}font-weight:600{% endif %}">{{ c.ci }}</div></td>
 {%- endmacro %}
 
 {% block content %}
@@ -38,8 +38,7 @@
       </nav>
       <p class="note" style="margin-top:8px">Calculated {{ computed_at }}. Edges are 5-day returns in excess of the comparison group, with a {{ term('ci95', '95% interval') }} in brackets
          (bold = the whole interval is above zero). “After costs” subtracts the modelled cost shown in the Cost column.</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" aria-label="Edge analysis by pattern">
+      <table class="sticky cards" data-keep="6" aria-label="Edge analysis by pattern">
         <thead><tr>
           <th scope="col" style="text-align:left">Pattern</th>{{ th('n', 'n') }}<th scope="col">days</th>{{ th('eff_blocks', 'indep.') }}
           <th scope="col">Raw edge</th>{{ th('neutral_edge', 'Matched edge') }}<th scope="col">q matched</th><th scope="col">Folds + matched</th>
@@ -51,13 +50,13 @@
         <tbody>
           {% for r in rows %}
           <tr>
-            <td style="text-align:left">{{ tag_chip(r.tag) }}{% if r.price_conditioned %}<br><span class="pbadge" title="This pattern's rule uses the 5-day price move (up / flat / down). Past returns are not neutralised here, so its edge may be ordinary short-term momentum or reversal rather than the flow it describes.">price-based: may be momentum</span>{% endif %}</td>
-            <td>{{ '{:,}'.format(r.n) }}</td><td>{{ r.days }}</td><td>{{ r.eff }}</td>
-            {{ ci(r.raw) }}{{ ci(r.neut) }}<td{% if r.q_neut_ok %} style="font-weight:600"{% endif %}>{{ r.q_neut }}</td><td>{{ r.folds_pos_neut }}</td>
-            {{ ci(r.fac) }}<td{% if r.q_fac_ok %} style="font-weight:600"{% endif %}>{{ r.q_fac }}</td>
-            {{ ci(r.cl_neut) }}{{ ci(r.unc) }}<td{% if r.q_unc_ok %} style="font-weight:600"{% endif %}>{{ r.q_unc }}</td>
-            {{ ci(r.net) }}<td>{{ r.cost }}</td><td>{{ r.q }}</td><td>{{ r.folds_pos }}</td>
-            <td class="wrap vcol"{% if r.candidate %} style="font-weight:600"{% endif %}>{{ r.strength }}
+            <td class="key" style="text-align:left">{{ tag_chip(r.tag) }}{% if r.price_conditioned %}<br><span class="pbadge" title="This pattern's rule uses the 5-day price move (up / flat / down). Past returns are not neutralised here, so its edge may be ordinary short-term momentum or reversal rather than the flow it describes.">price-based: may be momentum</span>{% endif %}</td>
+            <td data-label="Signals (n)">{{ '{:,}'.format(r.n) }}</td><td data-label="Days">{{ r.days }}</td><td data-label="Independent blocks">{{ r.eff }}</td>
+            {{ ci(r.raw, 'Raw edge') }}{{ ci(r.neut, 'Matched edge') }}<td data-label="q matched"{% if r.q_neut_ok %} style="font-weight:600"{% endif %}>{{ r.q_neut }}</td><td data-label="Folds + matched">{{ r.folds_pos_neut }}</td>
+            {{ ci(r.fac, 'Sector + momentum adjusted') }}<td data-label="q adjusted"{% if r.q_fac_ok %} style="font-weight:600"{% endif %}>{{ r.q_fac }}</td>
+            {{ ci(r.cl_neut, 'Matched, by stock and time') }}{{ ci(r.unc, 'Matched, unclipped') }}<td data-label="q unclipped"{% if r.q_unc_ok %} style="font-weight:600"{% endif %}>{{ r.q_unc }}</td>
+            {{ ci(r.net, 'After costs') }}<td data-label="Cost">{{ r.cost }}</td><td data-label="q after costs">{{ r.q }}</td><td data-label="Folds + after costs">{{ r.folds_pos }}</td>
+            <td class="wrap vcol" data-label="Verdict"{% if r.candidate %} style="font-weight:600"{% endif %}>{{ r.strength }}
               {% if r.signal %}<div class="wide-note" style="margin:2px 0 0"><b>Signal:</b> {{ r.signal }}</div><div class="wide-note" style="margin:0"><b>Pays:</b> {{ r.economics }}</div>{% endif %}
               {% if r.avoid %}<div style="margin-top:3px"><span class="badge warn" title="The matched edge is below zero with its whole interval, in most half-years, after correcting for testing many patterns (q {{ r.q_neg }}). Before costs: not buying costs nothing.">Avoid-signal: {{ r.avoid_value }} shortfall</span></div>{% endif %}</td>
           </tr>

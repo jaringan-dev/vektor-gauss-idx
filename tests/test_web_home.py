@@ -524,7 +524,7 @@ def test_phone_touch_targets_for_table_card_tape_and_strip_links(client):
 def test_long_track_record_tables_fold_on_a_phone_without_splitting_a_pattern(client):
     from pathlib import Path
     src = (Path(webapp.__file__).parent / "templates" / "forward_test.html").read_text()
-    assert src.count('data-fold="10"') == 5                                          # opted in: results, expectancy, distribution, inference, portfolio
+    assert src.count('class="sticky cards') == 5 and src.count("data-keep=") == 5   # results, expectancy, distribution, inference, portfolio fold as cards
     t = client.get("/").text
     assert "table[data-fold]" in t and "table.cut tbody tr.m-more { display:none; }" in t
     assert "the start of the next group" in t                                        # the fold moves to a row whose first cell has content

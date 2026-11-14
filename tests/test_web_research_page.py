@@ -93,3 +93,15 @@ def test_a_snapshot_without_the_cluster_block_still_renders_with_empty_cells(cli
     monkeypatch.setattr(webapp, "_research_snapshot", lambda: (p, dt.datetime(2026, 11, 3, 9, 0)))
     r = client.get("/research")
     assert r.status_code == 200 and "Matched, by stock and time" in r.text
+
+
+def test_research_table_becomes_labelled_cards_on_a_phone(client, monkeypatch):
+    import re
+    monkeypatch.setattr(webapp, "_research_snapshot", lambda: (_payload(), dt.datetime(2026, 11, 13, 9, 0)))
+    t = client.get("/research").text
+    table = re.search(r'<table class="sticky cards"[^>]*aria-label="Edge analysis by pattern">.*?</table>', t, re.S).group(0)
+    for td in re.findall(r"<td([^>]*)>", table.split("<tbody>", 1)[1]):
+        assert "data-label=" in td or 'class="key"' in td, td                    # no bare number on a card
+    for label in ("Raw edge", "Matched edge", "After costs", "q after costs", "Verdict"):
+        assert f'data-label="{label}"' in table, label
+    assert "Swipe the table sideways" not in t

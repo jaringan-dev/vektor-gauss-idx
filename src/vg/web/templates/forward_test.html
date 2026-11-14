@@ -3,8 +3,7 @@
 {% block subtitle %}Track record: do the patterns actually work?{% endblock %}
 
 {% macro eval_table(rows, show_status) %}
-  <p class="scrollhint">Swipe the table sideways to see every column →</p>
-  <table class="sticky" data-fold="10" aria-label="{{ 'Forward-test results by pattern' if show_status else 'Full-history results by pattern' }}">
+  <table class="sticky cards" data-keep="6" aria-label="{{ 'Forward-test results by pattern' if show_status else 'Full-history results by pattern' }}">
     <thead>
       <tr>
         {{ th('pattern', 'pattern', true) }}{{ th('n', 'n') }}{{ th('span', 'span') }}
@@ -19,22 +18,22 @@
     <tbody>
       {% for r in rows %}
       <tr>
-        <td style="text-align:left">{{ tag_chip(r.tag) }}{% if r.small_n %}<a class="badge warn t" href="/guide#small_n" data-term="small_n" title="Sample too small to judge">small n</a>{% endif %}</td>
-        <td>{{ r.n }}</td>
-        <td>{{ r.span_days }}d</td>
-        <td class="{{ r.edge_h1.c }}">{{ r.edge_h1.t }}</td>
-        <td class="{{ r.edge_h5.c }}">{{ r.edge_h5.t }}</td>
-        <td class="trend">{% if r.trend %}{{ r.trend|safe }}{% else %}<span class="note" title="Fewer than 3 months with a known 5-day result, so there is no trend to draw">—</span>{% endif %}</td>
-        <td class="{{ r.edge_h10.c }}">{{ r.edge_h10.t }}</td>
-        <td>{{ r.hit }}</td>
-        <td>{{ r.univ_hit }}</td>
-        <td>{{ r.n_liquid }}</td>
-        <td class="{{ r.edge_h5_liquid.c }}">{{ r.edge_h5_liquid.t }}</td>
-        <td class="note">{{ r.edge_h5_v1.t if r.edge_h5_v1 else '—' }}</td>
-        <td class="note"{% if r.n_flagged %} title="{{ r.n_flagged }} of {{ r.n }} signals left out"{% endif %}>{{ r.edge_h5_clean.t if r.edge_h5_clean else '—' }}{% if r.n_flagged %} <span class="badge warn">{{ r.n_flagged }}</span>{% endif %}</td>
+        <td class="key" style="text-align:left">{{ tag_chip(r.tag) }}{% if r.small_n %}<a class="badge warn t" href="/guide#small_n" data-term="small_n" title="Sample too small to judge">small n</a>{% endif %}</td>
+        <td data-label="Signals (n)">{{ r.n }}</td>
+        <td data-label="Span">{{ r.span_days }}d</td>
+        <td class="{{ r.edge_h1.c }}" data-label="Edge 1d">{{ r.edge_h1.t }}</td>
+        <td class="{{ r.edge_h5.c }}" data-label="Edge 5d">{{ r.edge_h5.t }}</td>
+        <td class="trend" data-label="5d trend">{% if r.trend %}{{ r.trend|safe }}{% else %}<span class="note" title="Fewer than 3 months with a known 5-day result, so there is no trend to draw">—</span>{% endif %}</td>
+        <td class="{{ r.edge_h10.c }}" data-label="Edge 10d">{{ r.edge_h10.t }}</td>
+        <td data-label="Hit rate">{{ r.hit }}</td>
+        <td data-label="Market hit rate">{{ r.univ_hit }}</td>
+        <td data-label="n liquid">{{ r.n_liquid }}</td>
+        <td class="{{ r.edge_h5_liquid.c }}" data-label="Edge 5d (liquid)">{{ r.edge_h5_liquid.t }}</td>
+        <td class="note" data-label="Edge 5d, old method">{{ r.edge_h5_v1.t if r.edge_h5_v1 else '—' }}</td>
+        <td class="note" data-label="Edge 5d, clean"{% if r.n_flagged %} title="{{ r.n_flagged }} of {{ r.n }} signals left out"{% endif %}>{{ r.edge_h5_clean.t if r.edge_h5_clean else '—' }}{% if r.n_flagged %} <span class="badge warn">{{ r.n_flagged }}</span>{% endif %}</td>
         {% if show_status %}
-        <td class="{{ r.edge_after_cost.c }}">{{ r.edge_after_cost.t }}</td>
-        <td>{{ verdict(r.status.code, r.status.label) }}</td>
+        <td class="{{ r.edge_after_cost.c }}" data-label="Edge after costs">{{ r.edge_after_cost.t }}</td>
+        <td data-label="Verdict">{{ verdict(r.status.code, r.status.label) }}</td>
         {% endif %}
       </tr>
       {% endfor %}
@@ -63,12 +62,11 @@
       <h2>Expectancy by horizon</h2>
       {% if edge_rows %}
       <p class="note">How past signals of each pattern turned out 1, 3, 5 and 10 sessions later: <b>win rate</b> (share that ended above zero) and <b>expectancy</b> (average return). Raw figures over the whole stored history: not adjusted for the market, before trading costs, in-sample. They are context; only the forward-test table decides a pass.</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" data-fold="10" aria-label="Expectancy by horizon and pattern">
+          <table class="sticky cards" data-keep="6" aria-label="Expectancy by horizon and pattern">
         <thead><tr><th scope="col" style="text-align:left">Pattern</th><th scope="col">Signals</th>{% for h in ('H+1', 'H+3', 'H+5', 'H+10') %}<th scope="col">{{ h }}<br><span class="note">win · avg return</span></th>{% endfor %}</tr></thead>
         <tbody>
           {% for r in edge_rows %}
-          <tr><td style="text-align:left">{{ tag_chip(r.tag) }}</td><td>{{ '{:,}'.format(r.n) }}</td>{% for c in r.cells %}<td>{{ hcell(c) }}</td>{% endfor %}</tr>
+          <tr><td class="key" style="text-align:left">{{ tag_chip(r.tag) }}</td><td data-label="Signals">{{ '{:,}'.format(r.n) }}</td>{% for c in r.cells %}<td data-label="{{ ('H+1', 'H+3', 'H+5', 'H+10')[loop.index0] }}: win · avg return">{{ hcell(c) }}</td>{% endfor %}</tr>
           {% endfor %}
         </tbody>
       </table>
@@ -82,14 +80,13 @@
     <div class="panel" id="distribution">
       <h2>Shape of the returns, and repeated flags removed</h2>
       <p class="note">The average above can be carried by a few big winners. For each pattern and horizon this shows the <b>median</b> (the typical signal), the <b>5th percentile</b> and <b>worst</b> case, the <b>payoff</b> (average win ÷ average loss), and the <b>profit factor</b> (total gains ÷ total losses). The second line counts only the <b>first flag of a run</b>: a stock flagged ten sessions in a row is one episode, not ten. <b>Repeat</b> is signals per episode. Still raw and before costs. The first two lines are <b>in-sample</b> (sessions before the freeze date, when the rules were designed on visible history); the <b>frozen forward</b> line, when present, is the only out-of-sample slice: tags captured on time since the freeze, with results filling in as sessions pass. Too early to read until it has hundreds of results.</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" data-fold="10" aria-label="Return distribution by pattern and horizon">
+          <table class="sticky cards cards3" data-keep="9" aria-label="Return distribution by pattern and horizon">
         <thead><tr><th scope="col" style="text-align:left">Pattern</th><th scope="col">Horizon</th><th scope="col">Basis</th><th scope="col">n</th><th scope="col">Avg</th><th scope="col">Median</th><th scope="col">5th pct</th><th scope="col">Worst</th><th scope="col">Payoff</th><th scope="col">Profit factor</th><th scope="col">Repeat</th></tr></thead>
         <tbody>
           {% for r in edge_stats %}{% for c in r.cells %}{% if c.all.n %}
-          <tr><td style="text-align:left">{% if loop.first %}{{ tag_chip(r.tag) }}{% endif %}</td><td>H+{{ c.h }}</td><td>all signals</td><td>{{ '{:,}'.format(c.all.n) }}</td><td>{{ c.all.mean }}</td><td class="{{ c.all.median_c }}">{{ c.all.median }}</td><td>{{ c.all.p5 }}</td><td>{{ c.all.worst }}</td><td>{{ c.all.payoff }}</td><td>{{ c.all.pf }}</td><td rowspan="{{ 3 if c.fz.n else 2 }}">{{ c.dup }}</td></tr>
-          <tr><td></td><td></td><td>episodes only</td><td>{{ '{:,}'.format(c.ep.n) }}{% if c.ep.thin %} <span class="badge warn" title="Fewer than 30 episodes">thin</span>{% endif %}</td><td>{{ c.ep.mean }}</td><td class="{{ c.ep.median_c }}">{{ c.ep.median }}</td><td>{{ c.ep.p5 }}</td><td>{{ c.ep.worst }}</td><td>{{ c.ep.payoff }}</td><td>{{ c.ep.pf }}</td></tr>
-          {% if c.fz.n %}<tr><td></td><td></td><td><b>frozen forward</b></td><td>{{ '{:,}'.format(c.fz.n) }}{% if c.fz.thin %} <span class="badge warn" title="Fewer than 30 results so far: too early to read">thin</span>{% endif %}</td><td>{{ c.fz.mean }}</td><td class="{{ c.fz.median_c }}">{{ c.fz.median }}</td><td>{{ c.fz.p5 }}</td><td>{{ c.fz.worst }}</td><td>{{ c.fz.payoff }}</td><td>{{ c.fz.pf }}</td></tr>{% endif %}
+          <tr><td class="key" style="text-align:left">{% if loop.first %}{{ tag_chip(r.tag) }}{% else %}<span class="rep">{{ tag_chip(r.tag) }}</span>{% endif %}</td><td data-label="Horizon">H+{{ c.h }}</td><td data-label="Basis">all signals</td><td data-label="n">{{ '{:,}'.format(c.all.n) }}</td><td data-label="Avg">{{ c.all.mean }}</td><td class="{{ c.all.median_c }}" data-label="Median">{{ c.all.median }}</td><td data-label="5th pct">{{ c.all.p5 }}</td><td data-label="Worst">{{ c.all.worst }}</td><td data-label="Payoff">{{ c.all.payoff }}</td><td data-label="Profit factor">{{ c.all.pf }}</td><td rowspan="{{ 3 if c.fz.n else 2 }}" data-label="Repeat">{{ c.dup }}</td></tr>
+          <tr><td class="key"><span class="rep">{{ tag_chip(r.tag) }}</span></td><td data-label="Horizon">H+{{ c.h }}</td><td data-label="Basis">episodes only</td><td data-label="n">{{ '{:,}'.format(c.ep.n) }}{% if c.ep.thin %} <span class="badge warn" title="Fewer than 30 episodes">thin</span>{% endif %}</td><td data-label="Avg">{{ c.ep.mean }}</td><td class="{{ c.ep.median_c }}" data-label="Median">{{ c.ep.median }}</td><td data-label="5th pct">{{ c.ep.p5 }}</td><td data-label="Worst">{{ c.ep.worst }}</td><td data-label="Payoff">{{ c.ep.payoff }}</td><td data-label="Profit factor">{{ c.ep.pf }}</td></tr>
+          {% if c.fz.n %}<tr><td class="key"><span class="rep">{{ tag_chip(r.tag) }}</span></td><td data-label="Horizon">H+{{ c.h }}</td><td data-label="Basis"><b>frozen forward</b></td><td data-label="n">{{ '{:,}'.format(c.fz.n) }}{% if c.fz.thin %} <span class="badge warn" title="Fewer than 30 results so far: too early to read">thin</span>{% endif %}</td><td data-label="Avg">{{ c.fz.mean }}</td><td class="{{ c.fz.median_c }}" data-label="Median">{{ c.fz.median }}</td><td data-label="5th pct">{{ c.fz.p5 }}</td><td data-label="Worst">{{ c.fz.worst }}</td><td data-label="Payoff">{{ c.fz.payoff }}</td><td data-label="Profit factor">{{ c.fz.pf }}</td></tr>{% endif %}
           {% endif %}{% endfor %}{% endfor %}
         </tbody>
       </table>
@@ -102,12 +99,11 @@
       {% if edge_inf %}
       <p class="note">Per pattern and horizon: the <b>edge after costs</b> of first-flag episodes, measured against the whole market that day, with extreme returns clipped (1st/99th percentile) and a modelled round-trip cost taken off (commission and tax, tick spread, market impact for an order of Rp{{ '{:,.0f}'.format((edge_inf.params.qty_idr or 0)/1000000) }} million). The <b>95% range</b> allows for signals on the same day moving together; the <b>q-value</b> corrects for all {{ edge_inf.family }} patterns × horizons tested in this view, so a few good-looking cells are expected by luck alone. A cell passes only if its whole range is above zero <i>and</i> q is below 0.10. Still in-sample: the rules were designed with this history visible. Computed {{ edge_inf_at }}.</p>
       <p class="note"><a href="?scope=all#inference"{% if edge_inf_scope == 'all' %} aria-current="true"><b>All stocks</b>{% else %}>All stocks{% endif %}</a> · <a href="?scope=liquid#inference"{% if edge_inf_scope == 'liquid' %} aria-current="true"><b>Liquid stocks only</b>{% else %}>Liquid stocks only{% endif %}</a> (traded value ≥ Rp{{ '{:,.0f}'.format((edge_inf.params.liquid_idr or 0)/1000000000) }} billion that day) · <b>{{ edge_inf.n_pass }}</b> cell{{ '' if edge_inf.n_pass == 1 else 's' }} pass{{ 'es' if edge_inf.n_pass == 1 else '' }} after costs.</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" data-fold="10" aria-label="Edge after costs by pattern and horizon">
+          <table class="sticky cards" data-keep="6" aria-label="Edge after costs by pattern and horizon">
         <thead><tr><th scope="col" style="text-align:left">Pattern</th>{% for h in ('H+1', 'H+3', 'H+5', 'H+10') %}<th scope="col">{{ h }}<br><span class="note">after costs · 95% range · q</span></th>{% endfor %}</tr></thead>
         <tbody>
           {% for r in edge_inf.rows %}
-          <tr><td style="text-align:left">{{ tag_chip(r.tag) }}</td>{% for c in r.cells %}<td>{% if c.n %}<span class="{{ c.net_c }}">{{ c.net }}</span>{% if c.tested %}<br><span class="note">{{ c.ci }} · q {{ c.q }}</span>{% else %}<br><span class="badge warn" title="Fewer than 100 episodes or 150 signal days (30 independent blocks): shown, not tested">thin</span>{% endif %}{% if c.cls %}<br><span class="badge {{ c.cls }}" title="{{ c.verdict }}">{{ c.verdict }}</span>{% endif %}{% else %}N/A{% endif %}</td>{% endfor %}</tr>
+          <tr><td class="key" style="text-align:left">{{ tag_chip(r.tag) }}</td>{% for c in r.cells %}<td data-label="{{ ('H+1', 'H+3', 'H+5', 'H+10')[loop.index0] }}: after costs · 95% range · q">{% if c.n %}<span class="{{ c.net_c }}">{{ c.net }}</span>{% if c.tested %}<br><span class="note">{{ c.ci }} · q {{ c.q }}</span>{% else %}<br><span class="badge warn" title="Fewer than 100 episodes or 150 signal days (30 independent blocks): shown, not tested">thin</span>{% endif %}{% if c.cls %}<br><span class="badge {{ c.cls }}" title="{{ c.verdict }}">{{ c.verdict }}</span>{% endif %}{% else %}N/A{% endif %}</td>{% endfor %}</tr>
           {% endfor %}
         </tbody>
       </table>
@@ -121,12 +117,11 @@
     <div class="panel" id="portfolio">
       <h2>As a portfolio: the road, not just the average</h2>
       <p class="note">Each pattern's first-flag episodes held as a <b>rolling book</b>: equal weight, bought at the next day's average price, held 5 or 10 sessions, one slot per day, modelled costs taken off. <b>Total</b> and <b>per year</b> are the compounded result; <b>deepest fall</b> is the biggest drop from a previous high; <b>days under water</b> is the longest stretch below it; <b>market</b> is the whole-market average over the same days, with its own deepest fall for comparison. Gains and losses are booked only when a holding period ends, so a fall <i>during</i> a holding period is not seen and the real drawdown is deeper. There is no position limit and no check that the orders could be filled. In-sample, and the {{ edge_inf_scope }} view of the table above. The grey line is the market.</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" data-fold="10" aria-label="Rolling portfolio by pattern">
+          <table class="sticky cards cards3" data-keep="6" aria-label="Rolling portfolio by pattern">
         <thead><tr><th scope="col" style="text-align:left">Pattern</th><th scope="col">Hold</th><th scope="col">Total</th><th scope="col">Per year</th><th scope="col">Deepest fall</th><th scope="col">Days under water</th><th scope="col">Market's fall</th><th scope="col">Worst day's batch</th><th scope="col">In market</th><th scope="col">Equity</th></tr></thead>
         <tbody>
           {% for r in edge_pf.rows %}{% for c in r.cells %}{% if c.ok %}
-          <tr><td style="text-align:left">{% if loop.first %}{{ tag_chip(r.tag) }}{% endif %}</td><td>{{ c.h }} sessions</td><td class="{{ c.total_c }}">{{ c.total }}</td><td>{{ c.annual }}</td><td class="neg">{{ c.max_dd }}</td><td>{{ c.dd_days }}</td><td>{{ c.mkt_dd }}</td><td>{{ c.worst }}</td><td>{{ c.exposure }}</td><td><svg width="90" height="24" viewBox="0 0 90 24" role="img" aria-label="Equity curve of {{ r.tag }}, hold {{ c.h }} sessions"><polyline points="{{ c.spark_m }}" fill="none" stroke="#9a9a9a" stroke-width="1"/><polyline points="{{ c.spark }}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></td></tr>
+          <tr><td class="key" style="text-align:left">{% if loop.first %}{{ tag_chip(r.tag) }}{% else %}<span class="rep">{{ tag_chip(r.tag) }}</span>{% endif %}</td><td data-label="Hold">{{ c.h }} sessions</td><td class="{{ c.total_c }}" data-label="Total">{{ c.total }}</td><td data-label="Per year">{{ c.annual }}</td><td class="neg" data-label="Deepest fall">{{ c.max_dd }}</td><td data-label="Days under water">{{ c.dd_days }}</td><td data-label="Market's fall">{{ c.mkt_dd }}</td><td data-label="Worst day's batch">{{ c.worst }}</td><td data-label="In market">{{ c.exposure }}</td><td data-label="Equity"><svg width="90" height="24" viewBox="0 0 90 24" role="img" aria-label="Equity curve of {{ r.tag }}, hold {{ c.h }} sessions"><polyline points="{{ c.spark_m }}" fill="none" stroke="#9a9a9a" stroke-width="1"/><polyline points="{{ c.spark }}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></td></tr>
           {% endif %}{% endfor %}{% endfor %}
         </tbody>
       </table>
@@ -136,11 +131,11 @@
     <div class="panel" id="pure-vs-wash">
       <h2>Pure accumulation vs wash flag</h2>
       <p class="note"><b>{{ edge_cmp.a }}</b> (foreign accumulation) next to <b>{{ edge_cmp.b }}</b> (concentrated buying, but the same houses also sell). If the wash flag does no worse, the shared-houses filter is not adding anything. Same raw, in-sample, before-cost figures as above; the gap is the expectancy of the first minus the second.</p>
-      <table class="matrix-cmp" aria-label="Pure accumulation compared with the wash flag">
+      <table class="matrix-cmp cards" aria-label="Pure accumulation compared with the wash flag">
         <thead><tr><th scope="col" style="text-align:left">Horizon</th><th scope="col">{{ edge_cmp.a }}<br><span class="note">win · avg return</span></th><th scope="col">{{ edge_cmp.b }}<br><span class="note">win · avg return</span></th><th scope="col">Gap in expectancy</th></tr></thead>
         <tbody>
           {% for r in edge_cmp.rows %}
-          <tr><td style="text-align:left"><b>H+{{ r.h }}</b></td><td>{{ hcell(r.a) }}</td><td>{{ hcell(r.b) }}</td><td class="{{ r.diff_c }}">{{ r.diff }}{% if r.thin %} <span class="badge warn" title="One side has fewer than 30 signals or no result at this horizon">thin</span>{% endif %}</td></tr>
+          <tr><td class="key" style="text-align:left"><b>H+{{ r.h }}</b></td><td data-label="{{ edge_cmp.a }}: win · avg return">{{ hcell(r.a) }}</td><td data-label="{{ edge_cmp.b }}: win · avg return">{{ hcell(r.b) }}</td><td class="{{ r.diff_c }}" data-label="Gap in expectancy">{{ r.diff }}{% if r.thin %} <span class="badge warn" title="One side has fewer than 30 signals or no result at this horizon">thin</span>{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>
