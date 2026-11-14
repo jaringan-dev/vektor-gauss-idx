@@ -84,3 +84,34 @@ def test_the_badge_sits_next_to_every_ticker_link_and_says_what_it_means(monkeyp
     assert 'class="hscb"' in on and "since 06 Nov 2026" in on and "not a signal" in on and "aria-label=" in on
     assert "hscb" not in off
     hsc.invalidate()
+
+
+# ---- a Cloudflare challenge is retried after a pause (13 Nov 2026) ---------------------------------------------------------------------
+
+def _source(results, waits):
+    src_ = src.IdxHscPageSource(sleep=waits.append)
+    queue = list(results)
+    src_._attempt = lambda: queue.pop(0)
+    return src_
+
+
+def _res(status):
+    return src.HscFetchResult(status, "idx_hsc_page", 0, detail=f"HTTP 403 ({status})")
+
+
+def test_a_blocked_read_is_retried_after_a_pause_and_a_later_success_wins():
+    waits = []
+    out = _source([_res("blocked"), _res("blocked"), _res("ok")], waits).fetch()
+    assert out.status == "ok" and waits == [45.0, 120.0]
+
+
+def test_it_gives_up_as_blocked_after_the_last_retry():
+    waits = []
+    out = _source([_res("blocked")] * 3, waits).fetch()
+    assert out.status == "blocked" and waits == [45.0, 120.0]
+
+
+def test_ok_error_and_no_data_are_returned_at_once_without_waiting():
+    for status in ("ok", "error", "no_data"):
+        waits = []
+        assert _source([_res(status)], waits).fetch().status == status and waits == []

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -127,10 +128,28 @@ def active_on(events, day) -> dict[str, HscEvent]:
 
 
 class IdxHscPageSource:
+    """One page read. The page sits behind Cloudflare, which now and then answers a managed challenge ("Just a moment...", HTTP 403) instead of
+    the page: on 13 Nov 2026 the daily run was blocked once, 11 minutes into the EOD run's other IDX calls on the same address, after three clean
+    days. The challenge is temporary, so a blocked read is retried after a pause (RETRY_WAITS seconds, a fresh connection each time) before the
+    run gives up; any other outcome is returned at once."""
+
     name = "idx_hsc_page"
     tier = 0
+    RETRY_WAITS = (45.0, 120.0)
+
+    def __init__(self, sleep=time.sleep):
+        self._sleep = sleep
 
     def fetch(self) -> HscFetchResult:
+        res = self._attempt()
+        for wait in self.RETRY_WAITS:
+            if res.status != "blocked":
+                break
+            self._sleep(wait)
+            res = self._attempt()
+        return res
+
+    def _attempt(self) -> HscFetchResult:
         try:
             from curl_cffi import requests
 
