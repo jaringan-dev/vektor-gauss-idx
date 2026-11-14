@@ -142,7 +142,7 @@ def build_checks(f: dict) -> list[Check]:
         iso = (f.get("snapshots") or {}).get(name)
         if iso is not None:
             age = _age_hours(iso, now) / 24
-            out.append(Check(WARN if age > SNAPSHOT_WARN_DAYS else OK, label, f"refreshed {age:.0f} days ago" if age >= 1 else "refreshed today"))
+            out.append(Check(WARN if age > SNAPSHOT_WARN_DAYS else OK, label, f"refreshed {age:.0f} day{'' if round(age) == 1 else 's'} ago" if age >= 1 else "refreshed today"))
 
     for msg in f.get("errors", []):
         out.append(Check(WARN, "Status check", msg))

@@ -45,7 +45,7 @@ def test_the_view_has_leaders_that_are_liquid_and_actions_without_duplicates():
     assert [r["ticker"] for r in v["leaders"]["gainer"]] == ["AAAA"]          # DDDD rose 5% but traded only Rp100 million: not liquid
     assert [r["ticker"] for r in v["leaders"]["loser"]] == ["BBBB"]
     assert [(r["ticker"], r["kind"]) for r in v["upcoming"]] == [("AAAA", "Cash dividend"), ("CCCC", "Rights issue")]
-    assert v["recent"][0]["kind"] == "Stock split" and v["recent"][0]["ratio"] == "" and v["hsc"][0]["date"] == date(2026, 11, 10)
+    assert v["recent"][0]["kind"] == "Stock split" and v["recent"][0]["ratio"] == "—" and v["hsc"][0]["date"] == date(2026, 11, 10)
 
 
 def test_no_session_gives_an_empty_view_and_a_missing_previous_close_is_not_guessed():
@@ -97,4 +97,4 @@ def test_a_cash_dividend_shows_its_rupiah_amount_not_the_exercise_ratio():
     rows = [("MIDI", date(2026, 11, 13), "cash_dividend", "1", "3.8"), ("MIDI", date(2026, 11, 13), "cash_dividend", "1", "3.8"),
             ("CCCC", date(2026, 11, 25), "rights", "5 : 1", None), ("BBBB", date(2026, 11, 2), "stock_split", None, None)]
     out = market._dedupe(rows, 10)
-    assert [(r["ticker"], r["ratio"]) for r in out] == [("MIDI", "Rp 3.8"), ("CCCC", "5 : 1"), ("BBBB", "")]
+    assert [(r["ticker"], r["ratio"]) for r in out] == [("MIDI", "Rp 3.8 per share"), ("CCCC", "5 : 1"), ("BBBB", "—")]

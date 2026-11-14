@@ -28,7 +28,7 @@ def test_seasonal_inputs_are_cleaned():
     assert seasonal.clean_ticker(" bbca ") == "BBCA" and seasonal.clean_ticker("ihsg") == "COMPOSITE"
     for bad in ("", None, "TOOLONG", "B B", "BB;X", "<b>"):
         assert seasonal.clean_ticker(bad) == "COMPOSITE"
-    assert seasonal.clean_years("10") == 10 and seasonal.clean_years("7") == 12 and seasonal.clean_years("x") == 12 and seasonal.clean_years(None) == 12
+    assert seasonal.clean_years("10") == 10 and seasonal.clean_years("7") == 5 and seasonal.clean_years("x") == 5 and seasonal.clean_years(None) == 5
 
 
 def test_seasonal_cells_print_the_numbers_mark_thin_months_and_scale_the_heat():

@@ -677,8 +677,8 @@ def test_secondary_sections_start_folded_with_their_heading_visible(client, monk
 def test_corp_detail_shows_a_bare_cash_dividend_as_rupiah_and_leaves_ratios_alone():
     from vg.web.stock import corp_detail
 
-    assert corp_detail("cash_dividend", "1", "55") == "Rp 55"          # KSEI: proceed 55, instrument IDR
-    assert corp_detail("cash_dividend", None, "1.250,5") == "Rp 1.250,5"
+    assert corp_detail("cash_dividend", "1", "55") == "Rp 55 per share"          # KSEI: proceed 55, instrument IDR
+    assert corp_detail("cash_dividend", None, "1.250,5") == "Rp 1.250,5 per share"
     assert corp_detail("cash_dividend", None, "Rp 125") == "Rp 125"    # already labelled: not doubled
     assert corp_detail("stock_dividend", "5", "1") == "1"
     assert corp_detail("rights", "5 : 1", None) == "5 : 1"

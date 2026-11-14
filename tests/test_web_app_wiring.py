@@ -161,7 +161,7 @@ def test_missing_page_for_the_incident_day(cov_client):
 @pytest.mark.parametrize("path,status,fragment", [
     ("/coverage/missing?date=2026-09-15&source=nope", 400, "Unknown source"),
     ("/coverage/missing?date=banana&source=price", 400, "Invalid date"),
-    ("/coverage/missing?source=price", 400, "Invalid date"),
+    ("/coverage/missing?source=price", 400, "date is missing"),
     ("/coverage/missing?date=2026-09-12&source=price", 404, "is not one of the last 250 trading days"),       # a Saturday
     ("/coverage/missing?date=2019-01-02&source=price", 404, "is not one of the last 250 trading days"),       # outside the window
 ])

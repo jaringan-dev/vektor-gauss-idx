@@ -20,8 +20,7 @@ LEADERS = 5
 FEED = 10
 UPCOMING = 12
 RECENT = 5
-TYPE_WORDS = {"cash_dividend": "Cash dividend", "stock_dividend": "Stock dividend", "rights": "Rights issue", "merger": "Merger",
-              "share_count_change": "Share count change", "stock_split": "Stock split", "reverse_split": "Reverse split", "warrant": "Warrant"}
+TYPE_WORDS = fmt.CORP_TYPE_WORDS
 
 
 def load() -> dict:
@@ -79,7 +78,7 @@ def _dedupe(rows: list[tuple], limit: int) -> list[dict]:
         if (tk, d, typ) in seen:
             continue
         seen.add((tk, d, typ))
-        out.append({"ticker": tk, "date": d, "kind": TYPE_WORDS.get(typ, str(typ).replace("_", " ").capitalize()), "ratio": ratio})
+        out.append({"ticker": tk, "date": d, "kind": fmt.corp_type_word(typ), "ratio": ratio or "—"})
         if len(out) == limit:
             break
     return out

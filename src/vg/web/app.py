@@ -788,6 +788,8 @@ def coverage_missing(d: str = Query("", alias="date"), source: str = "price") ->
     """Which tickers/indices a source is missing on a day, relative to its nearest healthy day."""
     if source not in cov.SOURCE_KEYS:
         return _missing_error(f"Unknown source: {source!r}. Options: {', '.join(cov.SOURCE_KEYS)}.", 400)
+    if not d:
+        return _missing_error("The date is missing. Add it to the address as date=YYYY-MM-DD, or pick a day on the coverage map.", 400)
     try:
         target = date.fromisoformat(d)
     except ValueError:

@@ -473,3 +473,22 @@ def test_heat_cells_use_darker_ink_in_the_light_theme_and_phones_fold_long_card_
     assert "--pos-ink:#0a5526" in t and "td.bpi.heat.pos, td.hm.pos { color:var(--pos-ink); }" in t
     assert t.count("--pos-ink:var(--pos)") == 2                       # both dark palettes keep the bright ink
     assert "Show all" in t and "table.cards.cut tbody tr.m-more" in t
+
+
+def test_every_page_title_follows_the_page_heading(client):
+    import re as _re
+    for path, heading in (("/health", "System health"), ("/today", "Today"), ("/ranking", "Top rankings")):
+        t = client.get(path).text
+        assert _re.search(rf"<title>{heading} — Vektor Gauss</title>", t), path
+    assert 'rel="icon"' in client.get("/health").text          # no /favicon.ico request, so no 404 in the logs
+
+
+def test_seasonality_opens_on_a_span_the_database_covers():
+    from vg.web import seasonal
+    assert seasonal.DEFAULT_YEARS == 5 and seasonal.clean_years(None) == 5
+
+
+def test_snapshot_age_uses_singular_for_one_day():
+    import inspect
+    from vg import status
+    assert "day{'' if round(age) == 1 else 's'} ago" in inspect.getsource(status)

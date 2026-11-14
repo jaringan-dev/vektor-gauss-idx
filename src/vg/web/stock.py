@@ -682,7 +682,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "close": fmt.price(close), "chg": fmt.cell(chg, 1), "comp": comp_view, "tags_today": tags_today_view,
         "summary": stock_summary(summary_in), "recent": recent, "history": history, "buyers": buyers,
         "sellers": sellers, "levels_day": raw["levels_day"].isoformat() if raw["levels_day"] else None,
-        "ownership": own, "corp": [{"date": c[0].isoformat(), "type": c[1], "ratio": corp_detail(c[1], c[2], c[3])} for c in raw["corp"]],
+        "ownership": own, "corp": [{"date": c[0].isoformat(), "type": fmt.corp_type_word(c[1]), "ratio": corp_detail(c[1], c[2], c[3]) or "—"} for c in raw["corp"]],
         "risk": risk_view, "has_atr": plan is not None,
         "scoring": scoring_view(raw.get("scoring"), raw["latest"], tags_today, raw.get("scoring_live") or frozenset()),
         "matrix": overlap_matrix(raw["levels"], raw["levels_day"]),

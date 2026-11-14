@@ -65,11 +65,20 @@ def money_words(x: float | None) -> str:
 _PLAIN_NUMBER = re.compile(r"\d[\d.,]*")
 
 
+CORP_TYPE_WORDS = {"cash_dividend": "Cash dividend", "stock_dividend": "Stock dividend", "rights": "Rights issue", "merger": "Merger",
+                   "share_count_change": "Share count change", "stock_split": "Stock split", "reverse_split": "Reverse split", "warrant": "Warrant"}
+
+
+def corp_type_word(ca_type) -> str:
+    """Reader-facing name of a corporate-action type (the stored code is snake_case)."""
+    return CORP_TYPE_WORDS.get(ca_type, str(ca_type).replace("_", " ").capitalize())
+
+
 def corp_detail(ca_type: str, exercise_ratio: str | None, proceed_ratio: str | None) -> str:
     """The detail cell of a corporate-action row. KSEI gives a cash dividend as a bare number in the proceed column (BBCA interim
     2026: "55", instrument IDR), so a plain number on a cash dividend is shown as rupiah per share; anything else (ratios such as
     "5 : 1") is shown as KSEI wrote it."""
     detail = (proceed_ratio or exercise_ratio or "").strip()
     if ca_type == "cash_dividend" and _PLAIN_NUMBER.fullmatch(detail):
-        return f"Rp {detail}"
+        return f"Rp {detail} per share"        # the unit spells out that the point is a decimal point, not a thousands separator
     return detail

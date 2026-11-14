@@ -13,7 +13,7 @@ import re
 from . import fmt
 
 YEARS = (5, 10, 12, 15)
-DEFAULT_YEARS = 12
+DEFAULT_YEARS = 5     # fits the ~7 years the database holds today, so the page does not open on a 'not enough history' warning
 DEFAULT_TICKER = "COMPOSITE"
 THIN_N = 5                       # fewer observations than this and the cell is marked "thin"
 _CODE = re.compile(r"^[A-Z0-9]{4}$")
