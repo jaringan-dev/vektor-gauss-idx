@@ -439,3 +439,16 @@ def test_every_page_carries_the_wide_table_script(client):
     t = client.get("/").text
     assert "xscroll" in t and ".xhint" in t         # sticky first column, edge shadows and the hint for tables wider than their box
 
+
+
+def test_today_breadth_counts_only_stocks_that_traded_like_market():
+    import inspect
+    from vg.web import today
+    assert "AND value > 0" in inspect.getsource(today.load)     # same population as market.breadth, so /today and /market agree
+
+
+def test_narrow_screen_css_keeps_mover_cards_swipeable_and_badges_wrappable():
+    from pathlib import Path
+    root = Path(webapp.__file__).parent / "templates"
+    assert "@media (max-width:1100px)" in (root / "home.html").read_text()
+    assert ".ccard .ev { white-space:normal" in (root / "base.html").read_text()

@@ -51,7 +51,7 @@
   .mv-card li a { font-weight:600; min-width:44px; }
   .mv-card li .m { color:var(--muted); margin-left:auto; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .mv-rule { color:var(--muted); font-size:10px; margin-top:2px; }
-  @media (max-width:900px) {   /* one swipeable row inside its own box: the cards never push the screener down, the page never scrolls sideways */
+  @media (max-width:1100px) {   /* below ~1100px five cards cannot show their value column: one swipeable row inside its own box: the cards never push the screener down, the page never scrolls sideways */
     .mv-cards { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:4px; }
     .mv-card { flex:0 0 min(78%, 260px); scroll-snap-align:start; }
   }

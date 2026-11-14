@@ -27,9 +27,10 @@ def load(session_date: date, watch: list[str]) -> dict:
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT close, prev FROM index_bars WHERE index_code = 'COMPOSITE' AND session_date = %s", (session_date,))
         ihsg = cur.fetchone()
+        # Only stocks that traded (value > 0), the same population /market counts, so both pages show the same up/down/unchanged.
         cur.execute(
             "SELECT count(*) FILTER (WHERE close > prev), count(*) FILTER (WHERE close < prev), count(*) FILTER (WHERE close = prev), "
-            "sum(value) FROM price_bars WHERE session_date = %s AND prev > 0 AND close > 0", (session_date,))
+            "sum(value) FROM price_bars WHERE session_date = %s AND prev > 0 AND close > 0 AND value > 0", (session_date,))
         breadth = cur.fetchone()
         cur.execute(
             "SELECT sum(sc.nff_d0), sum(sc.nff_d0) FILTER (WHERE pb.value >= %s) FROM signal_components sc "
