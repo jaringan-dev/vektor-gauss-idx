@@ -171,7 +171,7 @@
     .warnfg { color:var(--warn-fg); font-weight:600; }
     .neg { color:var(--neg); }
     @media (min-width:641px) { .rep { visibility:hidden; } }   /* a repeated row label that only the phone cards need */
-    .cut-btn { display:none; }   /* only phones fold long card lists (see the media block below) */
+    .cut-btn { display:none; position:sticky; left:0; }   /* only phones fold long card lists (see the media block below) */
     .badge { display:inline-block; min-height:24px; line-height:20px; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
     .badge.ready { background:var(--ready-bg); color:var(--ready-fg); }
     .badge.failing { background:var(--fail-bg); color:var(--fail-fg); }
@@ -403,7 +403,7 @@
       table.cards td { overflow-wrap:anywhere; }
       table.cards td[data-label]::before { line-height:1.25; }
       table.cards td[colspan] { grid-column:1 / -1; }
-      table.cards.cut tbody tr.m-more { display:none; }
+      table.cut tbody tr.m-more { display:none; }
       /* Filter forms: each label sits left of its own control (two columns), so a label can never end one line while its control starts the next. */
       form.filterbar:not(:has(.filter)) { display:grid; grid-template-columns:max-content minmax(0,1fr); align-items:center; gap:8px 12px; }
       form.filterbar:not(:has(.filter)) select, form.filterbar:not(:has(.filter)) input:not([type=hidden]) { width:100%; min-width:0; }
@@ -724,19 +724,27 @@
     })();
   </script>
   <script>
-    /* Long card lists on a phone: show the first 15 cards (a table may ask for fewer with data-keep), the rest behind one button, so the page stays short.
+    /* Long lists on a phone: show the first 15 rows (a table may ask for fewer with data-keep, and a plain wide table opts in with data-fold),
+       the rest behind one button, so the page stays short. A pattern's rows stay together: the fold falls where the next pattern starts.
        Without JavaScript, and on wide screens, every row stays visible. The server-paged screener is left alone. */
     (function () {
-      [].slice.call(document.querySelectorAll("table.cards")).forEach(function (t) {
+      [].slice.call(document.querySelectorAll("table.cards, table[data-fold]")).forEach(function (t) {
         if (t.id === "screener" || t.closest("#screener")) return;
-        var KEEP = parseInt(t.getAttribute("data-keep"), 10) || 15;      /* a table with big cards (Stop & target test) asks for fewer */
-        var rows = [].slice.call(t.querySelectorAll("tbody > tr")).filter(function (r) { return !r.querySelector("td.note, #nomatch"); });
+        var KEEP = parseInt(t.getAttribute("data-keep") || t.getAttribute("data-fold"), 10) || 15;   /* big cards and wide tables ask for fewer */
+        var rows = [].slice.call(t.querySelectorAll("tbody > tr")).filter(function (r) { return r.cells.length > 1 && !r.querySelector("#nomatch"); });   /* a one-cell row is a note, not data */
         if (rows.length <= KEEP + 5) return;
-        rows.slice(KEEP).forEach(function (r) { r.classList.add("m-more"); });
+        var cut = KEEP;
+        while (cut < rows.length) {                                       /* move to the start of the next group (a row whose first cell has content) */
+          var c0 = rows[cut].cells[0];
+          if (c0 && (c0.textContent.trim() || c0.querySelector("a, svg, img"))) break;
+          cut++;
+        }
+        if (cut >= rows.length) return;
+        rows.slice(cut).forEach(function (r) { r.classList.add("m-more"); });
         t.classList.add("cut");
         var b = document.createElement("button");
         b.type = "button"; b.className = "cut-btn";
-        b.textContent = "Show all " + rows.length + " (" + (rows.length - KEEP) + " more)";
+        b.textContent = "Show all " + rows.length + " (" + (rows.length - cut) + " more)";
         b.addEventListener("click", function () {
           t.classList.remove("cut");
           b.parentNode.removeChild(b);

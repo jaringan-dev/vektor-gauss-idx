@@ -472,7 +472,7 @@ def test_heat_cells_use_darker_ink_in_the_light_theme_and_phones_fold_long_card_
     t = client.get("/").text
     assert "--pos-ink:#0a5526" in t and "td.bpi.heat.pos, td.hm.pos { color:var(--pos-ink); }" in t
     assert t.count("--pos-ink:var(--pos)") == 2                       # both dark palettes keep the bright ink
-    assert "Show all" in t and "table.cards.cut tbody tr.m-more" in t
+    assert "Show all" in t and "table.cut tbody tr.m-more" in t
 
 
 def test_every_page_title_follows_the_page_heading(client):
@@ -519,3 +519,12 @@ def test_inventory_says_when_the_period_holds_fewer_sessions_than_its_name():
 def test_phone_touch_targets_for_table_card_tape_and_strip_links(client):
     t = client.get("/").text
     assert "td a, th a, a.tk, a.sortlink, a.kpi-link, .ccard > a, .mv-card li a" in t and ".tape-pause { min-height:24px; }" in t
+
+
+def test_long_track_record_tables_fold_on_a_phone_without_splitting_a_pattern(client):
+    from pathlib import Path
+    src = (Path(webapp.__file__).parent / "templates" / "forward_test.html").read_text()
+    assert src.count('data-fold="10"') == 5                                          # opted in: results, expectancy, distribution, inference, portfolio
+    t = client.get("/").text
+    assert "table[data-fold]" in t and "table.cut tbody tr.m-more { display:none; }" in t
+    assert "the start of the next group" in t                                        # the fold moves to a row whose first cell has content
