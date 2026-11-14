@@ -397,6 +397,7 @@
       form.filterbar:not(:has(.filter)) { display:grid; grid-template-columns:max-content minmax(0,1fr); align-items:center; gap:8px 12px; }
       form.filterbar:not(:has(.filter)) select, form.filterbar:not(:has(.filter)) input:not([type=hidden]) { width:100%; min-width:0; }
       form.filterbar:not(:has(.filter)) button { grid-column:1 / -1; }
+      form.filterbar:not(:has(.filter)) label:has(input[type=checkbox]) { grid-column:1 / -1; }   /* a checkbox carries its own text: one full-width row */
       .cut-btn { display:block; width:100%; margin:0 0 12px; padding:10px; border:1px solid var(--border); border-radius:10px;
                  background:var(--panel); color:var(--link); font:inherit; font-size:14px; cursor:pointer; }
     }

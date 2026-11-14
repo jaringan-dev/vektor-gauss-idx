@@ -497,3 +497,4 @@ def test_snapshot_age_uses_singular_for_one_day():
 def test_phone_filter_forms_pair_each_label_with_its_control(client):
     t = client.get("/").text
     assert "form.filterbar:not(:has(.filter)) { display:grid; grid-template-columns:max-content minmax(0,1fr);" in t
+    assert "label:has(input[type=checkbox]) { grid-column:1 / -1; }" in t
