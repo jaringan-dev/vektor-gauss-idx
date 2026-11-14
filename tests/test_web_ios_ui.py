@@ -357,3 +357,14 @@ def test_eod_log_is_found_next_to_the_app_folder_when_it_is_not_inside_it(tmp_pa
     assert eodlog.log_path() == tmp_path / "home" / "vektor-gauss" / "eod.log"       # the old PC layout wins when both exist
     monkeypatch.setenv("VG_EOD_LOG", str(tmp_path / "elsewhere.log"))
     assert eodlog.log_path() == tmp_path / "elsewhere.log"
+
+
+def test_the_start_line_written_since_the_vps_migration_has_a_mode_suffix_and_still_parses():
+    log = ("===================== EOD 2026-11-12T19:15:01+07:00 (mode full) =====================\n"
+           "-- order-flow harvest took 203s (budget 15 min) --\n"
+           "----- done 2026-11-12T19:41:37+07:00 -----\n"
+           "===================== EOD 2026-11-13T19:15:01+07:00 (mode shadow) =====================\n")
+    runs = eodlog.parse(log)
+    assert [r["start"].day for r in runs] == [13, 12]
+    assert runs[1]["seconds"] == 26 * 60 + 36 and runs[1]["harvest_s"] == 203 and runs[0]["seconds"] is None
+

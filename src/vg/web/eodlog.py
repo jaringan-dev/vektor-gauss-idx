@@ -2,7 +2,7 @@
 
 The EOD script writes three kinds of marker lines, and this module reads nothing else from it:
 
-    ===================== EOD 2026-11-05T19:15:02+07:00 =====================         start of a run
+    ===================== EOD 2026-11-05T19:15:02+07:00 (mode full) =====================   start of a run (the "(mode ...)" part is optional)
     -- order-flow harvest took 412s (budget 15 min) --                              the time-boxed done-details step (newer runs only)
     ----- done 2026-11-05T19:25:27+07:00 -----                                       end of a run
 
@@ -22,7 +22,7 @@ from pathlib import Path
 
 TAIL_BYTES = 600_000
 DEFAULT_BUDGET_MIN = 15
-_START = re.compile(r"^=+ EOD (\S+) =+\s*$")
+_START = re.compile(r"^=+ EOD (\S+)(?: \(mode [^)]*\))? =+\s*$")      # `scripts/eod.sh` adds "(mode full|shadow)" since the VPS migration
 _DONE = re.compile(r"^-+ done (\S+) -+\s*$")
 _HARVEST = re.compile(r"^-- order-flow harvest took (\d+)s \(budget (\d+) min\) --\s*$")
 
