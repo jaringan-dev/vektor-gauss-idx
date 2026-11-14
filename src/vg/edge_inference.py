@@ -13,7 +13,10 @@ The Expectancy table is descriptive. This adds what it lacked, per pattern and p
     independent), and a Benjamini-Hochberg q-value over EVERY test of that scope and basis (patterns x horizons: 4 horizons x
     ~40 patterns is the real number of looks at the data);
   * two scopes: every stock, and LIQUID stocks only (traded value >= LIQUID_VALUE_IDR that day), where the fill assumption
-    is least heroic.
+    is least heroic. Each scope is compared with ITS OWN market: the liquid scope with the average of the liquid stocks that day
+    (unclipped, like the all-stock average), not with the all-stock average, whose small illiquid names drift much higher
+    (14 Nov 2026 audit: 10-day mean +0.80% for all stocks vs +0.01% for the liquid ones, which made a liquid pattern look worse
+    than it was). The edge of the all-stock scope is unchanged.
 
 Still in-sample (the rules were designed with this history visible) and with an assumed order size: it answers "is it more
 than luck, and does it clear costs", never "will it work" (that is the forward test). A pattern with fewer than MIN_N
@@ -35,7 +38,7 @@ MIN_DAYS = research.MIN_DAYS              # distinct signal days = research.MIN_
 SCOPES = ("all", "liquid")
 SNAPSHOT_NAME = "edge_inference_v1"
 Q_MAX = research.Q_MAX
-BASIS = "in-sample episodes, excess over market, winsorized 1/99, costs: fee + tick + impact"
+BASIS = "in-sample episodes, excess over market (liquid scope: over liquid stocks), winsorized 1/99, costs: fee + tick + impact"
 
 PASS_NET = "Survives costs"
 PASS_GROSS = "Real before costs, not after"
@@ -106,16 +109,22 @@ WITH pc AS (
   SELECT session_date, percentile_cont(%(wlo)s) WITHIN GROUP (ORDER BY r{h}) AS lo,
          percentile_cont(%(whi)s) WITHIN GROUP (ORDER BY r{h}) AS hi
   FROM ret2_daily WHERE r{h} IS NOT NULL GROUP BY 1
+),
+lq AS (   -- the liquid scope's own market: the average return of the stocks that traded >= %(liq)s that day (same threshold as p.value below)
+  SELECT session_date, avg(r{h}) AS m FROM ret2_daily WHERE r{h} IS NOT NULL AND value >= %(liq)s GROUP BY 1
 )
 SELECT e.tag, e.session_date, (p.value >= %(liq)s) AS liq, count(*),
        sum(LEAST(GREATEST(e.{c}, pc.lo), pc.hi) - m.{c}_all),
        sum(LEAST(%(cap)s, %(fee)s
              + (CASE WHEN p.close < 200 THEN 1 WHEN p.close < 500 THEN 2 WHEN p.close < 2000 THEN 5 WHEN p.close < 5000 THEN 10 ELSE 25 END) / p.close
              + 2 * %(kappa)s * COALESCE(sc.atr14 / p.close, 0.03) * sqrt(%(qty)s / GREATEST(p.value, 1)))),
-       sum(e.{c}), sum(m.{c}_all)
+       sum(e.{c}), sum(m.{c}_all),
+       COALESCE(sum(LEAST(GREATEST(e.{c}, pc.lo), pc.hi) - lq.m) FILTER (WHERE p.value >= %(liq)s), 0),
+       COALESCE(sum(lq.m) FILTER (WHERE p.value >= %(liq)s), 0)
 FROM {edge.episodes_source(edge.insample_source(EVAL_SOURCE))} e
 JOIN market_breadth2 m ON m.session_date = e.session_date
 JOIN pc ON pc.session_date = e.session_date
+LEFT JOIN lq ON lq.session_date = e.session_date
 JOIN price_bars p ON p.session_date = e.session_date AND p.ticker = e.ticker
 LEFT JOIN signal_components sc ON sc.session_date = e.session_date AND sc.ticker = e.ticker
 WHERE e.{c} IS NOT NULL AND m.{c}_all IS NOT NULL AND p.close > 0
@@ -136,19 +145,23 @@ def load_series():
         rows = {}
         for h in HORIZONS:
             cur.execute(_sql(h), params)
-            rows[h] = [(t, d, bool(lq), int(n), float(g), float(c), float(r), float(mk))
-                       for t, d, lq, n, g, c, r, mk in cur.fetchall()]
+            rows[h] = [(t, d, bool(lq), int(n), float(g), float(c), float(r), float(mk), float(gl), float(mkl))
+                       for t, d, lq, n, g, c, r, mk, gl, mkl in cur.fetchall()]
     return calendar, rows
 
 
 def arrays(calendar: list[date], rows: dict, *, scope: str) -> dict:
-    """{tag: {h: {"n", "g", "c", "r", "mk": per-day lists}}}; r = sum of raw returns, mk = sum of the market's return."""
+    """{tag: {h: {"n", "g", "c", "r", "mk": per-day lists}}}; r = sum of raw returns, mk = sum of the market's return.
+    Rows are (tag, day, liquid, n, g, c, r, mk, g_liq, mk_liq): the liquid scope reads `g_liq` / `mk_liq` (excess and market return
+    against the liquid stocks only; 0 on rows that are not liquid, which that scope drops anyway), every other scope reads `g` / `mk`."""
     pos = {d: i for i, d in enumerate(calendar)}
     per: dict[str, dict] = {}
     for h, lst in rows.items():
-        for tag, day, liq, n, g, c, r, mk in lst:
+        for tag, day, liq, n, g, c, r, mk, g_liq, mk_liq in lst:
             if day not in pos or (scope == "liquid" and not liq):
                 continue
+            if scope == "liquid":
+                g, mk = g_liq, mk_liq
             a = per.setdefault(tag, {}).setdefault(h, {k: [0.0] * len(calendar) for k in ("n", "g", "c", "r", "mk")})
             i = pos[day]
             a["n"][i] += n
@@ -188,7 +201,8 @@ def run(*, reps: int = research.REPS) -> dict:
             "in_sample_before": FREEZE_SINCE.isoformat(), "portfolio": books,
             "params": {"block": research.BLOCK, "reps": reps, "alpha": research.ALPHA, "q_max": Q_MAX, "min_n": MIN_N,
                        "min_days": MIN_DAYS, "basis": BASIS, "fee": research.FEE, "kappa": research.KAPPA,
-                       "qty_idr": research.QTY_IDR, "winsor": research.WINSOR, "liquid_idr": research.LIQUID_VALUE_IDR},
+                       "qty_idr": research.QTY_IDR, "winsor": research.WINSOR, "liquid_idr": research.LIQUID_VALUE_IDR,
+                       "benchmark": {"all": "all stocks", "liquid": "liquid stocks"}},
             "family_size": family, "results": results}
 
 

@@ -65,9 +65,19 @@ def test_q_is_corrected_over_every_pattern_and_horizon_together_and_never_lowers
 
 def test_liquid_scope_drops_the_illiquid_rows():
     days = _days(5)
-    rows = {5: [("A", days[0], True, 2, 0.1, 0.01, 0.2, 0.05), ("A", days[1], False, 3, 0.3, 0.02, 0.4, 0.06)]}
+    rows = {5: [("A", days[0], True, 2, 0.1, 0.01, 0.2, 0.05, 0.3, 0.07), ("A", days[1], False, 3, 0.3, 0.02, 0.4, 0.06, 0.0, 0.0)]}
     assert sum(ei.arrays(days, rows, scope="all")["A"][5]["n"]) == 5
     assert sum(ei.arrays(days, rows, scope="liquid")["A"][5]["n"]) == 2
+
+
+def test_each_scope_reads_its_own_market():
+    """The all-stock scope keeps the all-stock excess and market sums; the liquid scope reads the liquid-market ones."""
+    days = _days(3)
+    rows = {5: [("A", days[0], True, 2, 0.1, 0.01, 0.2, 0.05, 0.3, 0.07), ("A", days[1], False, 3, 0.4, 0.02, 0.4, 0.06, 0.0, 0.0)]}
+    a_all, a_liq = ei.arrays(days, rows, scope="all")["A"][5], ei.arrays(days, rows, scope="liquid")["A"][5]
+    assert sum(a_all["g"]) == pytest.approx(0.5) and sum(a_all["mk"]) == pytest.approx(0.11)
+    assert sum(a_liq["g"]) == pytest.approx(0.3) and sum(a_liq["mk"]) == pytest.approx(0.07)
+    assert sum(a_liq["r"]) == pytest.approx(0.2)                       # the raw return is the same in both scopes
 
 
 def test_sql_winsorizes_uses_episodes_the_same_horizon_market_column_and_costs():
@@ -76,6 +86,13 @@ def test_sql_winsorizes_uses_episodes_the_same_horizon_market_column_and_costs()
     assert "z.session_date <" in sql and "z.session_date >=" not in sql    # in-sample only: the frozen slice is kept out
     assert "sum(e.ret2_h10), sum(m.ret2_h10_all)" in sql                   # the raw and market sums the portfolio needs
     assert "ret2_daily" in sql and "LEAST(GREATEST(e.ret2_h10, pc.lo), pc.hi)" in sql and "%(fee)s" in sql and "%(liq)s" in sql
+
+
+def test_sql_has_a_liquid_market_for_the_liquid_scope_with_the_same_threshold_as_the_scope():
+    sql = ei._sql(3)
+    assert "lq AS" in sql and "value >= %(liq)s GROUP BY 1" in sql and "LEFT JOIN lq ON lq.session_date = e.session_date" in sql
+    assert "- lq.m) FILTER (WHERE p.value >= %(liq)s)" in sql and "sum(lq.m) FILTER (WHERE p.value >= %(liq)s)" in sql
+    assert "m.ret2_h3_all" in sql                                     # the all-stock scope still uses the all-stock market
 
 
 def test_inference_view_shows_net_edge_range_q_and_verdict_per_horizon_and_never_prints_none():
