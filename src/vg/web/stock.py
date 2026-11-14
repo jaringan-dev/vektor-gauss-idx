@@ -26,6 +26,19 @@ DISCLOSURE_ROWS = 12
 CHART_SESSIONS = 90
 
 
+
+_PLAIN_NUMBER = re.compile(r"\d[\d.,]*")
+
+
+def corp_detail(ca_type: str, exercise_ratio: str | None, proceed_ratio: str | None) -> str:
+    """The "Detail (DPS / ratio)" cell. KSEI gives a cash dividend as a bare number in the proceed column (BBCA interim 2026: "55",
+    instrument IDR), so a plain number on a cash dividend is shown as rupiah per share; anything else (ratios such as "5 : 1") is
+    shown as KSEI wrote it."""
+    detail = (proceed_ratio or exercise_ratio or "").strip()
+    if ca_type == "cash_dividend" and _PLAIN_NUMBER.fullmatch(detail):
+        return f"Rp {detail}"
+    return detail
+
 def _f(v):
     return None if v is None else float(v)
 
@@ -682,7 +695,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "close": fmt.price(close), "chg": fmt.cell(chg, 1), "comp": comp_view, "tags_today": tags_today_view,
         "summary": stock_summary(summary_in), "recent": recent, "history": history, "buyers": buyers,
         "sellers": sellers, "levels_day": raw["levels_day"].isoformat() if raw["levels_day"] else None,
-        "ownership": own, "corp": [{"date": c[0].isoformat(), "type": c[1], "ratio": c[3] or c[2] or ""} for c in raw["corp"]],
+        "ownership": own, "corp": [{"date": c[0].isoformat(), "type": c[1], "ratio": corp_detail(c[1], c[2], c[3])} for c in raw["corp"]],
         "risk": risk_view, "has_atr": plan is not None,
         "scoring": scoring_view(raw.get("scoring"), raw["latest"], tags_today, raw.get("scoring_live") or frozenset()),
         "matrix": overlap_matrix(raw["levels"], raw["levels_day"]),
