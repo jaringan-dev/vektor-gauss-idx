@@ -458,3 +458,18 @@ def test_stock_section_bar_background_is_opaque():
     from pathlib import Path
     css = (Path(webapp.__file__).parent / "templates" / "stock.html").read_text()
     assert "nav.toc { position:sticky; z-index:4; margin:0 0 14px; padding:6px 8px; background:var(--panel);" in css
+
+
+def test_older_tag_is_hidden_when_its_certain_version_is_on_the_same_stock():
+    from vg.web import glossary
+    got = glossary.collapse_tags(["BROKER-DOMISILI-DIVERGEN", "BROKER2-DOMISILI-DIVERGEN", "FOREIGN-INST", "MARKUP"])
+    assert got == ["BROKER2-DOMISILI-DIVERGEN", "FOREIGN-INST", "MARKUP"]      # FOREIGN-INST2 is absent, so the old one stays
+    assert glossary.collapse_tags(["FOREIGN-INST", "FOREIGN-INST2"]) == ["FOREIGN-INST2"]
+    assert glossary.collapse_tags(["BROKER-DOMISILI-DIVERGEN"]) == ["BROKER-DOMISILI-DIVERGEN"]
+
+
+def test_heat_cells_use_darker_ink_in_the_light_theme_and_phones_fold_long_card_lists(client):
+    t = client.get("/").text
+    assert "--pos-ink:#0a5526" in t and "td.bpi.heat.pos, td.hm.pos { color:var(--pos-ink); }" in t
+    assert t.count("--pos-ink:var(--pos)") == 2                       # both dark palettes keep the bright ink
+    assert "Show all" in t and "table.cards.cut tbody tr.m-more" in t

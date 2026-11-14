@@ -18,6 +18,7 @@
       --prob-bg:#eef1f8; --prob-fg:#55607a;
       --warn-bg:#fef3c7; --warn-fg:#92400e;
       --pos:#15803d; --neg:#b91c1c; --side:#ffffff; --link:#0b5ed7;
+      --pos-ink:#0a5526; --neg-ink:#8c1414;     /* text on the green/red heat tints: 4.5:1 or better at the strongest tint (plain --pos is 3.1:1 there) */
       --wash-bg:#ffedd5; --wash-fg:#9a3412;
       --accent:#39ff14; --accent-fg:#0a0e27; --accent-text:#0a7a28; --accent-soft:rgba(10,122,40,.10);
       --glass:rgba(255,255,255,.86); --glass-edge:rgba(15,23,42,.10); --navbg:rgba(255,255,255,.84);
@@ -37,6 +38,7 @@
       --fail-bg:#3a1220; --fail-fg:#ff7b7b;
       --prob-bg:#151d45; --prob-fg:#8b92b3;
       --warn-bg:#33290f; --warn-fg:#fbbf24;
+      --pos-ink:var(--pos); --neg-ink:var(--neg);
       --pos:#39ff14; --neg:#ff5c5c; --side:#0b1030; --link:#4da3ff;
       --wash-bg:#3a2210; --wash-fg:#fb923c;
       --accent:#39ff14; --accent-fg:#0a0e27; --accent-text:#39ff14; --accent-soft:rgba(57,255,20,.12);
@@ -56,6 +58,7 @@
       --fail-bg:#3a1220; --fail-fg:#ff7b7b;
       --prob-bg:#151d45; --prob-fg:#8b92b3;
       --warn-bg:#33290f; --warn-fg:#fbbf24;
+      --pos-ink:var(--pos); --neg-ink:var(--neg);
       --pos:#39ff14; --neg:#ff5c5c; --side:#0b1030; --link:#4da3ff;
       --wash-bg:#3a2210; --wash-fg:#fb923c;
       --accent:#39ff14; --accent-fg:#0a0e27; --accent-text:#39ff14; --accent-soft:rgba(57,255,20,.12);
@@ -166,6 +169,7 @@
     .pos { color:var(--pos); }
     .warnfg { color:var(--warn-fg); font-weight:600; }
     .neg { color:var(--neg); }
+    .cut-btn { display:none; }   /* only phones fold long card lists (see the media block below) */
     .badge { display:inline-block; min-height:24px; line-height:20px; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
     .badge.ready { background:var(--ready-bg); color:var(--ready-fg); }
     .badge.failing { background:var(--fail-bg); color:var(--fail-fg); }
@@ -177,6 +181,8 @@
     tr.is-wash td:first-child { box-shadow:inset 3px 0 0 var(--wash-fg); }
     td.na { color:var(--muted); }
     td.bpi.heat.pos { background:color-mix(in srgb, var(--pos) calc(var(--i,0) * var(--heat,34%)), transparent); }
+    td.bpi.heat.pos, td.hm.pos { color:var(--pos-ink); }
+    td.bpi.heat.neg, td.hm.neg { color:var(--neg-ink); }
     td.hm.pos { background:color-mix(in srgb, var(--pos) calc(var(--i,0) * var(--heat,34%)), transparent); }
     td.hm.neg { background:color-mix(in srgb, var(--neg) calc(var(--i,0) * var(--heat,34%)), transparent); }
     td.bpi.heat.neg { background:color-mix(in srgb, var(--neg) calc(var(--i,0) * var(--heat,34%)), transparent); }
@@ -385,6 +391,9 @@
       table.cards td.rankcell { display:none; }
       table.cards .rk { display:inline; color:var(--muted); margin-right:6px; font-weight:400; }
       table.cards #nomatch td, table.cards td.note { grid-column:1 / -1; }
+      table.cards.cut tbody tr.m-more { display:none; }
+      .cut-btn { display:block; width:100%; margin:0 0 12px; padding:10px; border:1px solid var(--border); border-radius:10px;
+                 background:var(--panel); color:var(--link); font:inherit; font-size:14px; cursor:pointer; }
     }
 
     /* ---- wide tables: a box whose table is wider than the box scrolls sideways (the script below marks it). The first column stays in
@@ -695,6 +704,28 @@
         show();
       });
       show();
+    })();
+  </script>
+  <script>
+    /* Long card lists on a phone: show the first 15 cards, the rest behind one button, so the page stays short.
+       Without JavaScript, and on wide screens, every row stays visible. The server-paged screener is left alone. */
+    (function () {
+      var KEEP = 15;
+      [].slice.call(document.querySelectorAll("table.cards")).forEach(function (t) {
+        if (t.id === "screener" || t.closest("#screener")) return;
+        var rows = [].slice.call(t.querySelectorAll("tbody > tr")).filter(function (r) { return !r.querySelector("td.note, #nomatch"); });
+        if (rows.length <= KEEP + 5) return;
+        rows.slice(KEEP).forEach(function (r) { r.classList.add("m-more"); });
+        t.classList.add("cut");
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "cut-btn";
+        b.textContent = "Show all " + rows.length + " (" + (rows.length - KEEP) + " more)";
+        b.addEventListener("click", function () {
+          t.classList.remove("cut");
+          b.parentNode.removeChild(b);
+        });
+        t.parentNode.insertBefore(b, t.nextSibling);
+      });
     })();
   </script>
   <script>

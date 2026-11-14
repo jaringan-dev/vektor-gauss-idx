@@ -424,6 +424,23 @@ def plain_tag(tag: str) -> str:
     return t.name if t else tag
 
 
+def _successor(tag: str) -> str | None:
+    """The newer 'certain bounds' version of an older tag (BROKER-X -> BROKER2-X, FOREIGN-INST -> FOREIGN-INST2), when one exists."""
+    head, _, rest = tag.partition("-")
+    for cand in (tag + "2", f"{head}2-{rest}" if rest else ""):
+        if cand in TAGS:
+            return cand
+    return None
+
+
+def collapse_tags(codes) -> list[str]:
+    """Drop an older tag when its newer 'certain' version fires on the same stock, so one finding does not read as two chips
+    ('Two foreign measures disagree' next to 'Two foreign measures disagree (certain)'). Both are still recorded and tracked."""
+    codes = list(codes or [])
+    have = set(codes)
+    return [c for c in codes if (_successor(c) or "") not in have]
+
+
 def quad_key(quadrant: str | None) -> str | None:
     q = QUADRANTS.get(quadrant or "")
     return q[0] if q else None
@@ -448,5 +465,5 @@ def split_tags(tag_string: str | None) -> list[str]:
 
 def install(env) -> None:
     """Expose the glossary helpers to a Jinja environment (the app's and the template tests')."""
-    env.globals.update(plain_tag=plain_tag, split_tags=split_tags, quad_key=quad_key, quad_word=quad_word)
+    env.globals.update(plain_tag=plain_tag, split_tags=split_tags, collapse_tags=collapse_tags, quad_key=quad_key, quad_word=quad_word)
     env.globals.setdefault("hsc_info", lambda code: None)     # the app installs the real lookup (vg.hsc.info); templates alone show no badge
