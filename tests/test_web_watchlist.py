@@ -173,6 +173,7 @@ def page(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(wl, "load", lambda: list(state["list"]))
     monkeypatch.setattr(wl, "add", lambda raw: state["calls"].append(("add", raw)) or {"added": ["BBCA"], "exists": [], "unknown": [], "invalid": [], "full": False, "empty": False})
     monkeypatch.setattr(wl, "remove", lambda raw: state["calls"].append(("remove", raw)) or ["BBCA"])
+    monkeypatch.setattr(webapp.engine, "latest_signal_date", lambda: None)       # no signal rows: /today shows the watchlist panel without touching a database
     client.state = state
     client.headers["Origin"] = "http://testserver"           # a browser always labels a post with the page it came from (BL-33)
     return client

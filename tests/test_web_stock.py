@@ -304,6 +304,7 @@ def test_pattern_page_states_the_verdict_the_rule_and_the_evidence(client, monke
     from vg.web import pattern as patternmod
 
     monkeypatch.setattr(patternmod, "load", lambda t: _pattern_raw())
+    monkeypatch.setattr(webapp.engine, "latest_signal_date", lambda: date(2026, 11, 5))    # the cache key; no database needed
     monkeypatch.setattr(webapp, "_cached_view_rows", lambda since, fresh=False: ([_fwd_row()], 0.0, True))
     monkeypatch.setattr(webapp.CONFIG, "forward_since", date(2026, 9, 4), raising=False)
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (_snapshot(), dt.datetime(2026, 11, 3, 9, 0)))
@@ -446,6 +447,7 @@ def test_pattern_page_shows_the_research_evidence_when_available(client, monkeyp
     from vg.web import pattern as patternmod
 
     monkeypatch.setattr(patternmod, "load", lambda t: _pattern_raw())
+    monkeypatch.setattr(webapp.engine, "latest_signal_date", lambda: date(2026, 11, 5))    # the cache key; no database needed
     monkeypatch.setattr(webapp, "_cached_view_rows", lambda since, fresh=False: ([_fwd_row()], 0.0, True))
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (None, None))
     monkeypatch.setattr(webapp, "_research_snapshot", lambda: (_research_payload(), dt.datetime(2026, 11, 3, 23, 0)))

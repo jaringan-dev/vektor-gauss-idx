@@ -5,7 +5,7 @@
 {% block head_extra %}
 <style>
   /* "On this page": a sticky row of section links (the page has up to 14 sections). Scrolls sideways on a phone. */
-  nav.toc { position:sticky; z-index:4; margin:0 0 14px; padding:6px 8px; background:var(--panel);   /* opaque: text scrolling under the bar must not show through */ border:1px solid var(--glass-edge);
+  nav.toc { position:sticky; z-index:4; margin:0 0 14px; padding:6px 8px; background:var(--panel);   /* opaque: text scrolling under the bar cannot show through */ border:1px solid var(--glass-edge);
             border-radius:var(--r-sm); -webkit-backdrop-filter:saturate(180%) blur(10px); backdrop-filter:saturate(180%) blur(10px); }
   nav.toc[hidden] { display:none; }
   nav.toc ul { display:flex; gap:4px; list-style:none; margin:0; padding:0; overflow-x:auto; scrollbar-width:thin; }
