@@ -170,7 +170,7 @@
     .pos { color:var(--pos); }
     .warnfg { color:var(--warn-fg); font-weight:600; }
     .neg { color:var(--neg); }
-    @media (min-width:641px) { .rep { visibility:hidden; } }   /* a repeated row label that only the phone cards need */
+    @media (min-width:641px) { .rep { display:none; } }   /* a repeated row label that only the phone cards need: gone on a desktop, where the cell stays empty as before */
     .cut-btn { display:none; position:sticky; left:0; }   /* only phones fold long card lists (see the media block below) */
     .badge { display:inline-block; min-height:24px; line-height:20px; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
     .badge.ready { background:var(--ready-bg); color:var(--ready-fg); }
