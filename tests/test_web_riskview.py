@@ -209,3 +209,19 @@ def test_the_risk_parity_term_is_in_the_glossary():
     from vg.web import glossary
 
     assert glossary.TERMS["risk_parity"].group == "risk" and "1 /" in glossary.TERMS["risk_parity"].how
+
+
+def test_every_risk_table_becomes_cards_on_a_phone_with_a_label_on_every_value(client, monkeypatch, payload):
+    import re
+    monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (payload, dt.datetime(2026, 11, 13, 9, 0)))
+    t = client.get("/risk-test").text
+    tables = re.findall(r"<table[^>]*>.*?</table>", t, re.S)
+    assert len(tables) >= 3
+    for tb in tables:
+        assert 'class="sticky cards' in tb.split(">")[0]
+        body = tb[tb.index("<tbody"):]
+        for row in re.findall(r"<tr.*?</tr>", body, re.S):
+            for td in re.findall(r"<td([^>]*)>", row):
+                assert "data-label=" in td or 'class="key"' in td, td            # a card value without its label would be a bare number
+    assert "Swipe the table sideways" not in t                                     # nothing to swipe any more
+    assert "4R stop" not in t and "1R stop" in t and "Stopped out: share" in t

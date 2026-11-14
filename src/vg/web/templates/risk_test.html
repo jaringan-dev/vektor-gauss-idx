@@ -2,8 +2,8 @@
 {% from "_macros.html" import term, th, tag_chip, db_error, disclaimer %}
 {% block subtitle %}Stop &amp; target test{% endblock %}
 
-{% macro cells(r) -%}
-<td>{{ r.stop }}</td><td>{{ r.target }}</td><td>{{ r.time }}</td><td class="{{ r.net.c }}">{{ r.net.t }}</td><td>{{ r.win }}</td>
+{% macro cells(r, t) -%}
+<td data-label="{{ t }}R stop">{{ r.stop }}</td><td data-label="{{ t }}R target">{{ r.target }}</td><td data-label="{{ t }}R time">{{ r.time }}</td><td class="{{ r.net.c }}" data-label="{{ t }}R net">{{ r.net.t }}</td><td data-label="{{ t }}R win">{{ r.win }}</td>
 {%- endmacro %}
 
 {% block content %}
@@ -39,8 +39,7 @@
       </nav>
       <p class="note" style="margin-top:8px">{{ term('liquid', 'Liquid') }} = traded more than Rp5 billion that day. Calculated {{ computed_at }}. Cost: {{ cost_text }}. The first row applies the same rule to
          <i>every</i> stock on the same days: a pattern only means something if it does better than that row.</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" aria-label="Stop and target results by pattern">
+      <table class="sticky cards cards3" aria-label="Stop and target results by pattern">
         <thead>
           <tr>
             <th scope="col" rowspan="2" style="text-align:left">Pattern</th><th scope="col" rowspan="2">n</th>
@@ -57,9 +56,9 @@
         <tbody>
           {% for r in rows %}
           <tr{% if r.is_baseline %} style="font-weight:600;background:var(--prob-bg)"{% endif %}>
-            <td style="text-align:left">{% if r.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(r.tag) }}{% endif %}</td>
-            <td>{{ '{:,}'.format(r.n) }}</td><td class="{{ r.hold.c }}">{{ r.hold.t }}</td>
-            {% for t in payload.targets %}{{ cells(r.r[t]) }}{% endfor %}
+            <td class="key" style="text-align:left">{% if r.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(r.tag) }}{% endif %}</td>
+            <td data-label="Signals (n)">{{ '{:,}'.format(r.n) }}</td><td class="{{ r.hold.c }}" data-label="Hold 10d net">{{ r.hold.t }}</td>
+            {% for t in payload.targets %}{{ cells(r.r[t], t) }}{% endfor %}
           </tr>
           {% endfor %}
         </tbody>
@@ -80,8 +79,7 @@
       <p class="note" style="margin-top:8px">The headline table blends three very different groups of trades into one average. Here each group is shown on its own: the share of trades that ended there,
          their average result after costs, and how far the price went against ({{ term('mae', 'worst dip') }}) and for ({{ term('mfe', 'best run') }}) them, in units of R (R = entry minus stop).
          <b>Result in R</b> is the whole test's average, after costs, measured in stop distances instead of percent, so a wide stop and a narrow stop count the same.</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" aria-label="Exit kinds by pattern">
+      <table class="sticky cards cards3" aria-label="Exit kinds by pattern">
         <thead>
           <tr><th scope="col" rowspan="2" style="text-align:left">Pattern</th><th scope="col" rowspan="2">n</th><th scope="col" rowspan="2">Net</th><th scope="col" rowspan="2">Result in R</th>
               <th scope="colgroup" colspan="4" style="text-align:center;border-left:1px solid var(--border)">Stopped out</th>
@@ -94,11 +92,11 @@
         <tbody>
           {% for x in exit_rows %}
           <tr{% if x.is_baseline %} style="font-weight:600;background:var(--prob-bg)"{% endif %}>
-            <td style="text-align:left">{% if x.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(x.tag) }}{% endif %}</td><td>{{ '{:,}'.format(x.n) }}</td>
-            <td class="{{ x.net.c }}">{{ x.net.t }}</td><td class="{{ x.net_r.c }}">{{ x.net_r.t }}</td>
-            <td style="border-left:1px solid var(--border)">{{ x.kinds.stop.share }}</td><td class="{{ x.kinds.stop.net.c }}">{{ x.kinds.stop.net.t }}</td><td>{{ x.kinds.stop.mae }}</td><td>{{ x.kinds.stop.mfe }}</td>
-            <td style="border-left:1px solid var(--border)">{{ x.kinds.target.share }}</td><td class="{{ x.kinds.target.net.c }}">{{ x.kinds.target.net.t }}</td><td>{{ x.kinds.target.mae }}</td>
-            <td style="border-left:1px solid var(--border)">{{ x.kinds.time.share }}</td><td class="{{ x.kinds.time.net.c }}">{{ x.kinds.time.net.t }}</td><td>{{ x.kinds.time.mae }}</td><td>{{ x.kinds.time.mfe }}</td>
+            <td class="key" style="text-align:left">{% if x.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(x.tag) }}{% endif %}</td><td data-label="Signals (n)">{{ '{:,}'.format(x.n) }}</td>
+            <td class="{{ x.net.c }}" data-label="Net">{{ x.net.t }}</td><td class="{{ x.net_r.c }}" data-label="Result in R">{{ x.net_r.t }}</td>
+            <td style="border-left:1px solid var(--border)" data-label="Stopped out: share">{{ x.kinds.stop.share }}</td><td class="{{ x.kinds.stop.net.c }}" data-label="Stopped out: avg">{{ x.kinds.stop.net.t }}</td><td data-label="Stopped out: dip">{{ x.kinds.stop.mae }}</td><td data-label="Stopped out: run">{{ x.kinds.stop.mfe }}</td>
+            <td style="border-left:1px solid var(--border)" data-label="Target reached: share">{{ x.kinds.target.share }}</td><td class="{{ x.kinds.target.net.c }}" data-label="Target reached: avg">{{ x.kinds.target.net.t }}</td><td data-label="Target reached: dip">{{ x.kinds.target.mae }}</td>
+            <td style="border-left:1px solid var(--border)" data-label="Time exit: share">{{ x.kinds.time.share }}</td><td class="{{ x.kinds.time.net.c }}" data-label="Time exit: avg">{{ x.kinds.time.net.t }}</td><td data-label="Time exit: dip">{{ x.kinds.time.mae }}</td><td data-label="Time exit: run">{{ x.kinds.time.mfe }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -124,14 +122,13 @@
       <h2>Left alone: what the price did with no exit at all</h2>
       <p class="note">Independent of any stop or target: over the {{ horizon }} days after each signal, the share of cases where the price touched +1R, +2R or +3R at any moment, the share that reached the stop level,
          and the average best and worst point in R. It separates a signal that points the wrong way from an exit that is merely badly placed.</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" aria-label="Price path with no exit, by pattern">
+      <table class="sticky cards cards3" aria-label="Price path with no exit, by pattern">
         <thead><tr><th scope="col" style="text-align:left">Pattern</th><th scope="col">n</th><th scope="col">reached +1R</th><th scope="col">+2R</th><th scope="col">+3R</th><th scope="col">touched the stop</th><th scope="col">avg best</th><th scope="col">avg worst</th></tr></thead>
         <tbody>
           {% for x in path_rows %}
           <tr{% if x.is_baseline %} style="font-weight:600;background:var(--prob-bg)"{% endif %}>
-            <td style="text-align:left">{% if x.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(x.tag) }}{% endif %}</td><td>{{ '{:,}'.format(x.n) }}</td>
-            <td>{{ x.r1 }}</td><td>{{ x.r2 }}</td><td>{{ x.r3 }}</td><td>{{ x.stop }}</td><td>{{ x.mfe }}</td><td>{{ x.mae }}</td>
+            <td class="key" style="text-align:left">{% if x.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(x.tag) }}{% endif %}</td><td data-label="Signals (n)">{{ '{:,}'.format(x.n) }}</td>
+            <td data-label="Reached +1R">{{ x.r1 }}</td><td data-label="Reached +2R">{{ x.r2 }}</td><td data-label="Reached +3R">{{ x.r3 }}</td><td data-label="Touched the stop">{{ x.stop }}</td><td data-label="Avg best">{{ x.mfe }}</td><td data-label="Avg worst">{{ x.mae }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -146,13 +143,12 @@
       <p class="note">The same rule replayed on <i>every</i> stock (no pattern at all), every {{ grid.sample }}th session of each, for four stop distances and three holding periods, with the hold and the 1R / 2R / 3R targets, after the {{ grid.cost }} cost.
         A rule cannot make money out of a market with no edge, so if no cell is above zero the problem is not where the stop and target sit. Stops more than 25% away are skipped, so the number of trades differs between rows.</p>
       <p><b>{{ grid.n_pos }}</b> of the {{ grid.n_cells }} cells are above zero after costs; the best is <b>{{ grid.best.t }}</b> ({{ grid.best.k }} ATR stop, {{ grid.best.h }} sessions, {{ grid.best.label }}).</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" aria-label="Sensitivity grid">
+      <table class="sticky cards cards3" aria-label="Sensitivity grid">
         <thead><tr><th scope="col" style="text-align:left">Stop</th><th scope="col">Open for</th><th scope="col">Trades</th>{% for l in grid.labels %}<th scope="col">{{ l }}</th>{% endfor %}</tr></thead>
         <tbody>
           {% for r in grid.rows %}{% for c in r.cells %}
-          <tr><td style="text-align:left">{% if loop.first %}{{ r.k }} × ATR{% endif %}</td><td>{{ c.h }} sessions</td><td>{{ '{:,}'.format(c.n) }}</td>
-            {% for x in c.cells %}<td class="{{ x.c }}">{{ x.t }}</td>{% endfor %}</tr>
+          <tr><td class="key" style="text-align:left"><span{% if not loop.first %} class="rep"{% endif %}>{{ r.k }} × ATR</span></td><td data-label="Open for">{{ c.h }} sessions</td><td data-label="Trades">{{ '{:,}'.format(c.n) }}</td>
+            {% for x in c.cells %}<td class="{{ x.c }}" data-label="{{ grid.labels[loop.index0] }}">{{ x.t }}</td>{% endfor %}</tr>
           {% endfor %}{% endfor %}
         </tbody>
       </table>
@@ -165,19 +161,18 @@
       <p class="note">The percent-per-trade tables count a wide-stop trade and a narrow-stop trade equally, which overstates how much the wide-stop trades move the book. Here each session's new trades form a cohort in which every trade weighs
         <b>1 ÷ its stop distance</b>, so all of them risk the same share of the book; the capital is split into 10 slots, one per session, and results are booked when each holding period ends. <b>{{ rp.capital }}</b> is the starting book,
         <b>Final</b> what it would have become, <b>Equal weights</b> the same cohorts weighed equally for comparison, and <b>Illiquid</b> the share of the pattern's trades in stocks trading under Rp5 billion that day (the capacity the book would need). Gains and losses inside a holding period are not seen, so the real drawdown is deeper; there is no position limit and no check that the orders could be filled. In-sample.</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" aria-label="Risk-parity book by pattern">
+      <table class="sticky cards cards3" aria-label="Risk-parity book by pattern">
         <thead><tr><th scope="col" style="text-align:left" rowspan="2">Pattern</th><th scope="col" rowspan="2">Trades</th><th scope="col" rowspan="2">Illiquid</th>
           <th scope="colgroup" colspan="5" style="text-align:center;border-left:1px solid var(--border)">Hold 10 sessions</th><th scope="colgroup" colspan="5" style="text-align:center;border-left:1px solid var(--border)">Target 2R</th></tr>
           <tr>{% for _ in (1, 2) %}<th scope="col" style="border-left:1px solid var(--border)">Total</th><th scope="col">Deepest fall</th><th scope="col">Final</th><th scope="col">Equal weights</th><th scope="col">Equity</th>{% endfor %}</tr></thead>
         <tbody>
           {% for r in rp.rows %}
           <tr{% if r.is_baseline %} style="font-weight:600;background:var(--prob-bg)"{% endif %}>
-            <td style="text-align:left">{% if r.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(r.tag) }}{% endif %}{% if r.thin %} <span class="badge warn" title="Fewer than 100 trades or 150 sessions: shown, not a result">thin</span>{% endif %}</td>
-            <td>{{ '{:,}'.format(r.n) }}</td><td>{{ r.illiquid }}</td>
-            {% for c in r.cells %}{% if c.ok %}<td class="{{ c.total_c }}" style="border-left:1px solid var(--border)">{{ c.total }}</td><td class="neg">{{ c.max_dd }}</td><td>{{ c.final }}</td><td>{{ c.ew_total }}</td>
-              <td><svg width="70" height="20" viewBox="0 0 90 24" role="img" aria-label="Equity curve of {{ r.tag }}"><polyline points="{{ c.spark }}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></td>
-              {% else %}<td colspan="5" style="border-left:1px solid var(--border)">n/a</td>{% endif %}{% endfor %}
+            <td class="key" style="text-align:left">{% if r.is_baseline %}All stocks (same rule){% else %}{{ tag_chip(r.tag) }}{% endif %}{% if r.thin %} <span class="badge warn" title="Fewer than 100 trades or 150 sessions: shown, not a result">thin</span>{% endif %}</td>
+            <td data-label="Trades">{{ '{:,}'.format(r.n) }}</td><td data-label="Illiquid">{{ r.illiquid }}</td>
+            {% for c in r.cells %}{% set g = ('Hold 10', 'Target 2R')[loop.index0] %}{% if c.ok %}<td class="{{ c.total_c }}" style="border-left:1px solid var(--border)" data-label="{{ g }}: total">{{ c.total }}</td><td class="neg" data-label="{{ g }}: deepest fall">{{ c.max_dd }}</td><td data-label="{{ g }}: final">{{ c.final }}</td><td data-label="{{ g }}: equal weights">{{ c.ew_total }}</td>
+              <td data-label="{{ g }}: equity"><svg width="70" height="20" viewBox="0 0 90 24" role="img" aria-label="Equity curve of {{ r.tag }}"><polyline points="{{ c.spark }}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></td>
+              {% else %}<td colspan="5" style="border-left:1px solid var(--border)" data-label="{{ g }}">n/a</td>{% endif %}{% endfor %}
           </tr>
           {% endfor %}
         </tbody>
@@ -194,13 +189,12 @@
          {{ inference.family }} tests run in this view: with that many, a few look good by luck alone. A test passes only if its whole range is above zero <i>and</i> q is below 0.10.
          Not matched on size or liquidity: a pattern that flags large stocks can differ from the market for that reason alone (the <a href="/research">edge analysis</a> does match). In-sample.</p>
       <p><b>{{ inference.n_positive }}</b> test{{ '' if inference.n_positive == 1 else 's' }} pass{{ 'es' if inference.n_positive == 1 else '' }} after costs; <b>{{ inference.n_beats }}</b> beat{{ 's' if inference.n_beats == 1 else '' }} the market before costs but not after.</p>
-      <p class="scrollhint">Swipe the table sideways to see every column →</p>
-      <table class="sticky" aria-label="Significance by pattern and exit">
+      <table class="sticky cards" aria-label="Significance by pattern and exit">
         <thead><tr><th scope="col" style="text-align:left">Pattern</th>{% for k in inference.cols %}<th scope="col">{{ 'Hold 10d' if k == 'hold' else 'Target ' ~ k ~ 'R' }}<br><span class="note">after costs · better than market</span></th>{% endfor %}</tr></thead>
         <tbody>
           {% for x in inference.rows %}
-          <tr><td style="text-align:left">{{ tag_chip(x.tag) }}</td>
-            {% for c in x.cells %}<td>{% if c.ok %}<span class="{{ c.net_c }}">{{ c.net }}</span>{% if c.tested %} <span class="note">q {{ c.net_q }}</span><br><span class="note">{{ c.net_ci }}</span>
+          <tr><td class="key" style="text-align:left">{{ tag_chip(x.tag) }}</td>
+            {% for c in x.cells %}<td data-label="{{ 'Hold 10d' if inference.cols[loop.index0] == 'hold' else 'Target ' ~ inference.cols[loop.index0] ~ 'R' }} (after costs · better than market)">{% if c.ok %}<span class="{{ c.net_c }}">{{ c.net }}</span>{% if c.tested %} <span class="note">q {{ c.net_q }}</span><br><span class="note">{{ c.net_ci }}</span>
               <br><span class="{{ c.exc_c }}">{{ c.exc }}</span> <span class="note">q {{ c.exc_q }}</span><br><span class="note">{{ c.exc_ci }}</span>{% if c.cls %}<br><span class="badge {{ c.cls }}" title="{{ c.verdict }}">{{ c.verdict }}</span>{% endif %}
               {% else %}<br><span class="badge warn" title="Fewer than 100 trades or 150 sessions (30 independent blocks): shown, not tested">thin</span>{% endif %}{% else %}n/a{% endif %}</td>{% endfor %}
           </tr>
