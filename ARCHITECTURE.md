@@ -42,7 +42,7 @@ flowchart TB
     BAK["Backup mingguan<br/>pg_dump ke GitHub release"]
   end
   subgraph OPS["Operasi dan pemantauan"]
-    SCH["Windows Task Scheduler + WSL2"]
+    SCH["cron di VPS Helipod"]
     MON["vg.watch + vg.status"]
     HC["Healthcheck, CI"]
   end
@@ -82,7 +82,7 @@ Prinsip yang membentuk bentuk ini:
   sebelum tanggal itu menolak menyentuh sesudahnya (contoh: `vg backfill-wash`).
 - **Idempotent.** Semua kolektor memakai upsert dan melewati data yang sudah ada, jadi menjalankan ulang aman dan tidak memakai kuota ulang.
 - **Sumber bertingkat.** Tier 0 = IDX langsung, Tier 3 = feed pihak ketiga. Feed hanya melengkapi atau menjadi cadangan, tidak menimpa Tier 0.
-- **Berjalan di PC rumah.** IDX memblokir semua IP cloud; WSL2 di PC rumah dengan IP residensial adalah satu-satunya tempat yang lolos.
+- **VPS master, IDX lewat IP rumah.** Semua kolektor berjalan di VPS Helipod (cron). IDX memblokir IP cloud, jadi lima request IDX harian keluar lewat relay `ssh -R` dari PC rumah (IP residensial). Sejak cutover 12 Nov 2026 PC hanya relay dan standby.
 
 ## 2. Jadwal dan urutan kerja
 
@@ -99,39 +99,37 @@ flowchart LR
 
 | Pekerjaan | Kapan | Perintah / skrip | Catatan |
 |---|---|---|---|
-| EOD | 19:15 WIB, hari kerja | `scripts/eod.sh` | Task `VektorGauss-EOD`; kunci `flock` mencegah tumpang tindih |
+| EOD | 19:15 WIB, tiap hari | `scripts/eod.sh` | cron VPS (`deploy/vps/crontab`); menunggu relay rumah sampai 30 menit; kunci `flock` mencegah tumpang tindih |
 | Kepemilikan KSEI | tiap hari, sampai file bulan lalu masuk | `vg collect-ownership --pending` (di dalam EOD) | tidak mengunduh apa pun setelah file bulan lalu tersimpan |
 | Free float (LBRE) | tiap hari | `vg collect-free-float --recent 10` (di dalam EOD) | pengumuman yang sudah tersimpan dilewati; ramai hari ke-5 s/d 12 tiap bulan |
-| Backfill broker dalam (K7) | 00:10 tiap malam | `scripts/deep_backfill.sh` → `vg broker-deep` | Task `VektorGauss-DeepBackfill`; terbatas budget panggilan harian (`VG_DEEP_BUDGET`) dan berjalan paralel (`VG_DEEP_WORKERS`) |
-| Recorder trade | 08:55, Sen-Jum | `scripts/record_trades.sh` → `vg record-trades` | Task `VektorGauss-TradeRecorder`; melewati hari libur bursa |
-| Status pagi/malam | harian | `scripts/status.sh` → `vg status` | Bisa memberi tahu bila EOD tidak jalan |
-| Backup | tiap pagi bila jatuh tempo (6 hari), lewat `status.sh`; juga Minggu di EOD | `scripts/backup.sh --if-due` | `pg_dump` + artefak mentah BARU (inkremental), dienkripsi gpg AES256, ke GitHub release (`backup-*` 8 terakhir; `artifacts-*` tidak pernah dihapus). Kunci `~/.config/vg/backup.key` (simpan salinan di luar PC). Cek ruang drive host (`/mnt/c`) dulu |
-| Uji restore | backup pertama tiap bulan | `scripts/restore_check.sh` | restore ke DB `vg_restore_check` + hitung baris vs live + sampel sha256 arsip; DILEWATI (exit 3, `run_log`) bila drive host kurang dari 2× ukuran DB + 8 GB |
-| Dashboard | selalu hidup | `scripts/serve.sh` → `vg serve` | Port 8787; kata sandi wajib bila dibuka ke jaringan |
-| Salinan VPS | setelah EOD `done` | `scripts/sync_replica.sh` (`--code-only` untuk template, `--db NAME` untuk DB lain) | Hanya bila `VG_REPLICA_SSH` diisi; gagal = VPS tetap pakai salinan sebelumnya |
-| Relay IDX rumah | Sen–Jum 19:00–22:30 | Task Windows `VektorGauss-Relay` → `C:\Users\NUC 11ATKC4\vg-relay\relay.ps1` (`ssh -R 127.0.0.1:1080` ke VPS) | VPS memakai `VG_IDX_PROXY=socks5h://127.0.0.1:1080` untuk 5 request IDX/hari; tunnel dibuka ulang bila putus; key khusus dibatasi `permitlisten` |
-| EOD bayangan (VPS) | 19:25 Sen–Jum | `deploy/vps/crontab.shadow` → `VG_EOD_MODE=shadow scripts/eod.sh` ke DB `vektorgauss_shadow` | Tanpa kuota feed, Telegram, backup, replica; dibandingkan pagi hari dengan `scripts/compare_shadow.sh` |
+| Backfill broker dalam (K7) | 00:10 tiap malam | `scripts/deep_backfill.sh` → `vg broker-deep` | cron VPS; terbatas budget panggilan harian (`VG_DEEP_BUDGET`) dan berjalan paralel (`VG_DEEP_WORKERS`) |
+| Recorder trade | 08:55, Sen-Jum | `scripts/record_trades.sh` → `vg record-trades` | cron VPS; melewati hari libur bursa |
+| Status pagi | 08:00 harian | `scripts/status.sh` → `vg status` | cron VPS; bisa memberi tahu bila EOD tidak jalan |
+| Backup | tiap pagi bila jatuh tempo (6 hari), lewat `status.sh`; juga Minggu di EOD | `scripts/backup.sh --if-due` | `pg_dump` + artefak mentah BARU (inkremental), dienkripsi gpg AES256, ke GitHub release (`backup-*` 8 terakhir; `artifacts-*` tidak pernah dihapus). Kunci `~/.config/vg/backup.key` (simpan salinan di luar VPS dan PC). Cek ruang disk dulu |
+| Uji restore | backup pertama tiap bulan | `scripts/restore_check.sh` | restore ke DB `vg_restore_check` + hitung baris vs live + sampel sha256 arsip; DILEWATI (exit 3, `run_log`) bila disk kurang dari 2× ukuran DB + 8 GB |
+| Dashboard | selalu hidup | `vg-web.service` → `vg serve` di VPS | Port 8787 di belakang Caddy (`https://vektorgauss.biz.id`); kata sandi wajib (`VG_WEB_PASSWORD`); `/healthz` untuk cek |
+| Salinan ke VPS (tidak dipakai lagi) | dulu setelah EOD `done` | `scripts/sync_replica.sh` | Hanya bila `VG_REPLICA_SSH` diisi; di VPS-master tidak diisi, jadi tidak jalan. Dipertahankan untuk rollback |
+| Relay IDX rumah (satu-satunya Task PC yang tersisa) | Sen–Jum 19:00–22:30 | Task Windows `VektorGauss-Relay` → `C:\Users\NUC 11ATKC4\vg-relay\relay.ps1` (`ssh -R 127.0.0.1:1080` ke VPS) | VPS memakai `VG_IDX_PROXY=socks5h://127.0.0.1:1080` untuk 5 request IDX/hari; tunnel dibuka ulang bila putus; key khusus dibatasi `permitlisten` |
+| EOD bayangan (VPS, uji coba sebelum cutover) | 19:25 Sen–Jum | `deploy/vps/crontab.shadow` → `VG_EOD_MODE=shadow scripts/eod.sh` ke DB `vektorgauss_shadow` | Tanpa kuota feed, Telegram, backup, replica; dibandingkan pagi hari dengan `scripts/compare_shadow.sh` |
 | Setup server | sekali / idempoten | `scripts/provision_vps.sh user@host [--cron prod\|shadow] [--harden]` | TZ, swap, paket, tuning Postgres, ufw, fail2ban, logrotate, unit systemd/Caddy |
 
 GitHub Actions hanya tinggal `.github/workflows/ci.yml` (tes dan lint). Workflow `eod.yml` dan runner self-hosted dihapus 12 Nov 2026
-(audit BL-06; runner tidak pernah stabil di WSL2 dan terdaftar ke akun yang sudah ditangguhkan). Penjadwal EOD sekarang cron di VPS
+(audit BL-06; runner tidak pernah stabil di WSL2 dan terdaftar ke akun yang sudah ditangguhkan). Penjadwal EOD adalah cron di VPS
 (`deploy/vps/crontab`), bukan Windows Task Scheduler.
 
-Keempat skrip yang dijalankan Task (`eod.sh`, `deep_backfill.sh`, `record_trades.sh`, `status.sh`) memuat `scripts/_detach.sh`
-sebagai langkah pertama: pekerjaan dijalankan ulang di sesi baru (`setsid -w`, SIGHUP diabaikan). Task berjalan "Interactive",
-jadi wsl.exe tampil sebagai jendela konsol; kalau jendela itu ditutup, pekerjaan tetap jalan sampai selesai (EOD 8 Nov mati karena ini).
+Keempat skrip yang dijalankan cron (`eod.sh`, `deep_backfill.sh`, `record_trades.sh`, `status.sh`) memuat `scripts/_detach.sh`
+sebagai langkah pertama: pekerjaan dijalankan ulang di sesi baru (`setsid -w`, SIGHUP diabaikan), jadi tidak mati bila sesi SSH
+ditutup. (Pada masa PC master, penyebab EOD 8 Nov mati adalah jendela konsol wsl.exe yang ditutup.)
 
-**VPS = salinan baca-saja (uji coba sejak 10 Nov 2026, `RENCANA-MIGRASI-VPS.md`).** PC rumah tetap MASTER: semua kolektor,
-compute, Telegram, dan backup jalan di PC. VPS hanya menyajikan dashboard publik `https://vektorgauss.biz.id` (Caddy
-`deploy/vps/Caddyfile` → `vg serve` di 127.0.0.1, `deploy/vps/vg-web.service`, wajib `VG_WEB_PASSWORD`). Isinya disalin dari PC
-oleh `scripts/sync_replica.sh` (kode working tree + `data/` + database: dump → restore ke DB baru → tukar nama) yang dipanggil
-`eod.sh` SETELAH baris `done` bila `VG_REPLICA_SSH` diisi; `--code-only` untuk perubahan template (detik). VPS tidak pernah
-mengumpulkan data sendiri (IDX memblokir IP datacenter; jalur `ssh -R` + `VG_IDX_PROXY` sudah terbukti tapi tidak dipakai).
+**VPS Helipod = MASTER (cutover 12 Nov 2026, `RENCANA-MIGRASI-VPS.md` revisi 4).** VPS menjalankan semua: kolektor feed dan KSEI,
+compute, Telegram, backup, dan dashboard publik `https://vektorgauss.biz.id` (Caddy `deploy/vps/Caddyfile` → `vg serve`,
+`deploy/vps/vg-web.service`, wajib `VG_WEB_PASSWORD`). Jadwalnya `deploy/vps/crontab`; app di `~/vektor-gauss` (user `ubuntu`),
+log EOD di `/home/ubuntu/eod.log`. Database `vektorgauss`; `vektorgauss_shadow` hanya sisa uji coba EOD bayangan.
 
-**Arah (revisi 4, 12 Nov 2026): VPS Helipod menjadi master, PC hanya relay IDX + standby.** Hybrid permanen: VPS menjalankan semua
-(kolektor feed/KSEI, compute, Telegram, backup, dashboard); lima request IDX harian keluar lewat IP rumah (baris "Relay IDX rumah" di
-atas). Sampai cutover, VPS menjalankan EOD bayangan; setelah itu `deploy/vps/crontab` menggantikan empat Task PC (EOD, Status,
-DeepBackfill, TradeRecorder). Detail dan rollback: `RENCANA-MIGRASI-VPS.md` revisi 4, `deploy/vps/README.md`.
+**PC rumah = relay IDX + standby.** Hanya Task `VektorGauss-Relay` yang aktif (IDX memblokir IP datacenter, jadi lima request IDX
+harian keluar lewat `ssh -R` dari IP rumah; baris "Relay IDX rumah" di atas). Empat Task lama (EOD, Status, DeepBackfill,
+TradeRecorder) harus tetap nonaktif: feed hanya mengizinkan satu koneksi WebSocket dan satu kuota harian per akun. Rollback:
+`Enable-ScheduledTask` untuk keempat Task di PC dan `crontab -r` di VPS (`deploy/vps/README.md`).
 
 ## 3. Sumber data dan kolektor
 
