@@ -41,7 +41,7 @@ Kerjakan di luar jendela EOD (19:15-21:30 WIB).
    `mcp_servers.idx-edge.enabled` menjadi `true`.
 8. Bot yang sama dengan digest: matikan dulu gateway Hermes lain yang memakai token ini (di PC: `hermes gateway stop`).
 9. Layanan (sudah terpasang, belum dinyalakan): `sudo hermes gateway install --system --run-as-user hermes --no-start-now`, batas
-   memori di `/etc/systemd/system/hermes-gateway-*.service.d/vg-limits.conf` (`MemoryMax=700M`). Nyalakan setelah langkah 7 dan 8:
+   memori di `/etc/systemd/system/hermes-gateway-*.service.d/vg-limits.conf` (`MemoryMax=1000M`; gateway idle memakai sekitar 400 MB). Nyalakan setelah langkah 7 dan 8:
    `sudo systemctl enable --now hermes-gateway-7944f2ae`; log: `journalctl -u hermes-gateway-7944f2ae -f`.
 
 ## Uji setelah pasang

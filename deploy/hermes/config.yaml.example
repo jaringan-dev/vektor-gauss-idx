@@ -32,12 +32,17 @@ mcp_servers:
       resources: false
 
 fallback_providers:                    # used for one turn when the primary is rate-limited or errors
+  - provider: gemini                   # each Gemini model has its own free-tier limit, so these help when the primary is throttled
+    model: gemini-3.5-flash
+  - provider: gemini
+    model: gemini-3.5-flash-lite
   - provider: openrouter
     model: nvidia/nemotron-3-ultra-550b-a55b:free   # confirm with `hermes fallback add` once the key is in place
 
 # ---- set with commands, not by hand ----
 #   hermes config set model.provider gemini            # Google AI Studio free tier; free-tier prompts may be used for training
-#   hermes config set model.default gemini-3.8-flash   # confirm with `hermes model`; free models are renamed often
+#   hermes config set model.default gemini-3.6-flash   # answers in ~4 s; 3.8-flash is capped at 5 requests/minute on the free tier
+#                                                      # and was overloaded (HTTP 503) on 15 Nov 2026
 #   hermes config unset model.base_url
 #   hermes config set terminal.cwd /home/hermes/vg-agent
 #   hermes config set memory.write_approval true
