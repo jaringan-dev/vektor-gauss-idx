@@ -1,0 +1,4 @@
+# /etc/sudoers.d/hermes  (install with: sudo install -m 440 deploy/hermes/sudoers-hermes /etc/sudoers.d/hermes && sudo visudo -c)
+# The chat agent's Linux user may start the ops MCP server as `ubuntu`, with no arguments, and nothing else.
+# The trailing "" means: this command line only, no extra arguments.
+hermes ALL=(ubuntu) NOPASSWD: /home/ubuntu/vektor-gauss/scripts/ops_mcp.sh ""

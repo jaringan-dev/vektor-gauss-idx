@@ -254,6 +254,15 @@ dibuka ke jaringan (`auth.py`). Pengerasan BL-33 (13 Nov 2026): `/docs`, `/redoc
   sudah jalan, recorder per sesi, kuota feed, K7, backup, disk. Dikirim ke Telegram dan tampil di System health.
 - `reminder.py` (`vg remind-verify`): pengingat verifikasi satu kali setelah compute pertama yang sehat.
 - `checkpoint_reminder.py` (`vg remind-checkpoint`): Telegram harian di akhir EOD, sekali per sesi — cek otomatis (cakupan broker, `trade_lots_daily`, `signal_snapshot`, tag v2) + item terbuka dari `CHECKPOINT.md`.
+- `opsmcp.py` (`vg ops-mcp`, 15 Nov 2026): server MCP (stdio) untuk agen percakapan Hermes di Telegram (`deploy/hermes/`). Agen
+  berjalan sebagai user Linux `hermes` di VPS, memakai bot yang sama dengan digest (hanya Hermes yang menerima pesan; pengirim lama
+  tetap kirim-saja), dan TIDAK punya shell: ia hanya bisa memanggil fungsi di berkas ini lewat `scripts/ops_mcp.sh` (satu baris
+  sudoers). Tool baca memakai data tersimpan saja (0 kuota feed): status, pratinjau digest, `eval`, `paper-report`, `season`,
+  `ownership`, `calc`, gerbang kualitas, `audit-data`, hasil riset di `analysis_snapshot`, ekor log, `run_log`, dan SQL lewat role
+  `vg_ro` (SELECT saja, `VG_OPS_RO_DATABASE_URL`). Tujuh aksi yang mengubah sesuatu (kirim digest/status, restart `vg-web`, ulang EOD,
+  isi harga satu saham, tambah/hapus watchlist) butuh kode sekali pakai 5 menit yang dikirim server langsung ke chat pemilik, jadi
+  model tidak bisa menyetujui dirinya sendiri. Semua keluaran disamarkan (token, kunci, kata sandi). Agen berada di LUAR sistem
+  sinyal: prinsip "tanpa LLM di dalam sistem" tetap berlaku. MCP feed arjum dipasang di sisi Hermes dengan daftar tool murah saja.
 - `ruleset.py` (audit BL-01, 12 Nov 2026): id aturan sinyal. `RULESET_VERSION` + sidik jari sha256 dari semua ambang/jendela (konstanta `engine`,
   `engine.scoring`, `disclosure_rules`, himpunan broker) dan teks fungsi penentu tag (`_components`, `_classify`, `is_wash`, `scoring`,
   `disclosure_rules`; komentar dibuang). `compute` menulis versi + hash ke setiap baris BARU `signal_snapshot` (`ruleset_version`,

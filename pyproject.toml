@@ -35,6 +35,10 @@ web = [
     "uvicorn[standard]>=0.30",
     "jinja2>=3.1",
 ]
+# `vg ops-mcp` (src/vg/opsmcp.py): the MCP server the Telegram chat agent talks to. Optional: only on the machine that runs the agent.
+ops = [
+    "mcp>=1.9",
+]
 
 [project.scripts]
 vg = "vg.__main__:main"

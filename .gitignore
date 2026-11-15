@@ -14,6 +14,9 @@ venv/
 data/*
 !data/.gitkeep
 
+# Chat-agent working files (plans, sessions). The repo is public: the agent's own config lives in deploy/hermes/, without secrets.
+.hermes/
+
 # Editors / OS
 .vscode/
 .idea/

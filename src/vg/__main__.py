@@ -329,6 +329,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="can the running-trade recorder replace done-details? buy share per stock-day, complete days only (read-only)")
     cf.add_argument("--since", type=date.fromisoformat, default=None, help="first session (default: 30 days back)")
 
+    sub.add_parser("ops-mcp",
+                   help="MCP server (stdio) for the chat agent: read-only reports from stored data + a fixed list of actions, each "
+                        "confirmed by a one-time code sent to the owner (needs .[ops]; deploy/hermes/)")
+
     sv = sub.add_parser("serve", help="local superadmin dashboard — forward-test tracker (needs .[web])")
     sv.add_argument("--host", default="127.0.0.1",
                     help="bind host (default: local-only). Any other address REQUIRES VG_WEB_PASSWORD (>= 12 chars) in .env")
@@ -1135,6 +1139,11 @@ def main(argv: list[str] | None = None) -> int:
             edge_inference.save_snapshot(payload)
             print("saved to analysis_snapshot (name edge_inference_v1)")
         return 0
+
+    if args.cmd == "ops-mcp":
+        from . import opsmcp
+
+        return opsmcp.serve()
 
     if args.cmd == "serve":
         try:

@@ -81,6 +81,23 @@ if [ "$(sudo -u postgres psql -qtAX -c "select 1 from pg_roles where rolname='vg
 fi
 [ "$(sudo -u postgres psql -qtAX -c "select 1 from pg_database where datname='vektorgauss'")" = 1 ] || sudo -u postgres createdb -O vg vektorgauss
 
+say "read-only role vg_ro (the chat agent's SQL tool, src/vg/opsmcp.py)"
+if [ "$(sudo -u postgres psql -qtAX -c "select 1 from pg_roles where rolname='vg_ro'")" != 1 ]; then
+  PW=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
+  sudo -u postgres psql -qX -c "create role vg_ro login password '$PW'"
+  ( umask 077; echo "$PW" > "$H/.vg_ro_dbpass" ); chown "$U:$U" "$H/.vg_ro_dbpass"
+  say "role vg_ro created (password in $H/.vg_ro_dbpass; put it in .env as VG_OPS_RO_DATABASE_URL)"
+fi
+# SELECT only, on today's tables and on every table `vg` creates later; read-only transactions and a 15 s limit even if a caller forgets.
+sudo -u postgres psql -qX -d vektorgauss <<'SQL'
+GRANT CONNECT ON DATABASE vektorgauss TO vg_ro;
+GRANT USAGE ON SCHEMA public TO vg_ro;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO vg_ro;
+ALTER DEFAULT PRIVILEGES FOR ROLE vg IN SCHEMA public GRANT SELECT ON TABLES TO vg_ro;
+ALTER ROLE vg_ro SET default_transaction_read_only = on;
+ALTER ROLE vg_ro SET statement_timeout = '15s';
+SQL
+
 say "firewall + fail2ban + auto security updates"
 ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null
 ufw --force enable >/dev/null
