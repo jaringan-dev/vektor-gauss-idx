@@ -59,3 +59,18 @@ def test_plan_no_balance_no_sizing():
     p = calc.plan(1000.0, 950.0, target_r=2.0, balance=0.0)
     assert p.lots is None and p.position_idr is None
     assert p.rr is not None
+
+
+def test_the_calc_command_runs_from_the_cli(capsys):
+    """`main` once had `from .config import CONFIG` inside two later branches, which made CONFIG a local name for the whole function:
+    `vg calc`, `vg eval` and `vg paper-report` died with UnboundLocalError (found 15 Nov 2026 through `vg ops-mcp`)."""
+    import ast
+    import inspect
+
+    from vg import __main__ as cli
+
+    assert cli.main(["calc", "--entry", "1000", "--sl", "950"]) == 0
+    assert "avg entry" in capsys.readouterr().out
+    tree = ast.parse(inspect.getsource(cli.main))
+    local = [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and any(a.name == "CONFIG" for a in n.names)]
+    assert not local, "CONFIG must only be imported at module level"

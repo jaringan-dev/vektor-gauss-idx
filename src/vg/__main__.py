@@ -1114,7 +1114,6 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "research":
         from . import research
-        from .config import CONFIG
 
         if args.data_since and args.save:
             print("--data-since is a diagnostic slice of the history: it is never saved to the dashboard snapshot")
@@ -1151,7 +1150,6 @@ def main(argv: list[str] | None = None) -> int:
         except ModuleNotFoundError:
             print('web extra not installed. Run:  pip install -e ".[web]"')
             return 1
-        from .config import CONFIG
         from .web.auth import startup_error
 
         problem = startup_error(args.host, CONFIG.web_password)
