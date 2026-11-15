@@ -1,16 +1,6 @@
-# ~hermes/.hermes/config.yaml on the VPS. No secrets here: keys and the bot token live in ~hermes/.hermes/.env (env.example).
-# Key names follow the Hermes Agent docs as read on 15 Nov 2026; check them with `hermes config` / `hermes doctor` after install,
-# and pick the exact model ids from `hermes model` (free models are renamed often).
-
-model:
-  provider: gemini                     # Google AI Studio free tier (GOOGLE_API_KEY). Free-tier prompts may be used for training.
-  default: gemini-3.6-flash            # <- confirm with `hermes model`
-
-fallback_providers:                    # used for one turn when the primary is rate-limited or errors
-  - provider: openrouter
-    model: nvidia/nemotron-3-ultra-550b-a55b:free
-  - provider: nvidia
-    model: nvidia/nemotron-3-ultra-550b-a55b   # <- confirm the NIM id
+# What is added to ~hermes/.hermes/config.yaml on the VPS (Hermes Agent v0.23.1, installed 15 Nov 2026). No secrets here: keys and
+# the bot token live in ~hermes/.hermes/.env (env.example). The installer writes a long default config; APPEND the two blocks
+# below to it and set the rest with the commands at the bottom (README.md has the full sequence).
 
 mcp_servers:
   vg-ops:                              # src/vg/opsmcp.py: stored data + confirmed actions. The only way the agent touches the app.
@@ -22,7 +12,7 @@ mcp_servers:
     headers:
       X-API-Key: "${IDX_EDGE_API_KEY}"   # a key of its own for the agent, not the EOD's key
     timeout: 60
-    enabled: true                      # set false when the plan drops to 1,000 calls/day (about 6 Dec 2026)
+    enabled: true                      # false until IDX_EDGE_API_KEY is set; false again when the plan drops to 1,000 calls/day
     tools:
       include:
         - status_server
@@ -41,21 +31,21 @@ mcp_servers:
       prompts: false
       resources: false
 
-# No shell, no files, no browser: the two MCP servers above are everything the agent can do.
-# Set per platform with `hermes tools` (Telegram: switch off terminal, file, code_execution, browser, computer_use, cronjob),
-# and keep them off everywhere:
-agent:
-  disabled_toolsets: [terminal, file, code_execution, browser, computer_use, cronjob]
+fallback_providers:                    # used for one turn when the primary is rate-limited or errors
+  - provider: openrouter
+    model: nvidia/nemotron-3-ultra-550b-a55b:free   # confirm with `hermes fallback add` once the key is in place
 
-approvals:
-  mode: manual                         # nothing should ever ask, since there is no terminal; if something does, it is a person's call
-
-unauthorized_dm_behavior: ignore       # only TELEGRAM_ALLOWED_USERS may talk to the bot; no pairing codes for strangers
-
-memory:
-  write_approval: true
-skills:
-  write_approval: true
-
-terminal:
-  cwd: /home/hermes/vg-agent           # holds AGENTS.md only
+# ---- set with commands, not by hand ----
+#   hermes config set model.provider gemini            # Google AI Studio free tier; free-tier prompts may be used for training
+#   hermes config set model.default gemini-3.8-flash   # confirm with `hermes model`; free models are renamed often
+#   hermes config unset model.base_url
+#   hermes config set terminal.cwd /home/hermes/vg-agent
+#   hermes config set memory.write_approval true
+#   hermes config set skills.write_approval true
+#   hermes config set approvals.mode manual
+#
+# No shell, no files, no browser, no web: on Telegram only skills, todo, memory, session_search, clarify and the two MCP servers stay.
+#   hermes tools disable --platform telegram web browser terminal file code_execution vision image_gen tts delegation cronjob \
+#       computer_use connections
+#
+# Strangers: with TELEGRAM_ALLOWED_USERS set, Hermes ignores everyone else by default (no pairing codes are sent).

@@ -29,15 +29,20 @@ Kerjakan di luar jendela EOD (19:15-21:30 WIB).
 3. User agen: `sudo adduser --disabled-password --gecos "" hermes`, lalu
    `sudo install -m 440 deploy/hermes/sudoers-hermes /etc/sudoers.d/hermes && sudo visudo -c`.
    Uji: `sudo -u hermes sudo -n -u ubuntu /home/ubuntu/vektor-gauss/scripts/ops_mcp.sh < /dev/null` harus keluar tanpa galat izin.
-4. Hermes (sebagai `hermes`): `curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --skip-browser --skip-computer-use`.
-5. Konfigurasi: salin `config.yaml.example` ke `~hermes/.hermes/config.yaml`, `SOUL.md` ke `~hermes/.hermes/SOUL.md`, `AGENTS.md`
-   ke `~hermes/vg-agent/AGENTS.md`, dan folder `skills/vektor-gauss/` ke `~hermes/.hermes/skills/vektor-gauss/` (empat skill:
-   `vg-cek-eod`, `vg-analisa-saham`, `vg-evaluasi-pola`, `vg-kuota-feed`). Pilih id model dari `hermes model`. Matikan toolset terminal/file/code/browser untuk Telegram
-   lewat `hermes tools`.
-6. Rahasia: pemilik mengisi `~hermes/.hermes/.env` sendiri dari `env.example` (`chmod 600`).
-7. Bot yang sama dengan digest: matikan dulu gateway Hermes lain yang memakai token ini (di PC: `hermes gateway stop`).
-8. Layanan: `sudo hermes gateway install --system` dengan user `hermes`, lalu batasi memorinya:
-   `sudo systemctl edit hermes-gateway` -> `[Service]` `MemoryMax=700M` `Restart=always`. Jalankan `hermes mcp test`.
+4. Hermes (sebagai `hermes`, tanpa sudo): unduh `https://hermes-agent.nousresearch.com/install.sh`, lalu
+   `bash install.sh --non-interactive --skip-browser --skip-computer-use`.
+5. Berkas agen (dari `ubuntu`, karena `hermes` tidak bisa membaca repo): `AGENTS.md` ke `~hermes/vg-agent/` dan `~hermes/.hermes/`,
+   `SOUL.md` ke `~hermes/.hermes/SOUL.md`, folder `skills/vektor-gauss/` ke `~hermes/.hermes/skills/vektor-gauss/` (empat skill:
+   `vg-cek-eod`, `vg-analisa-saham`, `vg-evaluasi-pola`, `vg-kuota-feed`). Ulangi langkah ini setiap kali berkasnya berubah.
+6. Konfigurasi: tambahkan blok di `config.yaml.example` ke `~hermes/.hermes/config.yaml` dan jalankan perintah di bagian bawahnya.
+   Periksa: `hermes mcp test vg-ops` harus menemukan 19 tool; `hermes tools list --platform telegram` tidak boleh menampilkan
+   terminal, file, code_execution, browser, atau web sebagai aktif.
+7. Rahasia: pemilik mengisi `~hermes/.hermes/.env` sendiri dari `env.example` (berkas sudah `chmod 600`), lalu mengubah
+   `mcp_servers.idx-edge.enabled` menjadi `true`.
+8. Bot yang sama dengan digest: matikan dulu gateway Hermes lain yang memakai token ini (di PC: `hermes gateway stop`).
+9. Layanan (sudah terpasang, belum dinyalakan): `sudo hermes gateway install --system --run-as-user hermes --no-start-now`, batas
+   memori di `/etc/systemd/system/hermes-gateway-*.service.d/vg-limits.conf` (`MemoryMax=700M`). Nyalakan setelah langkah 7 dan 8:
+   `sudo systemctl enable --now hermes-gateway-7944f2ae`; log: `journalctl -u hermes-gateway-7944f2ae -f`.
 
 ## Uji setelah pasang
 
