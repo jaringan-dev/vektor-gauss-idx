@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}Retail Flow — Vektor Gauss{% endblock %}
+
+{% block content %}
+<div class="panel">
+  <h2>📊 Retail Flow Watchlist</h2>
+  <p class="note">Non-retail flow contrarian: retail selling = buy/watch, retail buying = avoid. Last 15 days.</p>
+
+  {% if error %}
+  <div class="answer notice" role="status">{{ error }}</div>
+  {% else %}
+  <div class="wl-group">
+    <h3>🔍 Watchlist - retail selling heavily <span class="count">({{ retail_wl_n }})</span></h3>
+    <ul class="ccards">
+      {% for r in retail_wl %}
+      <li class="ccard"><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a>
+        <span class="sub">
+          Retail buy: Rp{{ "%.0f"|format(r.retail_buy or 0) }}<br>
+          Retail sell: Rp{{ "%.0f"|format(r.retail_sell or 0) }}<br>
+          Net retail: <span class="ev ev-sell">{{ "%.0f"|format(r.net_retail or 0) }}</span>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  {% if retail_avoid_n %}
+  <div class="wl-group">
+    <h3>🚫 Avoid - retail buying heavily <span class="count">({{ retail_avoid_n }})</span></h3>
+    <ul class="ccards">
+      {% for r in retail_avoid %}
+      <li class="ccard"><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a>
+        <span class="sub">
+          Retail buy: Rp{{ "%.0f"|format(r.retail_buy or 0) }}<br>
+          Retail sell: Rp{{ "%.0f"|format(r.retail_sell or 0) }}<br>
+          Net retail: <span class="ev ev-buy">{{ "%.0f"|format(r.net_retail or 0) }}</span>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if not retail_wl_n and not retail_avoid_n %}
+  <p class="note">No retail-flow signal this session.</p>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -107,6 +107,9 @@ _NAV = [
         {"key": "stalker", "label": "Broker stalker", "href": "/stalker", "icon": "🕵️"},
         {"key": "inventory", "label": "Broker inventory", "href": "/inventory", "icon": "📦"},
     ]},
+    {"title": "Retail flow", "items": [
+        {"key": "retail_flow", "label": "Retail flow watchlist", "href": "/retail-flow", "icon": "📊"},
+    ]},
     {"title": "Data", "items": [
         {"key": "calendar", "label": "Exchange calendar", "href": "/calendar", "icon": "📅"},
         {"key": "health", "label": "System health", "href": "/health", "icon": "⚙️"},
