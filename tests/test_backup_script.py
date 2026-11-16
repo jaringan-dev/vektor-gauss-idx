@@ -41,11 +41,22 @@ def test_eod_refreshes_the_edge_inference_snapshot_last_and_never_blocks_or_fail
     assert i < text.index('-n "${VG_HEALTHCHECK_URL:-}"') and i < text.index("----- done")   # inside the run, before the ping and the "done" line
 
 
-def test_sunday_block_also_refreshes_the_stop_target_snapshot_without_ever_failing_eod():
-    text = (ROOT / "scripts" / "eod.sh").read_text(encoding="utf-8")
-    sunday = text[text.index('-eq 7 ]'):text.index("vg digest || true")]
+def test_weekly_script_refreshes_the_stop_target_snapshot_without_ever_failing():
+    # The Sunday jobs moved out of eod.sh (the Sunday EOD is now skipped: the exchange is closed) into scripts/weekly.sh.
+    sunday = (ROOT / "scripts" / "weekly.sh").read_text(encoding="utf-8")
     assert "backup.sh" in sunday and "vg risk-eval --save" in sunday
-    assert "nice -n 10 timeout 2400 vg risk-eval --save > /dev/null || echo" in sunday   # low priority, bounded and best-effort: it can neither hold EOD up nor abort it
+    assert "nice -n 10 timeout 2400 vg risk-eval --save > /dev/null || echo" in sunday   # low priority, bounded and best-effort
     assert sunday.index("backup.sh") < sunday.index("risk-eval")            # the backup is never delayed by it
     assert "nice -n 10 timeout 2400 vg research --save > /dev/null || echo" in sunday and sunday.index("risk-eval") < sunday.index("vg research")
     assert "|| true" not in sunday.split("vg research --save", 1)[1].split("\n", 1)[0]                  # bounded and best-effort, like risk-eval
+    assert "-eq 7 ]" not in (ROOT / "scripts" / "eod.sh").read_text(encoding="utf-8")     # eod.sh no longer carries the Sunday block
+
+
+def test_eod_is_skipped_on_non_trading_days_but_still_pings_and_weekly_runs_on_sunday():
+    eod = (ROOT / "scripts" / "eod.sh").read_text(encoding="utf-8")
+    guard = (ROOT / "scripts" / "_trading_day_guard.sh").read_text(encoding="utf-8")
+    assert "_trading_day_guard.sh" in eod and eod.index("_trading_day_guard.sh") < eod.index("vg init-db")   # before any collector
+    assert "! vg is-trading-day" in guard and "VG_EOD_FORCE" in guard and "!= shadow" in guard and "exit 0" in guard
+    assert "VG_HEALTHCHECK_URL" in guard                                   # the outside monitor still hears from the machine
+    cron = (ROOT / "deploy" / "vps" / "crontab").read_text(encoding="utf-8")
+    assert "scripts/weekly.sh" in cron and "20 19 * * 7" in cron

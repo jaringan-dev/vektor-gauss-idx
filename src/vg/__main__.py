@@ -251,6 +251,9 @@ def build_parser() -> argparse.ArgumentParser:
     rt.add_argument("--flush-seconds", type=float, default=10.0, help="how often the minute buckets are written to the database")
     rt.add_argument("--dry-run", action="store_true", help="connect and count, write nothing (no database rows, no run_log)")
 
+    itd = sub.add_parser("is-trading-day", help="exit 0 if the date is an exchange session day (weekday, not a holiday), 1 if not; used by scripts/eod.sh")
+    itd.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="default: today in Jakarta")
+
     ffc = sub.add_parser("collect-free-float",
                          help="real free float per issuer from the monthly registry reports (LBRE) announced on IDX -> free_float_monthly")
     ffw = ffc.add_mutually_exclusive_group()
@@ -966,6 +969,16 @@ def main(argv: list[str] | None = None) -> int:
         from . import tradeflow as _tradeflow
 
         return _tradeflow.record(max_seconds=args.max_seconds, flush_seconds=args.flush_seconds, dry_run=args.dry_run)
+
+    if args.cmd == "is-trading-day":
+        from datetime import date as _date, datetime as _dt
+
+        from . import tradeflow as _tradeflow
+
+        day = _date.fromisoformat(args.date) if args.date else _dt.now(_tradeflow.WIB).date()
+        yes = _tradeflow.is_trading_day(day)
+        print(f"{day} {'is a trading day' if yes else 'is not a trading day (weekend or exchange holiday)'}")
+        return 0 if yes else 1
 
     if args.cmd == "remind-verify":
         from . import reminder as _reminder

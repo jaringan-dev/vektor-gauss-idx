@@ -65,7 +65,7 @@ def test_q_is_corrected_over_every_pattern_and_horizon_together_and_never_lowers
 
 def test_liquid_scope_drops_the_illiquid_rows():
     days = _days(5)
-    rows = {5: [("A", days[0], True, 2, 0.1, 0.01, 0.2, 0.05), ("A", days[1], False, 3, 0.3, 0.02, 0.4, 0.06)]}
+    rows = {5: [("A", days[0], True, 2, 0.1, 0.01, 0.2, 0.05, 0.12, 0.03), ("A", days[1], False, 3, 0.3, 0.02, 0.4, 0.06, 0.31, 0.04)]}
     assert sum(ei.arrays(days, rows, scope="all")["A"][5]["n"]) == 5
     assert sum(ei.arrays(days, rows, scope="liquid")["A"][5]["n"]) == 2
 
@@ -107,3 +107,20 @@ def test_the_floor_is_thirty_independent_blocks_so_120_signal_days_are_not_teste
     out = ei.analyze(days, {"SHORT": {5: short}, "LONG": {5: _series(days, 0.02, 0.05, 2, 9, cost=0.004)}}, reps=100)
     assert out["SHORT"][5]["verdict"] == ei.THIN and out["SHORT"][5]["gross"]["p"] is None
     assert out["LONG"][5]["gross"]["p"] is not None
+
+
+def test_liquid_scope_is_measured_against_the_liquid_market_not_the_all_stocks_average():
+    days = _days(5)
+    rows = {5: [("A", days[0], True, 2, 0.10, 0.01, 0.20, 0.05, 0.16, 0.01)]}     # vs all: 0.10; vs liquid peers: 0.16 (market 0.05 -> 0.01)
+    allp, liqp = ei.arrays(days, rows, scope="all")["A"][5], ei.arrays(days, rows, scope="liquid")["A"][5]
+    assert allp["g"][0] == pytest.approx(0.10) and allp["mk"][0] == pytest.approx(0.05)
+    assert liqp["g"][0] == pytest.approx(0.16) and liqp["mk"][0] == pytest.approx(0.01)
+    assert liqp["r"][0] == allp["r"][0] and liqp["c"][0] == allp["c"][0]            # the raw return and the cost do not change
+
+
+def test_sql_builds_the_liquid_benchmark_from_stored_rows_only():
+    sql = ei._sql(5)
+    assert "lq AS" in sql and "avg(r5)" in sql and "value >= %(liq)s" in sql and "FROM ret2_daily" in sql
+    assert "COALESCE(lq.avg_r, m.ret2_h5_all)" in sql                              # a day with no liquid stock falls back to the whole market
+    assert "LEFT JOIN lq ON lq.session_date = e.session_date" in sql
+    assert "vektorgauss" not in sql.lower() and "feed" not in sql.lower()          # database only: no feed call, no quota

@@ -7,6 +7,8 @@
 #   VG_HOME             repo checkout with .venv + .env   (default: parent of this script)
 #   VG_EOD_WINDOW_DAYS  rolling backfill window            (default: 5)
 #   VG_LOCK            flock path to guard overlap         (default: /tmp/vg-eod.lock)
+#   VG_EOD_FORCE        1 = run the full sequence even on a weekend/exchange holiday (by hand). Default: those days are skipped
+#                       (`vg is-trading-day`, scripts/_trading_day_guard.sh). Holiday list: src/vg/tradeflow.py.
 #   VG_HEALTHCHECK_URL  healthchecks.io ping URL (optional) — "is the whole machine/
 #                       cron still alive" dead-man's-switch. Empty/unset = skipped.
 #                       See README.md "Uptime monitoring" for setup.
@@ -37,11 +39,34 @@ BACK=$(date -d "$TODAY -${WINDOW} days" +%F)
 MODE="${VG_EOD_MODE:-full}"
 feed() { if [ "$MODE" = shadow ]; then echo "-- shadow: skipped (feed step): $*"; return 0; fi; "$@"; }
 
+# Trading-day guard: weekends and exchange holidays are skipped here (weekly jobs: scripts/weekly.sh). VG_EOD_FORCE=1 overrides.
+. "$(dirname "${BASH_SOURCE[0]}")/_trading_day_guard.sh"
+
 notify() {
   # Best-effort Telegram ping (same pattern as backup.sh). Silent when the token is unset (e.g. during the shadow rehearsal).
   [ -n "${VG_TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${VG_TELEGRAM_CHAT_ID:-}" ] || return 0
   curl -s -m 10 "https://api.telegram.org/bot${VG_TELEGRAM_BOT_TOKEN}/sendMessage" \
     --data-urlencode "chat_id=${VG_TELEGRAM_CHAT_ID}" --data-urlencode "text=$1" >/dev/null 2>&1 || true
+}
+
+# run_or_alert <label> <cmd...>: jalankan perintah; kalau gagal, telurkan ke log + kirim Telegram (bukan diam-diam).
+# usage: run_or_alert "<nama langkah>" vg collect-x ...
+run_or_alert() {
+  local step="$1" out rc detail
+  shift
+  echo "==> $step ..."
+  out=$("$@" 2>&1)
+  rc=$?
+  if [ $rc -ne 0 ]; then
+    echo "!! EOD $TODAY — ${step} GAGAL" >&2
+    echo "$out" | grep -Ei 'http|fail|error|403|401|500|timeout|gagal' | head -n 3 >&2
+    if [ -n "${VG_TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${VG_TELEGRAM_CHAT_ID:-}" ]; then
+      detail=$(echo "$out" | grep -Ei 'http|fail|error|403|401|500|timeout|gagal' | head -n 1)
+      notify "🔴 ${step} gagal malam ini: ${detail:-hasil gagal}"
+    fi
+    return 1
+  fi
+  return 0
 }
 
 # Relay pre-check. Where the machine is a datacenter VPS, IDX is reached through the home PC (VG_IDX_PROXY=socks5h://127.0.0.1:1080 opened
@@ -66,15 +91,15 @@ echo "-- window $BACK .. $TODAY --"
 # Apply db/schema.sql first. It is idempotent (CREATE/ALTER ... IF NOT EXISTS) and is how a deploy that adds a column
 # (e.g. the signal_components broker-scoring columns) reaches the database; without it `compute` would fail on INSERT.
 vg init-db || echo "!! init-db failed - compute may fail on a missing column"
-vg collect-price       --backfill "$BACK" "$TODAY"
-vg collect-index       --backfill "$BACK" "$TODAY"
+run_or_alert "IDX stock price"    vg collect-price       --backfill "$BACK" "$TODAY"
+run_or_alert "IDX index summary" vg collect-index       --backfill "$BACK" "$TODAY"
 # Cloudflare-free fallback: gap-fill watchlist+holdings OHLCV+foreign flow from the
 # VG feed (Tier 3) so a 403 on the IDX price feed above never starves the pipeline.
 # Never overwrites Tier-0 rows; also confirms trading days so `compute` can still run.
 feed vg collect-price-history --universe || true
-vg collect-disclosure  --backfill "$BACK" "$TODAY"
+run_or_alert "IDX disclosure"    vg collect-disclosure  --backfill "$BACK" "$TODAY"
 vg parse-disclosure    # Phase B: catch up on anything unparsed (cheap — usually 0-15/day)
-vg collect-halts       --backfill "$BACK" "$TODAY"
+run_or_alert "IDX halts"            vg collect-halts       --backfill "$BACK" "$TODAY"
 # Real free float from the issuers' monthly registry reports (LBRE), for FLOAT2-ASING-PADAT. Before compute, so a report announced
 # today can be used tonight. Announcements already stored are skipped; busy days (5th-12th of a month) ~200 PDFs. Best-effort.
 vg collect-free-float --recent 10 || true
@@ -86,7 +111,7 @@ vg detect-ca
 GATE_OK=1
 vg quality-gate || GATE_OK=0
 if [ "$GATE_OK" -eq 1 ]; then
-vg compute             --backfill "$BACK" "$TODAY"   # pass 1 — produces the radar candidates
+run_or_alert "compute (pass 1)" vg compute --backfill "$BACK" "$TODAY"   # pass 1 — produces the radar candidates
 else
   echo "!! quality gate BLOCKED — skipping compute (both passes); fix the inputs, then re-run"
 fi
@@ -111,7 +136,9 @@ T_DONE=$SECONDS
 # 214-326 pages a day, and a capped day cannot be compared. ~+500 calls/day; set back to the default once decided (CHECKPOINT.md).
 feed vg collect-done-details --watchlist-only --max-pages 400 || true
 echo "-- order-flow harvest took $((SECONDS - T_DONE))s (budget ${VG_DONE_BUDGET_MINUTES:-15} min) --"
-[ "$GATE_OK" -eq 1 ] && { vg compute --backfill "$BACK" "$TODAY" || true; }   # pass 2 — broker signals land
+if [ "$GATE_OK" -eq 1 ]; then
+  run_or_alert "compute (pass 2)" vg compute --backfill "$BACK" "$TODAY"
+fi
 # Broker inventory (~80 td cum net per broker) for watchlist+holdings — historical
 # feed data for the Transaction/Inventory/Compare charts. Best-effort, Tier 3.
 feed vg collect-broker-inventory --universe || true
@@ -138,15 +165,6 @@ fi
 if [ "$(date +%u)" -eq 1 ]; then
   echo "-- Monday: weekly eval --"
   vg digest --weekly || true
-fi
-
-if [ "$(date +%u)" -eq 7 ] && [ "$MODE" != shadow ]; then
-  echo "-- Sunday: backup if due (encrypted pg_dump + new raw files -> GitHub Releases; also tried every morning by status.sh) --"
-  bash "$VG_HOME/scripts/backup.sh" --if-due || true
-  echo "-- Sunday: refresh the stop/target test shown at /risk-test (~10-15 min since the 13 Nov 2026 audit: exit kinds, MAE/MFE, inference; bounded, best-effort) --"
-  nice -n 10 timeout 2400 vg risk-eval --save > /dev/null || echo "risk-eval FAILED or timed out (the page keeps the previous snapshot)"
-  echo "-- Sunday: refresh the edge analysis shown at /research (~5 min since the 13 Nov 2026 audit: sector + momentum adjusted edge on indexed temp tables; bounded, best-effort) --"
-  nice -n 10 timeout 2400 vg research --save > /dev/null || echo "research FAILED or timed out (the page keeps the previous snapshot)"
 fi
 
 vg digest || true

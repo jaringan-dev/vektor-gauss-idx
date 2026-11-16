@@ -70,7 +70,13 @@ def non_trading_days() -> frozenset[date]:
                 extra.add(date.fromisoformat(part.strip()))
     return NON_TRADING_DAYS | extra
 
-OPEN_AT = time(8, 50)             # the recorder may start this early and waits for the market
+def is_trading_day(day: date) -> bool:
+    """True on a weekday that is not an exchange holiday (the same rule the recorder uses). `scripts/eod.sh` asks this via
+    `vg is-trading-day`, so the nightly run is skipped on weekends and holidays."""
+    return day.weekday() < 5 and day not in non_trading_days()
+
+
+OPEN_AT = time(8, 50)           # the recorder may start this early and waits for the market
 CLOSE_AT = time(16, 5)            # pre-closing runs to 16:00; nothing is reported after that
 FLUSH_SECONDS = 10.0
 STALL_SECONDS = 90.0              # the server sends a top-5 about every 5 s: silence this long means a dead connection
@@ -671,7 +677,7 @@ class Recorder:
 
 def _is_session_day(today: date, max_seconds: float | None) -> bool:
     """Open a tape only when the run will record (a smoke test always may): no empty files on weekends and holidays."""
-    return max_seconds is not None or (today.weekday() < 5 and today not in non_trading_days())
+    return max_seconds is not None or is_trading_day(today)
 
 
 def record(*, max_seconds: float | None = None, flush_seconds: float = FLUSH_SECONDS, dry_run: bool = False,

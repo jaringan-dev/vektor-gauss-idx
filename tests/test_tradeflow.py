@@ -747,3 +747,13 @@ def test_no_drop_line_when_the_run_simply_ends_and_the_logger_never_breaks_the_r
 
     rec = w.recorder(flush_seconds=1000, drop_log=broken)
     assert rec.run() == 0 and rec.book.counts.accepted == 4      # logger failed; recording went on (1 live + 3 won back from the snapshot)
+
+
+def test_is_trading_day_is_false_on_weekends_and_listed_holidays_and_true_otherwise(monkeypatch):
+    monkeypatch.delenv("VG_EXTRA_NON_TRADING_DAYS", raising=False)
+    assert tradeflow.is_trading_day(date(2026, 11, 13))                 # a Friday
+    assert not tradeflow.is_trading_day(date(2026, 11, 14))             # Saturday
+    assert not tradeflow.is_trading_day(date(2026, 11, 15))             # Sunday
+    assert not tradeflow.is_trading_day(date(2026, 12, 25))             # Friday, exchange holiday
+    monkeypatch.setenv("VG_EXTRA_NON_TRADING_DAYS", "2026-11-16")
+    assert not tradeflow.is_trading_day(date(2026, 11, 16))             # a holiday added later through the environment
