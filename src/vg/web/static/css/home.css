@@ -48,7 +48,28 @@
   .mv-cards { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:4px; }
   .mv-card { flex:0 0 min(78%, 260px); scroll-snap-align:start; }
 }
-
+/* Quick scan: six cluster boxes, aligned in a grid. Each box shows title, count, a one-line description, and up to 8 tickers.
+   4 columns on desktop, 2 on tablet, 1 on phone. */
+.clusters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:12px; }
+.cluster { background:var(--glass); border:1px solid var(--glass-edge); border-radius:var(--r-sm); padding:8px 10px; font-size:12px; min-width:0; }
+.cluster h2 { font-size:13px; margin:0 0 4px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.cluster h2 .note { font-size:11px; color:var(--muted); }
+.cluster p { margin:0 0 6px; font-size:11px; line-height:1.4; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; }
+.cluster ul.ccards { margin:0 0 6px; padding-left:16px; }
+.cluster li.ccard { margin-bottom:3px; display:flex; flex-wrap:wrap; gap:4px; align-items:baseline; }
+.cluster li.ccard a { font-weight:600; min-width:44px; color:var(--fg); text-decoration:none; }
+.cluster li.ccard .sub { font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cluster .ev { font-size:10px; }
+@media (max-width:1100px) {
+  .clusters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:560px) {
+  .clusters { grid-template-columns:repeat(1,minmax(0,1fr)); }
+  .cluster { font-size:11px; padding:6px 8px; }
+  .cluster h2 { font-size:12px; }
+  .cluster p { font-size:10px; }
+  .cluster li.ccard { font-size:11px; }
+}
 .pagehead h1 { font-size:17px; margin:0 0 8px; }
 .home-panel { padding:10px 12px; margin-bottom:12px; }
 .home-panel h2 { font-size:14px; margin:0 0 6px; }

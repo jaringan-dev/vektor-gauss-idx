@@ -106,6 +106,13 @@
           {% if on %}<a class="note" href="{{ clear }}#stocks">clear</a> <span class="note">· full list below ↓</span>
           {% elif v.clusters['n_' ~ key] %}<a class="note" href="/retail-flow#{{ key }}">see all</a>{% endif %}
         </h2>
+        {% set desc = {'agree': 'More agreeing signs today',
+                      'warn': 'Strongest selling pressure first',
+                      'surge': 'Biggest jump in traded value',
+                      'net': 'Net buying as share of value',
+                      'retail_wl': 'Retail selling = watchlist (buy stocks)',
+                      'retail_avoid': 'Retail buying = avoid stocks'}[key] %}
+        <p>{{ desc }}</p>
         {% if items %}
         <ul class="ccards">
           {% for r in items[:8] %}
