@@ -6,8 +6,12 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 VG_HOME=/home/ubuntu/vektor-gauss
 
-# 19:15 every day (like the PC task; the rolling window refills weekends/holidays). eod.sh waits up to 30 min for the home relay.
+# 19:15 every day, but eod.sh itself skips weekends and exchange holidays (`vg is-trading-day`; a Sunday still runs the weekly jobs).
+# It waits up to 30 min for the home relay on a trading day.
 15 19 * * *   /bin/bash $VG_HOME/scripts/eod.sh >> /home/ubuntu/eod.log 2>&1
+# 0 */4 * * *   /bin/bash $VG_HOME/scripts/monitor_eod_progress.sh >> /home/ubuntu/monitor_progress.log 2>&1
+# 19:20 Sundays: weekly jobs (backup if due, /risk-test and /research refresh) that used to ride on the Sunday EOD
+20 19 * * 7   /bin/bash $VG_HOME/scripts/weekly.sh >> /home/ubuntu/weekly.log 2>&1
 # 08:00 morning status to Telegram (+ the weekly backup when it is due)
 0 8 * * *     /bin/bash $VG_HOME/scripts/status.sh morning >> /home/ubuntu/status.log 2>&1
 # 08:55 weekdays: running-trade recorder (ends by itself ~16:05; skips exchange holidays on its own: src/vg/tradeflow.py)
