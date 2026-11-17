@@ -75,9 +75,12 @@ def test_eod_runs_the_gate_before_compute_and_guards_both_compute_passes():
     text = "\n".join(lines)
     assert "vg quality-gate || GATE_OK=0" in text
     gate = text.index("vg quality-gate")
-    first = text.index('vg compute             --backfill "$BACK" "$TODAY"')
+    first = text.index('run_or_alert "compute (pass 1)" vg compute --backfill "$BACK" "$TODAY"')
     assert gate < first
-    assert '[ "$GATE_OK" -eq 1 ] && { vg compute --backfill' in text          # pass 2 is guarded too
+    # Both passes sit directly inside `if [ "$GATE_OK" -eq 1 ]; then` (16 Nov 2026: run_or_alert alerts on a failed compute).
+    for i, ln in enumerate(lines):
+        if re.search(r"\bvg compute(?![\w-])", ln):
+            assert lines[i - 1] == 'if [ "$GATE_OK" -eq 1 ]; then', f"unguarded compute: {ln}"
     assert len(re.findall(r"\bvg compute(?![\w-])", text)) == 2                # no unguarded third compute (`vg compute-adj` is another command)
 
 
@@ -111,5 +114,5 @@ def test_eod_checks_brokers_after_the_collection_and_only_when_the_feed_ran():
     text = "\n".join(lines)
     assert "feed vg quality-gate --broker || true" in text                     # `feed` = skipped in the shadow rehearsal
     assert text.index("feed vg collect-broker-summary --full") < text.index("feed vg quality-gate --broker")
-    assert text.index("feed vg quality-gate --broker") < text.index('[ "$GATE_OK" -eq 1 ] && { vg compute --backfill')
+    assert text.index("feed vg quality-gate --broker") < text.index('run_or_alert "compute (pass 2)" vg compute --backfill')
     assert "vg quality-gate || GATE_OK=0" in text                              # the pre-compute gate is unchanged

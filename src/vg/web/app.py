@@ -349,6 +349,37 @@ def home(q: str = "", view: str = "", liquid: str = "0", wl: str = "0", sort: st
     return _render("home.html", ctx)
 
 
+@app.get("/retail-flow", response_class=HTMLResponse)
+def retail_flow() -> HTMLResponse:
+    """Dedicated page for the retail-flow watchlist (retail selling = watch, retail buying = avoid)."""
+    from datetime import date
+    from . import home as homemod
+    from ..db import connect
+    from . import watchlist as watchlistmod
+
+    ctx: dict = {
+        "active_page": "retail_flow",
+        "error": None,
+        "session_date": date.today().isoformat(),
+        "retail_wl": [],
+        "retail_avoid": [],
+        "retail_wl_n": 0,
+        "retail_avoid_n": 0,
+    }
+    try:
+        sd = date.today()
+        raw = homemod.load(sd)
+        ctx["retail_wl"] = raw.get("retail_wl", [])
+        ctx["retail_avoid"] = raw.get("retail_avoid", [])
+        ctx["retail_wl_n"] = len(ctx["retail_wl"])
+        ctx["retail_avoid_n"] = len(ctx["retail_avoid"])
+        ctx["session_date"] = raw.get("session_date", sd)
+    except Exception as exc:  # noqa: BLE001
+        ctx["error"] = f"{type(exc).__name__}: {exc}"
+
+    return _render("retail_flow.html", ctx)
+
+
 @app.get("/today", response_class=HTMLResponse)
 def today(request: Request, fresh: bool = False) -> HTMLResponse:
     ctx: dict = {"active_page": "today", "error": None, "v": None, "empty": False, "computed_at": None, "cache_hit": False,

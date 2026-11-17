@@ -25,3 +25,9 @@ Thumbs.db
 
 # OneDrive/Drive sync scratch folder
 .tmp.driveupload/
+
+# Run-time output on the VPS app folder (logs, generated watchlists, one-off check scripts)
+/*.log
+scripts/trading_watchlist*.txt
+/check_*.py
+/analyze_*.py
