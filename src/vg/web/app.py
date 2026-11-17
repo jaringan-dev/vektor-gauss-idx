@@ -1193,6 +1193,13 @@ def stock_detail(ticker: str, capital: float | None = None, risk_pct: float | No
             return _render("stock.html", ctx, status_code=404)
         rp = min(max(risk_pct, 0.1), 5.0)
         ctx["risk_pct"] = rp
+        # The same 15-session retail flow as /retail-flow and the boxes on / (retailflow.one), on its own: a failure only hides that panel.
+        try:
+            rraw = _ANALYSIS_CACHE.get_or_compute(("rf-one", t), lambda: retailflowmod.load_one(t))[0]
+            ctx["rfo"] = retailflowmod.one(rraw, t)
+            ctx["rf_status_short"] = retail_research.status(_retail_test())
+        except Exception as exc:  # noqa: BLE001
+            ctx["rfo"], ctx["rfo_error"] = None, type(exc).__name__
         balance = capital * 1_000_000 if capital and capital > 0 else None
         targets = tuple(sorted({*risk.R_MULTIPLES, CONFIG.target_r}))       # 1R-3R plus the digest's own target
         ctx["v"] = stockmod.build_view(raw, _track_by_tag(), balance=balance, risk_pct=rp / 100, fee=CONFIG.fee_pct,

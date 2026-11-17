@@ -60,6 +60,8 @@
 .cluster li.ccard a { font-weight:600; min-width:44px; color:var(--fg); text-decoration:none; }
 .cluster li.ccard .sub { font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cluster .ev { font-size:10px; }
+/* last close and today's change, right-aligned on the ticker line of every card */
+.ccard .px { margin-left:auto; font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--fg); }
 /* Boxes in one grid row are the same height; the "how to read" line (p.foot) sits at the bottom of each, shown in full. */
 .cluster { display:flex; flex-direction:column; }
 .cluster p.foot { margin:auto 0 0; padding-top:6px; border-top:1px dashed var(--glass-edge); font-size:11px; line-height:1.45;

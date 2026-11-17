@@ -105,6 +105,10 @@ run_or_alert "IDX halts"            vg collect-halts       --backfill "$BACK" "$
 vg collect-free-float --recent 10 || true
 # Official HSC list (one IDX page, whole history; dashboard risk badge only, nothing computed reads it). Best-effort.
 vg collect-hsc || true
+# Corporate-action schedule from KSEI (dividends, rights, bonus; one request, ~3 s, no feed quota). EVERY trading day since 17 Nov 2026:
+# it used to run on the 1st-5th of the month only, so actions announced after the 5th (KSEI adds a few a day) were missing for up to
+# four weeks (0 upcoming ex-dates stored on 17 Nov, 11 after a catch-up) and compute-adj below missed their factors. Best-effort.
+vg collect-corpactions --year "$(date +%Y)" || true
 vg detect-ca
 # Quality gate (ARSITEKTUR-DATA-v1 K4): if today's inputs are broken (price gap, OHLC violations) compute
 # would turn them into wrong signals that eval later scores. A BLOCK finding skips compute and alerts.
@@ -156,11 +160,6 @@ vg paper-update        # open/resolve FLOAT-ASING-PADAT / TIKET-BESAR-AKUM paper
 # KSEI's monthly ownership file appears a few days after month-end, on a day we cannot predict. Ask every day until last month's
 # file is stored; once it is, this is a no-op (no download). Best-effort and idempotent.
 vg collect-ownership --pending || true
-if [ "$(date +%-d)" -le 5 ]; then
-  echo "-- monthly: corp actions --"
-  vg collect-corpactions --year "$(date +%Y)"
-  vg detect-ca
-fi
 
 if [ "$(date +%u)" -eq 1 ]; then
   echo "-- Monday: weekly eval --"

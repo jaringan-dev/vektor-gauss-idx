@@ -37,9 +37,11 @@ DAILY = (
     ("compute", "signal compute", True),
     ("backfill_outcomes", "signal outcomes", False),
 )
-# (phase, label, warn after days, bad after days). Run in the weekly / monthly slot of eod.sh.
+# (phase, label, warn after days, bad after days). Not part of the per-session check above (a failed run here never blocks a session).
+# Corporate actions run every trading day since 17 Nov 2026 (were 1st-5th of the month, with a 10-day warning that therefore fired every
+# month from about the 15th): 4 days covers a weekend plus a holiday, 10 days a long holiday break.
 PERIODIC = (
-    ("collect_corpactions", "corporate actions", 10, 30),
+    ("collect_corpactions", "corporate actions", 4, 10),
 )
 GOOD = ("ok", "no_data")
 STILL_DUE_UNTIL = time(20, 30)       # the nightly job is done well before this

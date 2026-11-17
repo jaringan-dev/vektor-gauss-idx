@@ -130,6 +130,26 @@
       {{ chart(v.charts.band, v.charts.band_m) }}
     </div>
     {% endif %}
+    {#- The same numbers as /retail-flow and the Non-retail flow / Retail flow boxes on / (retailflow.one). -#}
+    {% if rfo %}{% set q = rfo.row %}
+    <div class="panel" id="retail-flow">
+      <h2>Retail flow, last {{ rfo.n_sessions }} sessions <span class="note">{{ rfo.start.strftime('%d %b') }} to {{ rfo.end.strftime('%d %b %Y') }}</span></h2>
+      <p class="note">{% if rfo.side %}<b>On the {{ rfo.title }} list</b> (<a href="/retail-flow#{{ rfo.side }}">see the list</a>).
+        {% else %}<b>Not on either list</b>: {{ rfo.why }} (<a href="/retail-flow">see the lists</a>).{% endif %}
+        Same retail brokers, window and rules as the front page and the Retail flow page; descriptive only ({{ rf_status_short }}).</p>
+      <section class="grid kpis">
+        <div class="kpi"><div class="k">Retail net</div><div class="v {{ q.cls }}">{{ q.net_t }}</div>
+          <div class="s">bought {{ q.rb_t }} · sold {{ q.rs_t }}</div></div>
+        <div class="kpi"><div class="k">Share of traded value</div><div class="v {{ q.cls }}">{{ q.share_t }}</div>
+          <div class="s">of {{ q.val_t }} traded · {{ 'sold' if q.net < 0 else 'bought' }} on balance on {{ q.sold_days if q.net < 0 else q.bought_days }} of {{ q.n }} sessions</div></div>
+        <div class="kpi"><div class="k">Price before → now</div><div class="v {{ q.chg_cls }}">{{ q.chg_t }}</div>
+          <div class="s">{{ q.px_before_t }} → {{ q.px_now_t }} · today {{ q.day_t }}</div></div>
+        <div class="kpi"><div class="k">Retail average price</div><div class="v">{{ q.avg_buy_t }} / {{ q.avg_sell_t }}</div>
+          <div class="s">buy / sell · now vs retail avg {{ 'sell' if q.net < 0 else 'buy' }}: <span class="{{ q.vs_cls }}">{{ q.vs_avg_t }}</span></div></div>
+      </section>
+    </div>
+    {% elif rfo_error %}<div class="panel" id="retail-flow"><h2>Retail flow</h2><p class="note">Could not be read ({{ rfo_error }}); the rest of the page is unaffected.</p></div>
+    {% endif %}
     {% if v.charts.groups %}
     <div class="panel" id="groups">
       <h2>Who is buying and selling? {{ term('group_flow', 'Net flow by group') }} per day</h2>

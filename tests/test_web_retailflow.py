@@ -14,11 +14,11 @@ B = 1e9
 
 
 def raw_row(ticker, rb, rs, val, n=15, sold=8, last=None, last_day=END, bought=None, rbv=None, rsv=None,
-            px_before=None, px_now=None, chg=None):
+            px_before=None, px_now=None, chg=None, px_prev=None):
     return {"ticker": ticker, "n": n, "rb": rb, "rs": rs, "val": val, "sold_days": sold,
             "bought_days": n - sold if bought is None else bought,
             "last_net": (rb - rs) / n if last is None else last, "last_day": last_day,
-            "rbv": rbv, "rsv": rsv, "px_before": px_before, "px_now": px_now, "chg": chg}
+            "rbv": rbv, "rsv": rsv, "px_before": px_before, "px_now": px_now, "chg": chg, "px_prev": px_prev}
 
 
 def raw(*rows):
@@ -97,11 +97,11 @@ def test_load_takes_exchange_sessions_sums_per_stock_and_only_selects():
     from decimal import Decimal
 
     cur = _Cur([(d,) for d in reversed(DAYS)], [("AAAA", 15, Decimal(1), Decimal(2), Decimal(30), 9, 6, Decimal(-1), END,
-                                                  Decimal(10), Decimal(20), Decimal(100), Decimal(90), Decimal("-0.1"))])
+                                                  Decimal(10), Decimal(20), Decimal(100), Decimal(90), Decimal("-0.1"), Decimal(95))])
     out = rf.load(cur, END)
     assert out["days"] == DAYS and out["rows"][0] == {"ticker": "AAAA", "n": 15, "rb": 1.0, "rs": 2.0, "val": 30.0, "sold_days": 9, "bought_days": 6,
                                                       "last_net": -1.0, "last_day": END, "rbv": 10.0, "rsv": 20.0,
-                                                      "px_before": 100.0, "px_now": 90.0, "chg": -0.1}
+                                                      "px_before": 100.0, "px_now": 90.0, "chg": -0.1, "px_prev": 95.0}
     (s1, p1), (s2, p2) = cur.log
     assert p1 == {"d": END, "w": rf.WINDOW} and "LIMIT %(w)s" in s1                         # sessions, not calendar days
     assert set(p2["ret"]) == set(RETAIL_BROKERS) and p2["days"] == DAYS and (p2["start"], p2["end"]) == (DAYS[0], DAYS[-1])
@@ -112,12 +112,13 @@ def test_load_takes_exchange_sessions_sums_per_stock_and_only_selects():
 
 
 def test_prices_around_the_window_and_the_retail_average_prices():
-    v = rf.build(raw(raw_row("SELL", 10 * B, 40 * B, 300 * B, rbv=2e6, rsv=8e6, px_before=5600, px_now=5500, chg=-0.0179),
+    v = rf.build(raw(raw_row("SELL", 10 * B, 40 * B, 300 * B, rbv=2e6, rsv=8e6, px_before=5600, px_now=5500, chg=-0.0179, px_prev=5600),
                      raw_row("BUYS", 60 * B, 20 * B, 400 * B, rbv=30e6, rsv=10e6, px_before=1800, px_now=2100, chg=0.1667),
                      raw_row("NOPX", 0, 60 * B, 600 * B)))
     s, b = {r["ticker"]: r for r in v["sell"]}, v["buy"][0]
     assert (s["SELL"]["px_before_t"], s["SELL"]["px_now_t"]) == ("5,600", "5,500")
     assert s["SELL"]["chg_t"] == "-1.8%" and s["SELL"]["chg_cls"] == "neg"
+    assert (s["SELL"]["day_t"], s["SELL"]["day_cls"]) == ("-1.8%", "neg") and s["NOPX"]["day_t"] == "n/a"   # today: 5,500 vs 5,600
     assert (s["SELL"]["avg_buy_t"], s["SELL"]["avg_sell_t"]) == ("5,000", "5,000")       # 10B / 2M shares, 40B / 8M shares
     assert s["SELL"]["vs_avg_t"] == "+10.0%" and s["SELL"]["vs_cls"] == "pos"             # selling list: now vs the retail SELL average
     assert (b["avg_buy_t"], b["avg_sell_t"], b["vs_avg_t"]) == ("2,000", "2,000", "+5.0%")  # buying list: now vs the retail BUY average
@@ -202,7 +203,7 @@ def test_home_says_when_the_retail_boxes_could_not_be_read(client, monkeypatch):
 def test_foreign_boxes_use_the_same_rules_and_order_as_the_retail_boxes():
     from vg.web import foreignflow as ff
 
-    rows = [{"ticker": "BIGB", "net": 120 * B, "val": 5000 * B, "n": 5, "chg5": 0.021},     # +2.4%: listed by the Rp50B rule
+    rows = [{"ticker": "BIGB", "net": 120 * B, "val": 5000 * B, "n": 5, "chg5": 0.021, "close": 3100, "prev": 3000},  # Rp50B rule
             {"ticker": "SHRB", "net": 8 * B, "val": 100 * B, "n": 5, "chg5": -0.01},         # +8%: share rule
             {"ticker": "MIDB", "net": 3 * B, "val": 300 * B, "n": 5, "chg5": None},          # +1%, Rp3B: neither
             {"ticker": "SELL", "net": -70 * B, "val": 900 * B, "n": 5, "chg5": -0.05},
@@ -211,6 +212,8 @@ def test_foreign_boxes_use_the_same_rules_and_order_as_the_retail_boxes():
     assert [r["ticker"] for r in v["buy"]] == ["BIGB", "SHRB"] and [r["ticker"] for r in v["sell"]] == ["SELL"]
     assert (v["n_buy"], v["n_sell"], v["n_sessions"]) == (2, 1, 5)
     assert v["buy"][0]["net_t"] == "+120.0B" and v["buy"][0]["share_t"] == "+2.4%" and v["buy"][0]["chg5_t"] == "+2.1%"
+    assert (v["buy"][0]["px_t"], v["buy"][0]["day_t"], v["buy"][0]["day_cls"]) == ("3,100", "+3.3%", "pos")
+    assert (v["buy"][1]["px_t"], v["buy"][1]["day_t"]) == ("n/a", "n/a")                  # no price row: shown as n/a, never a crash
     assert ff.build({"days": [], "rows": []})["buy"] == []
 
 
@@ -219,9 +222,9 @@ def test_foreign_load_reads_five_price_sessions_and_only_selects():
 
     from vg.web import foreignflow as ff
 
-    cur = _Cur([(d,) for d in reversed(DAYS[:5])], [("AAAA", Decimal(5), Decimal(100), 5, Decimal("0.01"))])
+    cur = _Cur([(d,) for d in reversed(DAYS[:5])], [("AAAA", Decimal(5), Decimal(100), 5, Decimal("0.01"), Decimal(110), Decimal(100))])
     out = ff.load(cur, DAYS[4])
-    assert out == {"days": DAYS[:5], "rows": [{"ticker": "AAAA", "net": 5.0, "val": 100.0, "n": 5, "chg5": 0.01}]}
+    assert out == {"days": DAYS[:5], "rows": [{"ticker": "AAAA", "net": 5.0, "val": 100.0, "n": 5, "chg5": 0.01, "close": 110.0, "prev": 100.0}]}
     assert all(s.lstrip().upper().startswith("SELECT") for s, _p in cur.log) and "nff_w1" in cur.log[1][0]
 
 
@@ -230,11 +233,34 @@ def test_home_shows_the_foreign_boxes_and_says_when_they_could_not_be_read(clien
     from vg.web import home
 
     webapp._HOME_CACHE.clear()
-    fr = {"days": DAYS[:5], "rows": [{"ticker": "BIGB", "net": 120 * B, "val": 5000 * B, "n": 5, "chg5": 0.021}]}
+    fr = {"days": DAYS[:5], "rows": [{"ticker": "BIGB", "net": 120 * B, "val": 5000 * B, "n": 5, "chg5": 0.021, "close": 3100, "prev": 3000}]}
     monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": _page_raw(), "retail_error": None, "foreign": fr, "foreign_error": None})
     t = client.get("/").text
     assert "Foreign net buy" in t and "BIGB" in t and "+120.0B net" in t and 'href="/screener?sort=foreign_1w&amp;dir=desc"' in t
+    assert '<span class="px">3,100 <span class="pos">+3.3%</span></span>' in t                 # last close + today's change on the card
     assert "No stock where the foreign net reached" in t                                   # the selling side is empty
     webapp._HOME_CACHE.clear()
     monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": None, "retail_error": None, "foreign": None, "foreign_error": "UndefinedColumn"})
     assert "Foreign flow could not be read (UndefinedColumn)" in client.get("/").text
+
+
+# ---- one stock (the stock page panel) ------------------------------------------------------------------------------------------
+
+def test_one_stock_is_judged_by_the_same_rules_as_the_lists():
+    r = raw(raw_row("BBCA", 2300 * B, 3117 * B, 17700 * B, sold=10, rbv=448e6, rsv=602e6, px_before=4900, px_now=5500, chg=0.122, px_prev=5450),
+            raw_row("MIDL", 100 * B, 140 * B, 2000 * B), raw_row("THIN", 0, 50 * B, 100 * B, n=9), raw_row("TINY", 0, 5 * B, 10 * B))
+    o = rf.one(r, "BBCA")
+    assert o["side"] == "sell" and o["why"] is None and o["title"].startswith("Non-retail flow")
+    assert o["row"]["net_t"] == "-817.0B" and o["row"]["by"] == "rupiah" and o["row"]["px_now_t"] == "5,500" and o["row"]["day_t"] == "+0.9%"
+    assert rf.one(r, "MIDL")["side"] is None and "below 5% of traded value" in rf.one(r, "MIDL")["why"]
+    assert "only 9 of the 15 sessions" in rf.one(r, "THIN")["why"] and "traded less than Rp1.0B" in rf.one(r, "TINY")["why"]
+    assert rf.one(r, "NONE") is None and rf.one({"days": [], "rows": []}, "BBCA") is None
+    assert [x["ticker"] for x in rf.build(r)["sell"]] == ["BBCA"]                       # the lists agree with the panel
+
+
+def test_load_one_filters_the_query_to_one_stock():
+    cur = _Cur([(d,) for d in reversed(DAYS)], [])
+    rf.load(cur, None, "BBCA")
+    assert cur.log[1][1]["tk"] == "BBCA" and "%(tk)s::text IS NULL OR f.ticker = %(tk)s::text" in cur.log[1][0]
+    rf.load(cur, None)
+    assert cur.log[3][1]["tk"] is None                                                   # the lists: no filter

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from vg.web import app as webapp  # noqa: E402
 from vg.web import freshness, narrative  # noqa: E402
 from vg.web import stock as stockmod  # noqa: E402
+
 from ._assets import inline_assets  # noqa: E402
 
 LATEST = date(2026, 11, 3)
@@ -106,8 +107,14 @@ def client(monkeypatch):
         broker_counts={d: 190 for d in days}, ksei_month_end=date(2026, 9, 30)))
     monkeypatch.setattr(webapp, "_eval_version", lambda: ("ts", 1))
     monkeypatch.setattr(webapp, "_track_by_tag", lambda: TRACK)
+    # The retail-flow panel and its weekly test read the database: nothing unless a test supplies it (never the real tables).
+    monkeypatch.setattr(webapp.retailflowmod, "load_one", lambda t: {"days": [], "rows": []})
+    monkeypatch.setattr(webapp.retail_research, "load_snapshot", lambda: None)
     webapp._STRIP_CACHE.clear()
     webapp._EVAL_CACHE.clear()
+    webapp._ANALYSIS_CACHE.clear()
+    webapp._RETAIL_TEST_CACHE.clear()
+    webapp._STOCK_CACHE.clear()
     return TestClient(webapp.app)
 
 
@@ -686,3 +693,31 @@ def test_corp_detail_shows_a_bare_cash_dividend_as_rupiah_and_leaves_ratios_alon
     assert corp_detail("stock_dividend", "5", "1") == "1"
     assert corp_detail("rights", "5 : 1", None) == "5 : 1"
     assert corp_detail("cash_dividend", None, None) == ""
+
+
+def test_stock_page_shows_the_same_retail_flow_as_the_lists(client, monkeypatch):
+    from .test_web_retailflow import DAYS, B, raw_row
+
+    monkeypatch.setattr(stockmod, "load", lambda t: _raw() if t == "BBCA" else None)
+    monkeypatch.setattr(webapp.retailflowmod, "load_one", lambda t: {"days": DAYS, "rows": [
+        raw_row("BBCA", 2300 * B, 3117 * B, 17700 * B, sold=10, rbv=448e6, rsv=602e6, px_before=4900, px_now=5500, chg=0.122, px_prev=5450)]})
+    t = client.get("/stock/BBCA").text
+    for needle in ('id="retail-flow"', "Retail flow, last 15 sessions", "On the Non-retail flow (retail net selling) list",
+                   'href="/retail-flow#sell"', "-817.0B", "4,900 → 5,500", "today +0.9%", "tested: no edge"):
+        assert needle in t, needle
+
+
+def test_stock_page_says_why_a_stock_is_not_on_either_list_and_survives_a_failure(client, monkeypatch):
+    from .test_web_retailflow import DAYS, B, raw_row
+
+    monkeypatch.setattr(stockmod, "load", lambda t: _raw() if t == "BBCA" else None)
+    monkeypatch.setattr(webapp.retailflowmod, "load_one", lambda t: {"days": DAYS, "rows": [raw_row("BBCA", 100 * B, 140 * B, 2000 * B)]})
+    assert "Not on either list</b>: the retail net is below 5% of traded value" in client.get("/stock/BBCA").text
+    webapp._ANALYSIS_CACHE.clear()
+
+    def boom(t):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(webapp.retailflowmod, "load_one", boom)
+    t = client.get("/stock/BBCA").text
+    assert "Retail flow</h2><p class=\"note\">Could not be read (RuntimeError)" in t and "Risk plan" in t

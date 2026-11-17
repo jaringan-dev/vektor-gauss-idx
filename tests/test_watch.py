@@ -79,7 +79,7 @@ def test_no_session_is_a_warning_not_a_crash():
     assert watch.assess(watch.WatchInputs(now=EVENING, session=None))[0][0] == "warn"
 
 
-@pytest.mark.parametrize(("days", "level"), [(3, None), (11, "warn"), (31, "bad")])
+@pytest.mark.parametrize(("days", "level"), [(3, None), (5, "warn"), (11, "bad")])   # daily on trading days since 17 Nov 2026
 def test_periodic_collectors_age(days, level):
     inp = inputs(ok={"collect_corpactions": EVENING.date() - timedelta(days=days)})
     rest = [c for c in watch.assess(inp) if c[1].startswith("Collector:")]

@@ -56,7 +56,7 @@ ORDER BY session_date DESC LIMIT %(w)s
 """
 
 _FLOW_SQL = """
-SELECT a.*, pf.prev AS px_before, pl.close AS px_now, ch.chg
+SELECT a.*, pf.prev AS px_before, pl.close AS px_now, ch.chg, pl.prev AS px_prev
 FROM (
   SELECT ticker, count(*) AS n, sum(rb) AS rb, sum(rs) AS rs, sum(val) AS val,
          count(*) FILTER (WHERE rb < rs) AS sold_days, count(*) FILTER (WHERE rb > rs) AS bought_days,
@@ -70,7 +70,7 @@ FROM (
            COALESCE(sum(f.sell_vol) FILTER (WHERE f.broker_code = ANY(%(ret)s)), 0) AS rsv,
            COALESCE(sum(f.buy_val), 0) AS val
     FROM broker_flows_full f
-    WHERE f.session_date = ANY(%(days)s)
+    WHERE f.session_date = ANY(%(days)s) AND (%(tk)s::text IS NULL OR f.ticker = %(tk)s::text)
     GROUP BY f.ticker, f.session_date
   ) day
   GROUP BY ticker
@@ -86,15 +86,16 @@ def _num(v):
     return float(v) if isinstance(v, Decimal) else v
 
 
-def load(cur, upto: date | None = None) -> dict:
-    """Raw per-stock sums over the last WINDOW sessions on or before `upto` (None = the newest stored). READ-ONLY, two SELECTs."""
+def load(cur, upto: date | None = None, ticker: str | None = None) -> dict:
+    """Raw per-stock sums over the last WINDOW sessions on or before `upto` (None = the newest stored); `ticker` limits it to one
+    stock (the stock page). READ-ONLY, two SELECTs."""
     cur.execute(_SESSIONS_SQL, {"d": upto, "w": WINDOW})
     days = sorted(r[0] for r in cur.fetchall())
     if not days:
         return {"days": [], "rows": []}
-    cur.execute(_FLOW_SQL, {"ret": sorted(RETAIL_BROKERS), "days": days, "start": days[0], "end": days[-1]})
+    cur.execute(_FLOW_SQL, {"ret": sorted(RETAIL_BROKERS), "days": days, "start": days[0], "end": days[-1], "tk": ticker})
     cols = ("ticker", "n", "rb", "rs", "val", "sold_days", "bought_days", "last_net", "last_day", "rbv", "rsv",
-            "px_before", "px_now", "chg")
+            "px_before", "px_now", "chg", "px_prev")
     rows = [{k: _num(v) for k, v in zip(cols, r, strict=True)} for r in cur.fetchall()]
     return {"days": days, "rows": rows}
 
@@ -105,6 +106,38 @@ def load_latest() -> dict:
 
     with connect() as conn, conn.cursor() as cur:
         return load(cur, None)
+
+
+def load_one(ticker: str) -> dict:
+    """`load` for one stock on its own connection (the stock page)."""
+    from ..db import connect
+
+    with connect() as conn, conn.cursor() as cur:
+        return load(cur, None, ticker)
+
+
+def one(raw: dict, ticker: str) -> dict | None:
+    """Pure. One stock's retail flow for its own page, judged by `build` itself so the stock page and /retail-flow cannot disagree:
+    {"side": "sell" | "buy" | None, "why": text when not listed, "row": the same fields as a list row, window facts}. None when the
+    broker table has no row for the stock in the window."""
+    days = raw.get("days") or []
+    r = next((x for x in raw.get("rows") or [] if x["ticker"] == ticker), None)
+    if not days or r is None:
+        return None
+    v = build({"days": days, "rows": [r]})
+    side = "sell" if v["sell"] else "buy" if v["buy"] else None
+    row = (v["sell"] or v["buy"] or [None])[0] or _row(r, days[-1])
+    need = min(MIN_SESSIONS, len(days))
+    if side:
+        why = None
+    elif r["n"] < need:
+        why = f"broker data on only {int(r['n'])} of the {len(days)} sessions (needs {need})"
+    elif not r["val"] or r["val"] / r["n"] < MIN_AVG_VALUE:
+        why = f"traded less than {rp(MIN_AVG_VALUE)} a session on average"
+    else:
+        why = f"the retail net is below {fmt.pct_plain(MIN_SHARE, 0)} of traded value and below {rp(MIN_NET_IDR)}"
+    return {"side": side, "why": why, "row": row, "start": days[0], "end": days[-1], "n_sessions": len(days),
+            "title": {"sell": "Non-retail flow (retail net selling)", "buy": "Retail flow (retail net buying)"}.get(side)}
 
 
 def idr_short(x: float | None) -> str:
@@ -145,6 +178,8 @@ def _row(r: dict, end: date) -> dict:
         # day's close / reference price (IDX resets the reference price on a split or rights issue, so a corporate action inside the
         # window does not show as a jump); the retail brokers' average prices; the last close against the average of THIS side
         "px_before_t": _price(r.get("px_before")), "px_now_t": _price(r.get("px_now")),
+        # the last session alone: close against IDX's reference price (yesterday's close, reset on a corporate action)
+        "day_t": fmt.pct(_vs(r.get("px_now"), r.get("px_prev")), 1), "day_cls": fmt.signcls(_vs(r.get("px_now"), r.get("px_prev"))),
         "chg": r.get("chg"), "chg_t": fmt.pct(r.get("chg"), 1), "chg_cls": fmt.signcls(r.get("chg")),
         "avg_buy_t": _price(r["rb"] / r["rbv"] if r.get("rbv") else None),
         "avg_sell_t": _price(r["rs"] / r["rsv"] if r.get("rsv") else None),

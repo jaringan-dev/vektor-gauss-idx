@@ -22,8 +22,9 @@ from .retailflow import BOX_MAX, MIN_AVG_VALUE, MIN_NET_IDR, MIN_SHARE, idr_shor
 WINDOW = 5                    # sessions in nff_w1
 
 _SQL = """
-SELECT sc.ticker, sc.nff_w1, w.val, w.n, sc.price_chg_5d
+SELECT sc.ticker, sc.nff_w1, w.val, w.n, sc.price_chg_5d, pb.close, pb.prev
 FROM signal_components sc
+LEFT JOIN price_bars pb ON pb.ticker = sc.ticker AND pb.session_date = sc.session_date
 JOIN (SELECT ticker, sum(value) AS val, count(*) AS n FROM price_bars
       WHERE session_date = ANY(%(days)s) AND value > 0 GROUP BY ticker) w ON w.ticker = sc.ticker
 WHERE sc.session_date = %(d)s AND sc.nff_w1 IS NOT NULL
@@ -42,8 +43,15 @@ def load(cur, session_date: date) -> dict:
     if not days:
         return {"days": [], "rows": []}
     cur.execute(_SQL, {"d": session_date, "days": days})
-    rows = [{"ticker": t, "net": _num(net), "val": _num(val), "n": int(n), "chg5": _num(chg)} for t, net, val, n, chg in cur.fetchall()]
+    rows = [{"ticker": t, "net": _num(net), "val": _num(val), "n": int(n), "chg5": _num(chg), "close": _num(c), "prev": _num(p)}
+            for t, net, val, n, chg, c, p in cur.fetchall()]
     return {"days": days, "rows": rows}
+
+
+def _day(r: dict) -> float | None:
+    """The session's change: close against IDX's reference price (yesterday's close, reset on a corporate action)."""
+    c, p = r.get("close"), r.get("prev")
+    return c / p - 1 if c and p else None
 
 
 def build(raw: dict, n: int = BOX_MAX) -> dict:
@@ -56,7 +64,9 @@ def build(raw: dict, n: int = BOX_MAX) -> dict:
         if abs(share) < MIN_SHARE and abs(r["net"]) < MIN_NET_IDR:
             continue
         row = {"ticker": r["ticker"], "net": r["net"], "share": share, "net_t": idr_short(r["net"]), "share_t": fmt.pct(share, 1),
-               "chg5_t": fmt.pct(r["chg5"], 1) if r["chg5"] is not None else "n/a"}
+               "chg5_t": fmt.pct(r["chg5"], 1) if r["chg5"] is not None else "n/a",
+               "px_t": fmt.price(r.get("close")) if r.get("close") else "n/a",
+               "day_t": fmt.pct(_day(r), 1), "day_cls": fmt.signcls(_day(r))}
         (buy if r["net"] > 0 else sell).append(row)
     buy.sort(key=lambda x: (-x["net"], x["ticker"]))
     sell.sort(key=lambda x: (x["net"], x["ticker"]))

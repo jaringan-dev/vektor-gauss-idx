@@ -83,5 +83,6 @@ def test_the_command_and_the_eod_wiring(monkeypatch, capsys):
     eod = (Path(__file__).resolve().parents[1] / "scripts" / "eod.sh").read_text(encoding="utf-8")
     assert "vg collect-ownership --pending || true" in eod
     assert "vg collect-ownership --latest" not in eod                          # the old once-a-month call is gone
-    monthly = eod[eod.index('-le 5 ]'):eod.index("fi", eod.index('-le 5 ]'))]
-    assert "collect-corpactions" in monthly and "detect-ca" in monthly         # corporate actions stay monthly
+    # corporate actions: every trading day since 17 Nov 2026, before detect-ca and long before compute-adj rebuilds the factors
+    assert '-le 5 ]' not in eod and 'vg collect-corpactions --year "$(date +%Y)" || true' in eod
+    assert eod.index("vg collect-corpactions") < eod.index("vg detect-ca") < eod.index("vg compute-adj")
