@@ -1,53 +1,68 @@
 {% extends "base.html" %}
+{% from "_macros.html" import ticker, db_error, disclaimer %}
+{% block title %}Retail flow — Vektor Gauss{% endblock %}
+{% block subtitle %}Retail flow{% endblock %}
 
-{% block title %}Retail Flow — Vektor Gauss{% endblock %}
+{% macro board(rows, side, word) %}
+  {% if rows %}
+  <table class="cards" role="table" aria-label="Retail net {{ word }}">
+    <thead role="rowgroup">
+      <tr role="row"><th scope="col" role="columnheader" style="text-align:left">Stock</th>
+        <th scope="col" role="columnheader">Retail net</th><th scope="col" role="columnheader">Share of value</th>
+        <th scope="col" role="columnheader" title="Sessions on which the retail brokers {{ word }} more than they {{ 'bought' if side == 'sell' else 'sold' }}">{{ word|capitalize }} on balance</th>
+        <th scope="col" role="columnheader">Last session</th>
+        <th scope="col" role="columnheader">Retail bought</th><th scope="col" role="columnheader">Retail sold</th>
+        <th scope="col" role="columnheader">Traded value</th></tr>
+    </thead>
+    <tbody role="rowgroup">
+      {% for r in rows %}
+      <tr role="row">
+        <td role="cell" class="key" style="text-align:left">{{ ticker(r.ticker) }}</td>
+        <td role="cell" data-label="Retail net" class="{{ r.cls }}">{{ r.net_t }}</td>
+        <td role="cell" data-label="Share of value" class="{{ r.cls }}">{{ r.share_t }}</td>
+        <td role="cell" data-label="{{ word|capitalize }} on balance">{{ r.sold_days if side == 'sell' else r.bought_days }} of {{ r.n }}</td>
+        <td role="cell" data-label="Last session" class="{{ r.last_cls }}">{{ r.last_t }}{% if r.last_stale %} <span class="note" title="No broker table for this stock on the newest session">({{ r.last_day.strftime('%d %b') }})</span>{% endif %}</td>
+        <td role="cell" data-label="Retail bought">{{ r.rb_t }}</td>
+        <td role="cell" data-label="Retail sold">{{ r.rs_t }}</td>
+        <td role="cell" data-label="Traded value">{{ r.val_t }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="note">No stock where the retail brokers' net {{ word }} reached {{ v.min_share_t }} of traded value.</p>{% endif %}
+{% endmacro %}
 
 {% block content %}
-<div class="panel">
-  <h2>📊 Retail Flow Watchlist</h2>
-  <p class="note">Non-retail flow contrarian: retail selling = buy/watch, retail buying = avoid. Last 15 days.</p>
-
   {% if error %}
-  <div class="answer notice" role="status">{{ error }}</div>
+    {{ db_error(error) }}
+  {% elif not v.end %}
+    <div class="panel"><h2>No broker data</h2><p class="note">The complete broker table is empty. Run the nightly collection first.</p></div>
   {% else %}
-  {% if retail_wl_n or retail_avoid_n %}
-  <div class="wl-group">
-    <h3>🔍 Watchlist - retail selling heavily <span class="count">({{ retail_wl_n }})</span></h3>
-    <ul class="ccards">
-      {% for r in retail_wl %}
-      <li class="ccard"><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a>
-        <span class="sub">
-          <span class="date">{{ r.date }}</span><br>
-          Retail buy: <span class="buy">Rp{{ "%.2f"|format(r.retail_buy or 0) }}</span><br>
-          Retail sell: <span class="sell">Rp{{ "%.2f"|format(r.retail_sell or 0) }}</span><br>
-          Net retail: <span class="ev ev-sell">Rp{{ "%.2f"|format(r.net_retail or 0) }}</span>
-        </span>
-      </li>
-      {% endfor %}
-    </ul>
-  </div>
+    <div class="answer"><span class="q">Where were the retail brokers net buyers or net sellers?</span>
+      Over the last {{ v.n_sessions }} sessions ({{ v.start.strftime('%d %b') }} to {{ v.end.strftime('%d %b %Y') }}), what the retail-app brokers bought and sold
+      in each stock, and their net as a share of everything traded in it. It shows who traded, not why, and not what happens next.</div>
 
-  {% if retail_avoid_n %}
-  <div class="wl-group">
-    <h3>🚫 Avoid - retail buying heavily <span class="count">({{ retail_avoid_n }})</span></h3>
-    <ul class="ccards">
-      {% for r in retail_avoid %}
-      <li class="ccard"><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a>
-        <span class="sub">
-          <span class="date">{{ r.date }}</span><br>
-          Retail buy: <span class="buy">Rp{{ "%.2f"|format(r.retail_buy or 0) }}</span><br>
-          Retail sell: <span class="sell">Rp{{ "%.2f"|format(r.retail_sell or 0) }}</span><br>
-          Net retail: <span class="ev ev-buy">Rp{{ "%.2f"|format(r.net_retail or 0) }}</span>
-        </span>
-      </li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
+    <div class="panel">
+      <p class="note">Retail brokers (a heuristic list; one broker serves many kinds of clients): YP Mirae, XL Stockbit, XC Ajaib, PD Indo Premier, AG Kiwoom, CP KB Valbury.
+        A stock is listed when the retail net is at least {{ v.min_share_t }} of its traded value, it traded at least {{ v.min_value_t }} a session on average,
+        and it has a complete broker table on at least {{ [v.min_sessions, v.n_sessions]|min }} of the {{ v.n_sessions }} sessions.
+        {{ v.n_stocks }} stocks have data; {{ v.small }} traded too little and {{ v.thin }} have too few sessions.</p>
+      <p class="note"><b>Not tested.</b> A common reading is contrarian (retail selling while others absorb it). Whether that is followed by a better
+        return than the market has not been measured on this data yet, so nothing here is scored or counted as evidence.</p>
+      <p class="note">Sort by:
+        {% if v.sort == 'share' %}<b>share of value</b>{% else %}<a href="?sort=share">share of value</a>{% endif %} ·
+        {% if v.sort == 'rp' %}<b>rupiah net</b>{% else %}<a href="?sort=rp">rupiah net</a>{% endif %}</p>
+    </div>
 
-  {% else %}
-  <p class="note">No retail-flow signal this session.</p>
+    <div class="panel" id="sell">
+      <h2>Retail net selling <span class="note">{{ v.n_sell }}</span></h2>
+      {{ board(v.sell, 'sell', 'sold') }}
+    </div>
+
+    <div class="panel" id="buy">
+      <h2>Retail net buying <span class="note">{{ v.n_buy }}</span></h2>
+      {{ board(v.buy, 'buy', 'bought') }}
+    </div>
   {% endif %}
-  {% endif %}
-</div>
+  {{ disclaimer() }}
 {% endblock %}

@@ -1,0 +1,164 @@
+"""Retail flow (retailflow.py, `/retail-flow`, the two retail boxes on `/`). No database: the loader is fed a fake cursor."""
+
+from datetime import date, timedelta
+
+import pytest
+
+from vg.sources.vektorgauss import RETAIL_BROKERS
+from vg.web import narrative
+from vg.web import retailflow as rf
+
+DAYS = [date(2026, 10, 27) + timedelta(days=i) for i in range(21) if (date(2026, 10, 27) + timedelta(days=i)).weekday() < 5][:15]
+END = DAYS[-1]
+B = 1e9
+
+
+def raw_row(ticker, rb, rs, val, n=15, sold=8, last=None, last_day=END, bought=None):
+    return {"ticker": ticker, "n": n, "rb": rb, "rs": rs, "val": val, "sold_days": sold,
+            "bought_days": n - sold if bought is None else bought,
+            "last_net": (rb - rs) / n if last is None else last, "last_day": last_day}
+
+
+def raw(*rows):
+    return {"days": DAYS, "rows": list(rows)}
+
+
+def test_a_stock_is_listed_by_its_retail_net_as_a_share_of_traded_value_on_the_right_side():
+    v = rf.build(raw(raw_row("SELL", 10 * B, 40 * B, 300 * B),     # -30B of 300B = -10%
+                     raw_row("BUYS", 60 * B, 20 * B, 400 * B),     # +40B of 400B = +10%
+                     raw_row("FLAT", 50 * B, 45 * B, 500 * B)))    # +1%: below 5%, listed nowhere
+    assert [r["ticker"] for r in v["sell"]] == ["SELL"] and [r["ticker"] for r in v["buy"]] == ["BUYS"]
+    s = v["sell"][0]
+    assert s["share"] == pytest.approx(-0.10) and s["share_t"] == "-10.0%" and s["net_t"] == "-30.0B" and s["cls"] == "neg"
+    assert (s["rb_t"], s["rs_t"], s["val_t"]) == ("Rp10.0B", "Rp40.0B", "Rp300.0B")
+    assert (v["n_sell"], v["n_buy"], v["n_stocks"], v["start"], v["end"], v["n_sessions"]) == (1, 1, 3, DAYS[0], END, 15)
+
+
+def test_the_lists_are_sorted_strongest_first_by_share_or_by_rupiah_and_never_cut():
+    rows = [raw_row("BIGC", 100 * B, 250 * B, 3000 * B),      # -150B, -5%
+            raw_row("SMAL", 1 * B, 9 * B, 20 * B),            # -8B, -40%
+            *[raw_row(f"T{i:03d}", 0, (6 + i) * B, 100 * B) for i in range(20)]]
+    by_share = rf.build(raw(*rows))
+    assert by_share["sell"][0]["ticker"] == "SMAL" and by_share["n_sell"] == 22 == len(by_share["sell"])   # the full list, not 8
+    by_rp = rf.build(raw(*rows), "rp")
+    assert by_rp["sell"][0]["ticker"] == "BIGC" and by_rp["sort"] == "rp"
+    assert rf.build(raw(*rows), "nonsense")["sort"] == "share"
+    box = rf.boxes(by_share)
+    assert len(box["sell"]) == rf.BOX_MAX and box["n_sell"] == 22                                         # the box says how many exist
+
+
+def test_thin_and_small_stocks_are_counted_but_not_listed():
+    v = rf.build(raw(raw_row("THIN", 0, 50 * B, 100 * B, n=9),                 # data on 9 of 15 sessions
+                     raw_row("TINY", 0, 5 * B, 10 * B),                        # Rp0.67B a session on average
+                     raw_row("NONE", 0, 0, 0)))
+    assert (v["sell"], v["buy"], v["thin"], v["small"]) == ([], [], 1, 2)
+
+
+def test_a_short_history_lowers_the_session_requirement_and_an_empty_table_shows_nothing():
+    short = {"days": DAYS[:4], "rows": [raw_row("NEWS", 0, 50 * B, 100 * B, n=4, last_day=DAYS[3])]}
+    assert [r["ticker"] for r in rf.build(short)["sell"]] == ["NEWS"]
+    empty = rf.build({"days": [], "rows": []})
+    assert empty["end"] is None and empty["sell"] == [] and rf.text_lines(empty) == ["No broker table stored yet."]
+
+
+def test_last_session_is_marked_when_the_stock_has_no_table_on_the_newest_day():
+    v = rf.build(raw(raw_row("GAPS", 0, 50 * B, 100 * B, n=12, last=-2 * B, last_day=DAYS[-3])))
+    r = v["sell"][0]
+    assert r["last_stale"] and r["last_t"] == "-2.0B" and r["last_day"] == DAYS[-3]
+
+
+class _Cur:
+    def __init__(self, sessions, rows):
+        self.sessions, self.rows, self.log = sessions, rows, []
+
+    def execute(self, sql, params=None):
+        self.log.append((sql, params))
+        self._out = self.sessions if "SELECT DISTINCT session_date" in sql else self.rows
+
+    def fetchall(self):
+        return self._out
+
+
+def test_load_takes_exchange_sessions_sums_per_stock_and_only_selects():
+    from decimal import Decimal
+
+    cur = _Cur([(d,) for d in reversed(DAYS)], [("AAAA", 15, Decimal(1), Decimal(2), Decimal(30), 9, 6, Decimal(-1), END)])
+    out = rf.load(cur, END)
+    assert out["days"] == DAYS and out["rows"][0] == {"ticker": "AAAA", "n": 15, "rb": 1.0, "rs": 2.0, "val": 30.0, "sold_days": 9, "bought_days": 6,
+                                                      "last_net": -1.0, "last_day": END}
+    (s1, p1), (s2, p2) = cur.log
+    assert p1 == {"d": END, "w": rf.WINDOW} and "LIMIT %(w)s" in s1                         # sessions, not calendar days
+    assert set(p2["ret"]) == set(RETAIL_BROKERS) and p2["days"] == DAYS
+    assert "raw_sha" not in s2                                                              # lineage is not a completeness flag
+    assert all(s.lstrip().upper().startswith("SELECT") for s, _p in cur.log)
+    assert rf.load(_Cur([], []), None) == {"days": [], "rows": []}
+
+
+def test_text_lines_print_both_sides_without_advice_words():
+    v = rf.build(raw(raw_row("SELL", 10 * B, 40 * B, 300 * B), raw_row("BUYS", 60 * B, 20 * B, 400 * B)))
+    text = "\n".join(rf.text_lines(v)).lower()
+    assert "retail net selling (1)" in text and "retail net buying (1)" in text and "not tested" in text
+    assert not any(w in text for w in narrative.FORBIDDEN) and "avoid" not in text
+
+
+# ---- pages -------------------------------------------------------------------------------------------------------
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from .test_web_home import _raw, client  # noqa: F401 — the screener page fixture (stubs every other database read)
+
+
+def _page_raw():
+    return raw(raw_row("SELL", 10 * B, 40 * B, 300 * B), raw_row("BUYS", 60 * B, 20 * B, 400 * B))
+
+
+def test_retail_flow_page_lists_both_sides_with_anchors_and_says_it_is_untested(client, monkeypatch):  # noqa: F811
+    from vg.web import app as webapp
+
+    webapp._ANALYSIS_CACHE.clear()
+    monkeypatch.setattr(rf, "load_latest", _page_raw)
+    t = client.get("/retail-flow").text
+    for needle in ('id="sell"', 'id="buy"', 'href="/stock/SELL"', 'href="/stock/BUYS"', "-10.0%", "+10.0%", "Not tested", "Rp300.0B",
+                   'data-label="Share of value"', "Not investment advice"):
+        assert needle in t, needle
+    low = t.lower()
+    assert not any(w in low for w in narrative.FORBIDDEN) and "avoid" not in low and "watchlist (buy" not in low
+    assert 'href="?sort=rp"' in t and client.get("/retail-flow?sort=rp").status_code == 200
+
+
+def test_retail_flow_page_shows_a_failing_database_and_an_empty_table(client, monkeypatch):  # noqa: F811
+    from vg.web import app as webapp
+
+    def boom():
+        raise RuntimeError("db down")
+
+    webapp._ANALYSIS_CACHE.clear()
+    monkeypatch.setattr(rf, "load_latest", boom)
+    assert "Cannot read the data" in client.get("/retail-flow").text
+    webapp._ANALYSIS_CACHE.clear()
+    monkeypatch.setattr(rf, "load_latest", lambda: {"days": [], "rows": []})
+    assert "No broker data" in client.get("/retail-flow").text
+
+
+def test_home_draws_the_two_retail_boxes_after_the_four_and_links_see_all_to_the_full_page(client, monkeypatch):  # noqa: F811
+    from vg.web import app as webapp
+    from vg.web import home
+
+    webapp._HOME_CACHE.clear()
+    monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": _page_raw(), "retail_error": None})
+    t = client.get("/").text
+    assert t.index("cluster-net") < t.index("cluster-retail-sell") < t.index("cluster-retail-buy")
+    assert 'href="/retail-flow#sell"' in t and 'href="/retail-flow#buy"' in t and 'href="?view=agree#stocks"' not in t.split("cluster-retail")[1]
+    assert "-10.0% of value" in t and "Retail net selling" in t
+    assert "sold on 8 of 15 sessions" in t and "bought on 7 of 15 sessions" in t        # each box counts its own side
+
+
+def test_home_says_when_the_retail_boxes_could_not_be_read(client, monkeypatch):  # noqa: F811
+    from vg.web import app as webapp
+    from vg.web import home
+
+    webapp._HOME_CACHE.clear()
+    monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": None, "retail_error": "UndefinedTable"})
+    t = client.get("/").text
+    assert "Retail flow could not be read (UndefinedTable)" in t and "Stocks — session" in t

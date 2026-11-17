@@ -251,6 +251,10 @@ def build_parser() -> argparse.ArgumentParser:
     rt.add_argument("--flush-seconds", type=float, default=10.0, help="how often the minute buckets are written to the database")
     rt.add_argument("--dry-run", action="store_true", help="connect and count, write nothing (no database rows, no run_log)")
 
+    rfl = sub.add_parser("retail-flow", help="retail brokers' net per stock over the last 15 sessions, as a share of traded value (stored rows only; same as /retail-flow)")
+    rfl.add_argument("--sort", choices=("share", "rp"), default="share", help="strongest first by share of value (default) or by rupiah net")
+    rfl.add_argument("--side", choices=("both", "sell", "buy"), default="both", help="print one side only")
+
     itd = sub.add_parser("is-trading-day", help="exit 0 if the date is an exchange session day (weekday, not a holiday), 1 if not; used by scripts/eod.sh")
     itd.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="default: today in Jakarta")
 
@@ -969,6 +973,13 @@ def main(argv: list[str] | None = None) -> int:
         from . import tradeflow as _tradeflow
 
         return _tradeflow.record(max_seconds=args.max_seconds, flush_seconds=args.flush_seconds, dry_run=args.dry_run)
+
+    if args.cmd == "retail-flow":
+        from .web import retailflow as _rf
+
+        v = _rf.build(_rf.load_latest(), args.sort)
+        print("\n".join(_rf.text_lines(v, ("sell", "buy") if args.side == "both" else (args.side,))))
+        return 0
 
     if args.cmd == "is-trading-day":
         from datetime import date as _date, datetime as _dt

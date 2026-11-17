@@ -29,7 +29,7 @@ from ..config import CONFIG
 from ..db import connect
 from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, watchlist as watchlistmod
-from . import balance as balancemod, inventory as inventorymod, runtrade as runtrademod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
+from . import balance as balancemod, inventory as inventorymod, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from .auth import AuthMiddleware
 from . import status as gate
 from . import pattern as patternmod
@@ -106,9 +106,7 @@ _NAV = [
         {"key": "seasonality", "label": "Seasonality", "href": "/seasonality", "icon": "🗓️"},
         {"key": "stalker", "label": "Broker stalker", "href": "/stalker", "icon": "🕵️"},
         {"key": "inventory", "label": "Broker inventory", "href": "/inventory", "icon": "📦"},
-    ]},
-    {"title": "Retail flow", "items": [
-        {"key": "retail_flow", "label": "Retail flow watchlist", "href": "/retail-flow", "icon": "📊"},
+        {"key": "retail_flow", "label": "Retail flow", "href": "/retail-flow", "icon": "👥"},
     ]},
     {"title": "Data", "items": [
         {"key": "calendar", "label": "Exchange calendar", "href": "/calendar", "icon": "📅"},
@@ -350,34 +348,14 @@ def home(q: str = "", view: str = "", liquid: str = "0", wl: str = "0", sort: st
 
 
 @app.get("/retail-flow", response_class=HTMLResponse)
-def retail_flow() -> HTMLResponse:
-    """Dedicated page for the retail-flow watchlist (retail selling = watch, retail buying = avoid)."""
-    from datetime import date
-    from . import home as homemod
-    from ..db import connect
-    from . import watchlist as watchlistmod
+def retail_flow(sort: str = "") -> HTMLResponse:
+    """The retail-app brokers' net per stock over the last 15 sessions, both sides in full (retailflow.py). Stored rows only."""
+    srt = retailflowmod.clean_sort(sort)
 
-    ctx: dict = {
-        "active_page": "retail_flow",
-        "error": None,
-        "session_date": date.today().isoformat(),
-        "retail_wl": [],
-        "retail_avoid": [],
-        "retail_wl_n": 0,
-        "retail_avoid_n": 0,
-    }
-    try:
-        sd = date.today()
-        raw = homemod.load(sd)
-        ctx["retail_wl"] = raw.get("retail_wl", [])
-        ctx["retail_avoid"] = raw.get("retail_avoid", [])
-        ctx["retail_wl_n"] = len(ctx["retail_wl"])
-        ctx["retail_avoid_n"] = len(ctx["retail_avoid"])
-        ctx["session_date"] = raw.get("session_date", sd)
-    except Exception as exc:  # noqa: BLE001
-        ctx["error"] = f"{type(exc).__name__}: {exc}"
-
-    return _render("retail_flow.html", ctx)
+    def work():
+        raw = _ANALYSIS_CACHE.get_or_compute(("retail-flow",), retailflowmod.load_latest)[0]
+        return retailflowmod.build(raw, srt)
+    return _analysis({"active_page": "retail_flow", "error": None, "v": None}, "retail_flow.html", work)
 
 
 @app.get("/today", response_class=HTMLResponse)

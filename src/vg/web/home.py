@@ -19,7 +19,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlencode
 
-from . import bpi_window, evidence, fmt, glossary, listing, live_scores, patterns
+from . import bpi_window, evidence, fmt, glossary, listing, live_scores, patterns, retailflow
 
 WASH_TAG = "AKUM-NETRAL-WASH"
 # "Accumulation" = any pattern named *-AKUM / AKUM-*. The wash flag is excluded on purpose: its own description says
@@ -32,7 +32,7 @@ ACCUMULATION_TAGS = frozenset(
 # The broker-scoring columns this screen reads. They are created by `vg init-db`; until it has run, each one is
 # selected as NULL so the page still renders (everything shows N/A) instead of failing.
 SCORE_COLS = ("bpi3", "bpi_overlap3", "aggr_haka_share", "aggr_ratio", "aggr_coverage", "retail_div_state")
-CLUSTER_MAX = 8           # cards in each of the two clusters above the table
+CLUSTER_MAX = 8           # cards in each of the four clusters above the table
 NA = "N/A"
 BAR_FULL = 0.5            # a BPI of +/-50 points fills the little bar; larger values are clipped
 
@@ -95,46 +95,15 @@ def load(session_date: date) -> dict:
         for r in rows:
             r["win"] = windows.get(r["ticker"])
             r["pat"] = pats.get(r["ticker"])
-    # ---- retail flow watchlist (broker_flows_full, last 15 days) -------------------------------------------------------------------
-    # watchlist: retail net SELLING heavily (retail buy - sell < 0, i.e. retail is net seller)
-    # avoid_list: retail net BUYING heavily (retail buy - sell > 25B, i.e. retail is net buyer)
-    # NOTE: Only top 8 shown on main page for clarity; full list on /retail-flow
-    retail_wl = []
-    retail_avoid = []
-    try:
-        from ..db import connect
-        ret = ["YP", "XL", "XC", "PD", "AG", "CP"]  # RETAIL_BROKERS
-        with connect() as conn:
-            cur = conn.cursor()
-            cur.execute("""
-                SELECT session_date, ticker,
-                       COALESCE(SUM(CASE WHEN broker_code = ANY(%s) THEN buy_val ELSE 0 END), 0) AS retail_buy,
-                       COALESCE(SUM(CASE WHEN broker_code = ANY(%s) THEN sell_val ELSE 0 END), 0) AS retail_sell,
-                       COALESCE(SUM(buy_val), 0) - COALESCE(SUM(sell_val), 0) AS net_retail
-                FROM broker_flows_full
-                WHERE session_date >= current_date - 15
-                  AND raw_sha IS NOT NULL
-                  AND buy_val IS NOT NULL
-                  AND sell_val IS NOT NULL
-                GROUP BY session_date, ticker
-                ORDER BY session_date DESC
-            """, (ret, ret))
-            for row in cur.fetchall():
-                date, ticker, rb, rs, nr = row
-                net = (rb or 0) - (rs or 0)
-                if net < 0:
-                    retail_wl.append({"ticker": ticker, "date": str(date), "retail_buy": rb, "retail_sell": rs, "net_retail": net, "side": "watch"})
-                elif net > 25_000_000_000:
-                    retail_avoid.append({"ticker": ticker, "date": str(date), "retail_buy": rb, "retail_sell": rs, "net_retail": net, "side": "avoid"})
-    except Exception:
-        pass
-    # Limit to top 8 for main page display (full list on /retail-flow)
-    retail_wl_top = retail_wl[:8]
-    retail_avoid_top = retail_avoid[:8]
-    # ----------------------------------------------------------------------------------------------------------------
+        # Retail flow over the last 15 sessions up to this one (retailflow.py). Last on this connection and on its own: a failure here
+        # only empties the two retail boxes (and says why), never the screener.
+        retail, retail_error = None, None
+        try:
+            retail = retailflow.load(cur, session_date)
+        except Exception as exc:  # noqa: BLE001
+            retail_error = type(exc).__name__
     return {"session_date": session_date, "rows": rows, "columns_present": "bpi3" in have, "last_scored": last_scored,
-            "stored_n": stored_n, "live_n": live_n, "retail_wl": retail_wl_top, "retail_avoid": retail_avoid_top,
-            "retail_wl_n": len(retail_wl_top), "retail_avoid_n": len(retail_avoid_top)}
+            "stored_n": stored_n, "live_n": live_n, "retail": retail, "retail_error": retail_error}
 
 
 # ---- view (pure) -----------------------------------------------------------------------------------------------
@@ -232,51 +201,27 @@ def eod_card(raw: dict, scored_today: bool) -> dict:
     return {"state": "none", "t": NA, "word": "No scores yet", "c": "", "sub": f"EOD session {sd}; no session has a broker score yet."}
 
 
-# The six boxes above the table, in the order drawn (one per KPI tile above them): key, title, what the line under a ticker shows.
-CLUSTERS = (("agree", "Most agreement"), ("warn", "Warnings"), ("surge", "Volume surge"), ("net", "Broker net buy"), ("retail_wl", "Non-retail flow"), ("retail_avoid", "Retail flow"))
+# The four boxes above the table, in the order drawn (one per KPI tile above them): key, title, what the line under a ticker shows.
+# The two retail-flow boxes after them come from retailflow.py (`v["retail"]`), not from these rows.
+CLUSTERS = (("agree", "Most agreement"), ("warn", "Warnings"), ("surge", "Volume surge"), ("net", "Broker net buy"))
 
 
-def clusters(rows: list[dict], n: int = CLUSTER_MAX, retail_wl=(), retail_avoid=()) -> dict:
-    """The six short lists above the table, each the top `n` of a filter the table can show in full (?view=<key>).
+def clusters(rows: list[dict], n: int = CLUSTER_MAX) -> dict:
+    """The four short lists above the table, each the top `n` of a filter the table can show in full (?view=<key>).
     Most agreement: more agreeing signs first, then the stronger five-session BPI. Warnings: the strongest five-session SELLING
     first, then by traded value. Volume surge: the biggest multiple of the usual value first. Broker net buy: the biggest net as a
-    share of the stock's traded value first. Non-retail flow: retail selling = watchlist (buy). Retail flow: retail buying = avoid."""
-    # Attach retail flow data to stock rows where available (so the screener table can show links)
-    wl_map = {}
-    for r in retail_wl:
-        t = r["ticker"]
-        if t not in wl_map:
-            wl_map[t] = r
-    avoid_map = {}
-    for r in retail_avoid:
-        t = r["ticker"]
-        if t not in avoid_map:
-            avoid_map[t] = r
-    for r in rows:
-        t = r["ticker"]
-        if t in wl_map:
-            r["retail_wl"] = wl_map[t]
-        if t in avoid_map:
-            r["retail_avoid"] = avoid_map[t]
-    # Retail flow clusters use the parameter lists directly (fully sorted by net_retail); the other four clusters
-    # are derived from stock rows, with retail flow flags attached where a ticker has them.
-    rv_wl = sorted(retail_wl, key=lambda r: (-r["net_retail"], r["ticker"]))[:n]
-    rv_av = sorted(retail_avoid, key=lambda r: (-r["net_retail"], r["ticker"]))[:n]
+    share of the stock's traded value first."""
+    picks = {
+        "agree": sorted((r for r in rows if r["ev"]["state"] == "agree"),
+                        key=lambda r: (-r["ev"]["agree"], -(r["bpi5d_raw"] or 0), r["ticker"])),
+        "warn": sorted((r for r in rows if r["ev"]["state"] == "warning"),
+                       key=lambda r: (r["bpi5d_raw"] if r["bpi5d_raw"] is not None else 0, -(r["value_raw"] or 0), r["ticker"])),
+        "surge": sorted((r for r in rows if r["surge_x"] is not None), key=lambda r: (-r["surge_x"], r["ticker"])),
+        "net": sorted((r for r in rows if r["net_share"] is not None), key=lambda r: (-r["net_share"], r["ticker"])),
+    }
     out: dict = {"order": CLUSTERS}
-    out["agree"], out["warn"], out["surge"], out["net"] = (
-        items[:n] for items in (
-            sorted((r for r in rows if r["ev"]["state"] == "agree"),
-                   key=lambda r: (-r["ev"]["agree"], -(r["bpi5d_raw"] or 0), r["ticker"])),
-            sorted((r for r in rows if r["ev"]["state"] == "warning"),
-                   key=lambda r: (r["bpi5d_raw"] if r["bpi5d_raw"] is not None else 0, -(r["value_raw"] or 0), r["ticker"])),
-            sorted((r for r in rows if r["surge_x"] is not None), key=lambda r: (-r["surge_x"], r["ticker"])),
-            sorted((r for r in rows if r["net_share"] is not None), key=lambda r: (-r["net_share"], r["ticker"])),
-        )
-    )
-    out["retail_wl"], out["retail_avoid"] = rv_wl, rv_av
-    for key in list(out.keys()):
-        if key not in ("order", "retail_wl", "retail_avoid"):
-            out["n_" + key] = len(out[key])
+    for key, items in picks.items():
+        out[key], out["n_" + key] = items[:n], len(items)
     return out
 
 
@@ -284,8 +229,6 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
     """Rows + the three header cards + an honest notice when the scores are missing for this session."""
     wl, held = set(watchlist), set(holdings)
     rows = [_row(r, wl, held) for r in raw["rows"]]
-    retail_wl = raw.get("retail_wl", [])
-    retail_avoid = raw.get("retail_avoid", [])
     scored = [r for r in rows if r["bpi_raw"] is not None]
     mine = [r["bpi_raw"] for r in scored if r["in_wl"]]
     avg = sum(mine) / len(mine) if mine else None
@@ -310,7 +253,7 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
     n_aggr = sum(r["haka_raw"] is not None for r in rows)
     return {
         "session_date": raw["session_date"], "rows": rows, "n_rows": len(rows), "notice": notice,
-        "clusters": clusters(rows, retail_wl=retail_wl, retail_avoid=retail_avoid), "tested_note": evidence.TESTED_NOTE,
+        "clusters": clusters(rows), "tested_note": evidence.TESTED_NOTE,
         # A column that is N/A on (nearly) every row is noise: hide it and say why in the note under the table instead.
         "n_aggr": n_aggr, "show_aggr": bool(rows) and n_aggr / len(rows) >= AGGR_MIN_SHARE,
         "cards": {
@@ -319,8 +262,8 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
             "avg": {**_pts(avg), "sub": avg_sub, "wl_empty": not wl},
             "eod": eod_card(raw, bool(scored)),
         },
-        "retail_wl_n": len(raw.get("retail_wl", [])),
-        "retail_avoid_n": len(raw.get("retail_avoid", [])),
+        "retail": retailflow.boxes(retailflow.build(raw["retail"])) if raw.get("retail") else None,
+        "retail_error": raw.get("retail_error"),
     }
 
 

@@ -1,0 +1,164 @@
+"""Retail flow (`/retail-flow`, and the two retail boxes on `/`): what the retail-app brokers did, on balance, per stock.
+
+Over the last WINDOW exchange sessions stored in `broker_flows_full` (the complete broker table, every house that traded), per stock:
+what the retail brokers (`RETAIL_BROKERS`, a heuristic list of retail-app houses) bought and sold, their net, and that net as a
+share of the stock's traded value in the same sessions. The traded value is the sum of every broker's bought value (each trade has
+one buyer), which equals `price_bars.value` exactly on the stored data (checked 17 Nov 2026).
+
+Why a share and not plain rupiah: Rp 50B is noise for BBCA and the whole market for a small name. A stock is listed only when
+  * it has data on at least MIN_SESSIONS of the WINDOW sessions (the complete table has gaps for illiquid names), and
+  * it traded at least MIN_AVG_VALUE a session on average (below that a few lots swing the share), and
+  * the retail net is at least MIN_SHARE of its traded value (either side).
+
+Descriptive only. The contrarian reading ("retail selling comes before a rise") is NOT tested here; until it is, the page says so.
+Built only from stored rows: no feed call, no quota.
+
+History: added 16 Nov 2026 by the Hermes agent (per-day rows, cut to 8 before sorting, `raw_sha IS NOT NULL` dropped about half the
+names before 11 Nov); rebuilt 17 Nov 2026 as one sum per stock over exchange sessions.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from ..sources.vektorgauss import RETAIL_BROKERS
+from . import fmt
+
+WINDOW = 15                   # exchange sessions (not calendar days)
+MIN_SESSIONS = 10             # of WINDOW: a stock with data on fewer sessions is left out (counted in `thin`)
+MIN_AVG_VALUE = 1e9           # Rp per session with data
+MIN_SHARE = 0.05              # |retail net| / traded value
+BOX_MAX = 8                   # rows in each box on `/`
+SORTS = ("share", "rp")
+
+_SESSIONS_SQL = """
+SELECT DISTINCT session_date FROM broker_flows_full
+WHERE (%(d)s::date IS NULL OR session_date <= %(d)s::date)
+ORDER BY session_date DESC LIMIT %(w)s
+"""
+
+_FLOW_SQL = """
+SELECT ticker, count(*) AS n, sum(rb) AS rb, sum(rs) AS rs, sum(val) AS val,
+       count(*) FILTER (WHERE rb < rs) AS sold_days, count(*) FILTER (WHERE rb > rs) AS bought_days,
+       (array_agg(rb - rs ORDER BY session_date DESC))[1] AS last_net,
+       max(session_date) AS last_day
+FROM (
+  SELECT f.ticker, f.session_date,
+         COALESCE(sum(f.buy_val)  FILTER (WHERE f.broker_code = ANY(%(ret)s)), 0) AS rb,
+         COALESCE(sum(f.sell_val) FILTER (WHERE f.broker_code = ANY(%(ret)s)), 0) AS rs,
+         COALESCE(sum(f.buy_val), 0) AS val
+  FROM broker_flows_full f
+  WHERE f.session_date = ANY(%(days)s)
+  GROUP BY f.ticker, f.session_date
+) day
+GROUP BY ticker
+"""
+
+
+def _num(v):
+    return float(v) if isinstance(v, Decimal) else v
+
+
+def load(cur, upto: date | None = None) -> dict:
+    """Raw per-stock sums over the last WINDOW sessions on or before `upto` (None = the newest stored). READ-ONLY, two SELECTs."""
+    cur.execute(_SESSIONS_SQL, {"d": upto, "w": WINDOW})
+    days = sorted(r[0] for r in cur.fetchall())
+    if not days:
+        return {"days": [], "rows": []}
+    cur.execute(_FLOW_SQL, {"ret": sorted(RETAIL_BROKERS), "days": days})
+    cols = ("ticker", "n", "rb", "rs", "val", "sold_days", "bought_days", "last_net", "last_day")
+    rows = [{k: _num(v) for k, v in zip(cols, r, strict=True)} for r in cur.fetchall()]
+    return {"days": days, "rows": rows}
+
+
+def load_latest() -> dict:
+    """`load` on its own connection, for the dedicated page."""
+    from ..db import connect
+
+    with connect() as conn, conn.cursor() as cur:
+        return load(cur, None)
+
+
+def idr_short(x: float | None) -> str:
+    """Signed rupiah, short (fmt.idr), but never a bare digit string: below Rp1M it reads +0.8M / -0.1M."""
+    if x is not None and abs(x) < 1e6:
+        return f"{x / 1e6:+.1f}M"
+    return fmt.idr(x)
+
+
+def rp(x: float | None) -> str:
+    """Unsigned rupiah, short: Rp145.2B, Rp880.0B, Rp1.2T, Rp45M."""
+    return "n/a" if x is None else "Rp" + fmt.idr(abs(x)).lstrip("+")
+
+
+def clean_sort(s: str) -> str:
+    return s if s in SORTS else "share"
+
+
+def _row(r: dict, end: date) -> dict:
+    net = (r["rb"] or 0) - (r["rs"] or 0)
+    share = net / r["val"] if r["val"] else None
+    last_day = r["last_day"]
+    return {
+        "ticker": r["ticker"], "net": net, "share": share, "n": int(r["n"]), "sold_days": int(r["sold_days"]), "bought_days": int(r["bought_days"]),
+        "net_t": idr_short(net), "share_t": fmt.pct(share, 1), "cls": fmt.signcls(net),
+        "rb_t": rp(r["rb"]), "rs_t": rp(r["rs"]), "val_t": rp(r["val"]),
+        "last_t": idr_short(r["last_net"]), "last_cls": fmt.signcls(r["last_net"]),
+        "last_stale": last_day != end, "last_day": last_day,
+    }
+
+
+def build(raw: dict, sort: str = "share") -> dict:
+    """Pure. {sell, buy, n_sell, n_buy, thin, small, start, end, n_sessions, sort}; each list is complete and sorted (strongest first)."""
+    days = raw.get("days") or []
+    out = {"sell": [], "buy": [], "n_sell": 0, "n_buy": 0, "thin": 0, "small": 0, "n_stocks": 0, "sort": clean_sort(sort),
+           "start": days[0] if days else None, "end": days[-1] if days else None, "n_sessions": len(days),
+           "window": WINDOW, "min_sessions": MIN_SESSIONS, "min_share_t": fmt.pct_plain(MIN_SHARE, 0),
+           "min_value_t": rp(MIN_AVG_VALUE)}
+    if not days:
+        return out
+    need = min(MIN_SESSIONS, len(days))
+    for r in raw.get("rows") or []:
+        out["n_stocks"] += 1
+        if r["n"] < need:
+            out["thin"] += 1
+            continue
+        if not r["val"] or r["val"] / r["n"] < MIN_AVG_VALUE:
+            out["small"] += 1
+            continue
+        row = _row(r, out["end"])
+        if row["share"] <= -MIN_SHARE:
+            out["sell"].append(row)
+        elif row["share"] >= MIN_SHARE:
+            out["buy"].append(row)
+    key = (lambda x: abs(x["share"])) if out["sort"] == "share" else (lambda x: abs(x["net"]))
+    for side in ("sell", "buy"):
+        out[side].sort(key=lambda x: (-key(x), x["ticker"]))
+        out["n_" + side] = len(out[side])
+    return out
+
+
+def boxes(v: dict, n: int = BOX_MAX) -> dict:
+    """The two short lists for `/`: the top `n` of each side (the page has them all)."""
+    return {"sell": v["sell"][:n], "buy": v["buy"][:n], "n_sell": v["n_sell"], "n_buy": v["n_buy"], "n_sessions": v["n_sessions"],
+            "end": v["end"]}
+
+
+def text_lines(v: dict, sides=("sell", "buy")) -> list[str]:
+    """Plain-text version (for `vg retail-flow` and scripts/trading_watchlist.sh); `sides` picks which lists to print."""
+    if not v["end"]:
+        return ["No broker table stored yet."]
+    lines = [f"Retail flow, {v['n_sessions']} sessions {v['start']} .. {v['end']} (retail brokers: {', '.join(sorted(RETAIL_BROKERS))})",
+             (f"Listed: |retail net| >= {v['min_share_t']} of traded value, avg >= {v['min_value_t']}/session, data on >= "
+              f"{min(v['min_sessions'], v['n_sessions'])} sessions. Descriptive only; the contrarian reading is not tested."), ""]
+    for side, title in (("sell", "RETAIL NET SELLING"), ("buy", "RETAIL NET BUYING")):
+        if side not in sides:
+            continue
+        lines.append(f"== {title} ({v['n_' + side]}) ==")
+        days = "sold_days" if side == "sell" else "bought_days"
+        lines.append(f"{'TICKER':<7} {'NET':>9} {'% VALUE':>8} {'SOLD' if side == 'sell' else 'BOUGHT':>6} {'LAST':>9}")
+        for r in v[side]:
+            lines.append(f"{r['ticker']:<7} {r['net_t']:>9} {r['share_t']:>8} {r[days]:>3}/{r['n']:<2} {r['last_t']:>9}")
+        lines.append("")
+    return lines
