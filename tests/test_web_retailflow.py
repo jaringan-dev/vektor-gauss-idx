@@ -109,7 +109,7 @@ def test_load_takes_exchange_sessions_sums_per_stock_and_only_selects():
 def test_text_lines_print_both_sides_without_advice_words():
     v = rf.build(raw(raw_row("SELL", 10 * B, 40 * B, 300 * B), raw_row("BUYS", 60 * B, 20 * B, 400 * B)))
     text = "\n".join(rf.text_lines(v)).lower()
-    assert "retail net selling (1)" in text and "retail net buying (1)" in text and "not tested" in text
+    assert "retail net selling (1)" in text and "retail net buying (1)" in text and "no edge after sector and momentum" in text
     assert not any(w in text for w in narrative.FORBIDDEN) and "avoid" not in text
 
 
@@ -125,13 +125,13 @@ def _page_raw():
     return raw(raw_row("SELL", 10 * B, 40 * B, 300 * B), raw_row("BUYS", 60 * B, 20 * B, 400 * B))
 
 
-def test_retail_flow_page_lists_both_sides_with_anchors_and_says_it_is_untested(client, monkeypatch):  # noqa: F811
+def test_retail_flow_page_lists_both_sides_with_anchors_and_states_the_test_result(client, monkeypatch):  # noqa: F811
     from vg.web import app as webapp
 
     webapp._ANALYSIS_CACHE.clear()
     monkeypatch.setattr(rf, "load_latest", _page_raw)
     t = client.get("/retail-flow").text
-    for needle in ('id="sell"', 'id="buy"', 'href="/stock/SELL"', 'href="/stock/BUYS"', "-10.0%", "+10.0%", "Not tested", "Rp300.0B",
+    for needle in ('id="sell"', 'id="buy"', 'href="/stock/SELL"', 'href="/stock/BUYS"', "-10.0%", "+10.0%", "Tested, no edge.", "not as a signal", "Rp300.0B",
                    'data-label="Share of value"', "Not investment advice"):
         assert needle in t, needle
     low = t.lower()
@@ -164,6 +164,7 @@ def test_home_draws_the_two_retail_boxes_after_the_four_and_links_see_all_to_the
     assert 'href="/retail-flow#sell"' in t and 'href="/retail-flow#buy"' in t and 'href="?view=agree#stocks"' not in t.split("cluster-retail")[1]
     assert "-10.0% of value" in t and "Retail net selling" in t
     assert "sold on 8 of 15 sessions" in t and "bought on 7 of 15 sessions" in t        # each box counts its own side
+    assert "tested: no edge" in t and "Who traded, not a signal." in t                   # the 17 Nov test result, on the box too
 
 
 def test_home_says_when_the_retail_boxes_could_not_be_read(client, monkeypatch):  # noqa: F811

@@ -126,13 +126,13 @@
         {% else %}<p class="note">{{ empties[key] }}</p>{% endif %}
       </div>
       {% endfor %}
-      {#- Retail flow (retailflow.py): the retail-app brokers' net over the last sessions, as a share of traded value. Descriptive, untested. -#}
-      {% set rf = v.retail %}
+      {#- Retail flow (retailflow.py): the retail-app brokers' net over the last sessions, as a share of traded value. Descriptive; tested 17 Nov 2026, no edge (retailflow.TESTED). -#}
+      {% set rf = v.retail %}{% set rf_note = v.retail_note %}
       {% for side, title, word in (('sell', 'Retail net selling', 'sold'), ('buy', 'Retail net buying', 'bought')) %}
-      <div class="panel cluster cluster-retail-{{ side }}">
+      <div class="panel cluster cluster-retail-{{ side }}" title="{{ rf_note }}">
         <h2>{{ title }} <span class="note">{{ rf['n_' ~ side] if rf else '' }}</span>
           {% if rf and rf['n_' ~ side] %}<a class="note" href="/retail-flow#{{ side }}">see all</a>{% endif %}</h2>
-        <p>Retail brokers' net {{ word }}, {{ rf.n_sessions if rf else 15 }} sessions, largest rupiah first</p>
+        <p>Retail brokers' net {{ word }}, {{ rf.n_sessions if rf else 15 }} sessions, largest rupiah first · tested: no edge</p>
         {% if rf and rf[side] %}
         <ul class="ccards">
           {% for r in rf[side] %}

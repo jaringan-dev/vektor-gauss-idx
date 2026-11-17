@@ -3,7 +3,7 @@
 #
 # Per stock over the last 15 exchange sessions: the retail brokers' net (bought - sold), in rupiah and as a share of the stock's traded value.
 # Listed when |net| >= 5% of value or >= Rp50B, >= Rp1B traded a session on average, data on >= 10 of 15 sessions. Descriptive only:
-# the contrarian reading ("retail selling comes before a rise") is NOT tested yet.
+# the contrarian reading ("retail selling comes before a rise") was tested on 17 Nov 2026 and is not supported (retailflow.TESTED).
 #
 # Usage:
 #   bash scripts/trading_watchlist.sh            # write both files

@@ -48,8 +48,7 @@
         even a big net is a small share, stay in view; those rows say "Rp rule"), it traded at least {{ v.min_value_t }} a session on average,
         and it has a complete broker table on at least {{ [v.min_sessions, v.n_sessions]|min }} of the {{ v.n_sessions }} sessions.
         {{ v.n_stocks }} stocks have data; {{ v.small }} traded too little and {{ v.thin }} have too few sessions.</p>
-      <p class="note"><b>Not tested.</b> A common reading is contrarian (retail selling while others absorb it). Whether that is followed by a better
-        return than the market has not been measured on this data yet, so nothing here is scored or counted as evidence.</p>
+      <p class="note"><b>Tested, no edge.</b> {{ v.tested_t }}</p>
       <p class="note">Sort by:
         {% if v.sort == 'rp' %}<b>rupiah net</b>{% else %}<a href="?sort=rp">rupiah net</a>{% endif %} ·
         {% if v.sort == 'share' %}<b>share of value</b>{% else %}<a href="?sort=share">share of value</a>{% endif %}</p>

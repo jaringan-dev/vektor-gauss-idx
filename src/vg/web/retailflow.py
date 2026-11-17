@@ -13,7 +13,10 @@ and 5% of a small name is little money. A stock is listed only when
     keeps the big banks in view: on 17 Nov 2026 BBCA's retail net was -Rp817B over 15 sessions, yet only -4.6% of its value.
 Default order: the largest rupiah net first (`?sort=share` puts the largest share first).
 
-Descriptive only. The contrarian reading ("retail selling comes before a rise") is NOT tested here; until it is, the page says so.
+Descriptive only. The contrarian reading ("retail selling comes before a rise") was TESTED on 17 Nov 2026 with research.py unchanged
+(this exact rule, 2023-01 .. 2026-11-03, 5-session return from the next session's VWAP against size x liquidity peers, sector +
+momentum controls, clustered by stock and time, modelled costs) and is not supported: TESTED / TESTED_SHORT below say so on the page
+and in the text version. Re-run before changing the wording (script and numbers: memory note of 17 Nov, ~/vg-scratch on the VPS).
 Built only from stored rows: no feed call, no quota.
 
 History: added 16 Nov 2026 by the Hermes agent (per-day rows, cut to 8 before sorting, `raw_sha IS NOT NULL` dropped about half the
@@ -34,6 +37,16 @@ MIN_AVG_VALUE = 1e9           # Rp per session with data
 MIN_SHARE = 0.05              # |retail net| / traded value ...
 MIN_NET_IDR = 50e9            # ... or |retail net| in rupiah over the window (added 17 Nov 2026 at the owner's request)
 BOX_MAX = 8                   # rows in each box on `/`
+
+# The 17 Nov 2026 test result (see the module docstring). Plain, descriptive, no advice words (narrative.FORBIDDEN).
+TESTED = ("Tested on 2023 to Nov 2026 data (in-sample; 5-session return from the next session's average price, against stocks of "
+          "the same size and liquidity). Where retail sold on balance, stocks did a little better than such peers (+0.26%), but not "
+          "once sector and recent momentum are accounted for (+0.17%, not significant when each stock is counted once), and not at "
+          "all among liquid stocks. Where retail bought on balance, stocks lagged peers (-0.20%), but not significantly after the same "
+          "controls (-0.10%). Neither comes near the cost of a trade (about 1.2% to 2.1% round trip). Read this page as who traded, "
+          "not as a signal.")
+TESTED_SHORT = ("Tested 2023 to Nov 2026: no edge after sector and momentum controls, far below trading costs. "
+                "Who traded, not a signal.")
 SORTS = ("rp", "share")          # first = default
 
 _SESSIONS_SQL = """
@@ -121,7 +134,7 @@ def build(raw: dict, sort: str = SORTS[0]) -> dict:
     out = {"sell": [], "buy": [], "n_sell": 0, "n_buy": 0, "thin": 0, "small": 0, "n_stocks": 0, "sort": clean_sort(sort),
            "start": days[0] if days else None, "end": days[-1] if days else None, "n_sessions": len(days),
            "window": WINDOW, "min_sessions": MIN_SESSIONS, "min_share_t": fmt.pct_plain(MIN_SHARE, 0),
-           "min_value_t": rp(MIN_AVG_VALUE), "min_net_t": rp(MIN_NET_IDR)}
+           "min_value_t": rp(MIN_AVG_VALUE), "min_net_t": rp(MIN_NET_IDR), "tested_t": TESTED}
     if not days:
         return out
     need = min(MIN_SESSIONS, len(days))
@@ -157,7 +170,7 @@ def text_lines(v: dict, sides=("sell", "buy")) -> list[str]:
         return ["No broker table stored yet."]
     lines = [f"Retail flow, {v['n_sessions']} sessions {v['start']} .. {v['end']} (retail brokers: {', '.join(sorted(RETAIL_BROKERS))})",
              (f"Listed: |retail net| >= {v['min_share_t']} of traded value or >= {v['min_net_t']}, avg >= {v['min_value_t']}/session, data on >= "
-              f"{min(v['min_sessions'], v['n_sessions'])} sessions. Descriptive only; the contrarian reading is not tested."), ""]
+              f"{min(v['min_sessions'], v['n_sessions'])} sessions."), TESTED_SHORT, ""]
     for side, title in (("sell", "RETAIL NET SELLING"), ("buy", "RETAIL NET BUYING")):
         if side not in sides:
             continue

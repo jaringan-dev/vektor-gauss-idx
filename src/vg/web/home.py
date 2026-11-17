@@ -264,6 +264,7 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
         },
         "retail": retailflow.boxes(retailflow.build(raw["retail"])) if raw.get("retail") else None,
         "retail_error": raw.get("retail_error"),
+        "retail_note": retailflow.TESTED_SHORT,
     }
 
 
