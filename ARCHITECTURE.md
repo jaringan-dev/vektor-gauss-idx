@@ -256,6 +256,7 @@ dibuka ke jaringan (`auth.py`). Pengerasan BL-33 (13 Nov 2026): `/docs`, `/redoc
   sudah jalan, recorder per sesi, kuota feed, K7, backup, disk. Dikirim ke Telegram dan tampil di System health.
 - `reminder.py` (`vg remind-verify`): pengingat verifikasi satu kali setelah compute pertama yang sehat.
 - `checkpoint_reminder.py` (`vg remind-checkpoint`): Telegram harian di akhir EOD, sekali per sesi — cek otomatis (cakupan broker, `trade_lots_daily`, `signal_snapshot`, tag v2) + item terbuka dari `CHECKPOINT.md`.
+- `runlock.py` (17 Nov 2026): kunci `flock` tanpa tunggu; `vg broker-deep` dan `vg broker-illiquid` (bukan `--plan`) memakai satu kunci bersama, run kedua ditolak dengan exit 3 (dua backfill bersamaan menghabiskan kuota feed dua kali lebih cepat). `status.py` juga memeriksa "App folder": perubahan di folder app yang tidak ada di git menjadi peringatan di `/health` dan Telegram. Aturan untuk agen yang bekerja di repo: `AGENTS.md` (root).
 - `opsmcp.py` (`vg ops-mcp`, 15 Nov 2026): server MCP (stdio) untuk agen percakapan Hermes di Telegram (`deploy/hermes/`). Agen
   berjalan sebagai user Linux `hermes` di VPS, memakai bot yang sama dengan digest (hanya Hermes yang menerima pesan; pengirim lama
   tetap kirim-saja), dan TIDAK punya shell: ia hanya bisa memanggil fungsi di berkas ini lewat `scripts/ops_mcp.sh` (satu baris

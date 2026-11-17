@@ -28,6 +28,8 @@ BACKUP_WARN_DAYS, BACKUP_BAD_DAYS = 8, 16   # backup.sh is due every 6 days (tri
 DISK_WARN_PCT, DISK_BAD_PCT = 15.0, 7.0
 SNAPSHOT_WARN_DAYS = 10
 FAILED_RUNS_WARN = 5
+# Untracked files that belong in the app folder on the server and are not code (shadow-mode env, the deploy's pyproject hash).
+APP_TREE_IGNORE = frozenset({".env.shadow", ".pyproject.sha1"})
 SNAPSHOT_NAME = "status_last_v1"
 DEEP_SNAPSHOT_NAME = "deep_progress_v1"
 
@@ -137,6 +139,16 @@ def build_checks(f: dict) -> list[Check]:
         gb, where = f.get("disk_free_gb"), f.get("disk_where")
         text = (f"{where} " if where else "") + f"{d:.0f}% free" + (f" ({gb:.1f} GB)" if gb is not None else "")
         out.append(Check(BAD if d < DISK_BAD_PCT else WARN if d < DISK_WARN_PCT else OK, "Disk", text))
+
+    tree = f.get("app_tree")
+    if tree is not None:
+        ch = tree["changed"]
+        if ch:
+            shown = ", ".join(ch[:4]) + (f" and {len(ch) - 4} more" if len(ch) > 4 else "")
+            out.append(Check(WARN, "App folder", f"{len(ch)} change{'s' if len(ch) != 1 else ''} not in git ({shown}): the server runs code that "
+                                                 "is not committed. Commit it from the repo and deploy, or move scratch files out of the app folder"))
+        else:
+            out.append(Check(OK, "App folder", "matches git (nothing uncommitted)"))
 
     for name, label in (("risk_eval_v1", "Stop/target test"), ("research_v1", "Edge analysis")):
         iso = (f.get("snapshots") or {}).get(name)
@@ -273,6 +285,23 @@ def _dashboard_fact() -> bool:
         return False
 
 
+def _app_tree_fact() -> dict | None:
+    """Files changed or added in the app folder that git does not have (17 Nov 2026: the live folder had been edited by hand for a day,
+    so the repo and the server disagreed and a deploy would have dropped a page). None when the folder is not a git checkout."""
+    import subprocess
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    if not (repo / ".git").exists():
+        return None
+    res = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=normal"],
+                         capture_output=True, text=True, timeout=15, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(f"git status failed: {res.stderr.strip()[:120]}")
+    changed = [ln[3:].strip('"') for ln in res.stdout.splitlines() if ln[3:].strip('"') not in APP_TREE_IGNORE]
+    return {"changed": changed}
+
+
 def _quota_fact() -> dict | None:
     """The feed's daily allowance, from the headers of one cheap call (price of one stock = 1 call). None when no feed is configured."""
     import httpx
@@ -334,6 +363,7 @@ def gather(now: datetime | None = None, *, full: bool = True) -> dict:
         f["quota"] = saved.get("quota")
     watch_facts = _try(errors, "collector runs", lambda: watch.load(now))
     f["watch"] = [list(t) for t in watch.checks(watch_facts, f["quota"])] if (watch_facts is not None or f["quota"]) else []
+    f["app_tree"] = _try(errors, "app folder", _app_tree_fact)
     disk = _try(errors, "disk", _disk_fact)
     if disk:
         f["disk_free_pct"], f["disk_free_gb"], f["disk_where"] = disk

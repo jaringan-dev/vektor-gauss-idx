@@ -1051,6 +1051,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "broker-illiquid":
         from . import brokerfull as _bf
 
+        if not args.plan:          # one feed backfill at a time (runlock.py): a second run would spend the same quota in parallel
+            from . import runlock as _runlock
+
+            _lock = _runlock.acquire(_runlock.FEED_BACKFILL, " ".join(["vg", args.cmd, *(argv or sys.argv[1:])[1:]]))
+            if _lock is None:
+                print(f"NOT STARTED: another feed backfill is running ({_runlock.acquire.last_holder}). "
+                      "Wait for it to finish; two at once spend the shared feed quota twice as fast.")
+                return 3
+
         res = _bf.backfill_illiquid(args.start, args.end, budget=args.budget, min_value=args.min_value, plan_only=args.plan)
         free = _bf.host_free_gb()
         print(f"illiquid broker history (> Rp{args.min_value / 1e9:g}B): {res['pending_days']} days, ~{res['pending_calls']:,} calls left"
@@ -1064,6 +1073,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if res["stopped"] not in (None, "budget") else 0
 
     if args.cmd == "broker-deep":
+        if not args.plan:          # one feed backfill at a time (runlock.py): a second run would spend the same quota in parallel
+            from . import runlock as _runlock
+
+            _lock = _runlock.acquire(_runlock.FEED_BACKFILL, " ".join(["vg", args.cmd, *(argv or sys.argv[1:])[1:]]))
+            if _lock is None:
+                print(f"NOT STARTED: another feed backfill is running ({_runlock.acquire.last_holder}). "
+                      "Wait for it to finish; two at once spend the shared feed quota twice as fast.")
+                return 3
         res = collect.backfill_broker_deep(args.start, args.end, budget=args.budget, plan_only=args.plan,
                                            liquid_first=args.liquid_first)
         print(f"range {args.start}..{args.end} [{res['phase']} names]: {res['days_total']} trading days; "
