@@ -155,13 +155,13 @@
       {% set rf = v.retail %}{% set rf_note = v.retail_note %}
       {% for side, title, sub, word, foot in (
            ('sell', 'Non-retail flow', 'Retail net selling', 'sold',
-            'Retail-app brokers sold more than they bought, so institutions and foreign houses took the other side. Tested on 2023-2026 data: no edge on its own once sector and momentum are accounted for.'),
+            'Retail-app brokers sold more than they bought, so institutions and foreign houses took the other side.'),
            ('buy', 'Retail flow', 'Retail net buying', 'bought',
-            'Retail-app brokers bought on balance. Tested on 2023-2026 data: such stocks lagged similar stocks slightly, but not significantly after sector and momentum.')) %}
+            'Retail-app brokers bought on balance.')) %}
       <div class="panel cluster cluster-retail-{{ side }}" title="{{ rf_note }}">
         <h2>{{ title }} <span class="note">{{ rf['n_' ~ side] if rf else '' }}</span>
           {% if rf and rf['n_' ~ side] %}<a class="note" href="/retail-flow#{{ side }}">see all</a>{% endif %}</h2>
-        <p>{{ sub }}, {{ rf.n_sessions if rf else 15 }} sessions, largest rupiah first · tested: no edge</p>
+        <p>{{ sub }}, {{ rf.n_sessions if rf else 15 }} sessions, largest rupiah first · <a href="/retail-flow#test">{{ rf_status }}</a></p>
         {% if rf and rf[side] %}
         <ul class="ccards">
           {% for r in rf[side] %}
@@ -172,7 +172,9 @@
         </ul>
         {% elif v.retail_error %}<p class="note">Retail flow could not be read ({{ v.retail_error }}); the rest of the page is unaffected.</p>
         {% else %}<p class="note">No stock where retail brokers' net reached 5% of traded value or Rp50B.</p>{% endif %}
-        <p class="foot">{{ foot }}</p>
+        <p class="foot">{{ foot }}
+          {% if rf_test and rf_test.edge %}The weekly test now shows a measurable difference: see the Retail flow page.
+          {% else %}Tested{{ ' weekly' if rf_test else '' }} on 2023-2026 data: no edge on its own once sector and momentum are accounted for.{% endif %}</p>
       </div>
       {% endfor %}
       <p class="wide-note">{{ v.tested_note }}</p>

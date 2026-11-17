@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import engine, research, risk, risk_eval
+from .. import engine, research, retail_research, risk, risk_eval
 from .. import status as sysstatus
 from ..config import CONFIG
 from ..db import connect
@@ -338,6 +338,8 @@ def home(q: str = "", view: str = "", liquid: str = "0", wl: str = "0", sort: st
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
     # Top movers tape + cards: its own try, same cache as /movers. A failure here only hides the tape, never the screener.
+    ctx["rf_test"] = _retail_test()                       # the weekly retail-flow test: the two retail boxes say what it found
+    ctx["rf_status"] = retail_research.status(ctx["rf_test"])
     ctx["tape"], ctx["tape_error"] = None, None
     try:
         mraw, _w, _h = _MOVERS_CACHE.get_or_compute(("movers", None), lambda: moversmod.load(None))
@@ -355,7 +357,20 @@ def retail_flow(sort: str = "") -> HTMLResponse:
     def work():
         raw = _ANALYSIS_CACHE.get_or_compute(("retail-flow",), retailflowmod.load_latest)[0]
         return retailflowmod.build(raw, srt)
-    return _analysis({"active_page": "retail_flow", "error": None, "v": None}, "retail_flow.html", work)
+    return _analysis({"active_page": "retail_flow", "error": None, "v": None, "rt": _retail_test()}, "retail_flow.html", work)
+
+
+_RETAIL_TEST_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
+
+
+def _retail_test() -> dict | None:
+    """The saved weekly retail-flow test (retail_research.summary), or None before the first run. Never raises."""
+    try:
+        snap, _wall, _hit = _RETAIL_TEST_CACHE.get_or_compute(("retail-test",), lambda: retail_research.load_snapshot() or (None, None))
+    except Exception:  # noqa: BLE001
+        return None
+    payload, computed = snap
+    return retail_research.summary(payload, computed)
 
 
 @app.get("/today", response_class=HTMLResponse)

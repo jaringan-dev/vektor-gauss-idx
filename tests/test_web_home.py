@@ -280,7 +280,8 @@ def client(monkeypatch):
     monkeypatch.setattr(webapp.cov, "load_counts", unavailable)                   # /coverage
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (None, None))
     monkeypatch.setattr(webapp, "_research_snapshot", lambda: (None, None))
-    for cache in (webapp._STRIP_CACHE, webapp._EVAL_CACHE, webapp._HOME_CACHE, webapp._HEALTH_CACHE, webapp._COVERAGE_CACHE):
+    for cache in (webapp._STRIP_CACHE, webapp._EVAL_CACHE, webapp._HOME_CACHE, webapp._HEALTH_CACHE, webapp._COVERAGE_CACHE,
+                  webapp._RETAIL_TEST_CACHE):
         cache.clear()
     return TestClient(webapp.app)
 

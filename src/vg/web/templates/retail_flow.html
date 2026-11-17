@@ -57,7 +57,14 @@
         ({{ v.end.strftime('%d %b') }}); the change is chained day by day, so a split or rights issue inside the window does not show as a jump. "Retail avg" is the
         average price the retail brokers paid and received in the window. "Now vs retail avg" compares the last close with the average of the side the list is
         about: on the selling list, a negative number means the stock now trades below where retail sold; on the buying list, below where retail bought.</p>
+      {% if rt %}
+      <p class="note"><b>Weekly test</b> (last run {{ rt.computed_at.strftime('%d %b %Y') if rt.computed_at else 'n/a' }}, data {{ rt.window[0] }} to {{ rt.window[1] }}):
+        {% if rt.edge %}a measurable difference shows for at least one list; see <a href="#test">the test below</a>.
+        {% else %}no edge. Neither list does better or worse than similar stocks once sector and recent momentum are accounted for, and none comes
+        near the cost of a trade (<a href="#test">details below</a>).{% endif %} Read this page as who traded, not as a signal.</p>
+      {% else %}
       <p class="note"><b>Tested, no edge.</b> {{ v.tested_t }}</p>
+      {% endif %}
       <p class="note">Sort by:
         {% if v.sort == 'rp' %}<b>rupiah net</b>{% else %}<a href="?sort=rp">rupiah net</a>{% endif %} ·
         {% if v.sort == 'share' %}<b>share of value</b>{% else %}<a href="?sort=share">share of value</a>{% endif %}</p>
@@ -72,6 +79,42 @@
       <h2>Retail net buying <span class="note">{{ v.n_buy }}</span></h2>
       {{ board(v.buy, 'buy', 'bought') }}
     </div>
+
+    {% if rt %}
+    <div class="panel" id="test">
+      <h2>Weekly test</h2>
+      <p class="note">Every Sunday the exact rule of this page is run over the stored history ({{ rt.window[0] }} to {{ rt.window[1] }}) with the same
+        machinery as <a href="/research">Is the edge real?</a>: a stock-day counts on every day it is on a list; the outcome is the 5-session return from the next
+        session's average price, compared with stocks of the same size and liquidity, then also with the same sector and recent momentum, then after a modelled
+        trading cost. A difference counts only when its whole 95% range is on one side of zero. The daily retail net comes from the complete broker table where it
+        exists, else from the top-25 broker lists (checked against each other: correlation 0.9999).{% if rt.forward_since %} "Since {{ rt.forward_since }}" uses only days
+        after the rules were fixed.{% endif %}</p>
+      <table class="cards" role="table" aria-label="Weekly test of the retail-flow lists">
+        <thead role="rowgroup">
+          <tr role="row"><th scope="col" role="columnheader" style="text-align:left">List</th><th scope="col" role="columnheader">Stocks</th>
+            <th scope="col" role="columnheader">Stock-days</th><th scope="col" role="columnheader">vs similar stocks [95%]</th>
+            <th scope="col" role="columnheader">+ sector &amp; momentum [95%]</th><th scope="col" role="columnheader">After costs</th>
+            <th scope="col" role="columnheader" style="text-align:left">Verdict</th>
+            <th scope="col" role="columnheader">Since {{ rt.forward_since or 'n/a' }}</th></tr>
+        </thead>
+        <tbody role="rowgroup">
+          {% for r in rt.rows %}
+          <tr role="row">
+            <td role="cell" class="key" style="text-align:left">{{ 'Retail net selling' if r.tag == 'RF-SELL' else 'Retail net buying' }}</td>
+            <td role="cell" data-label="Stocks">{{ 'All' if r.scope == 'all' else 'Liquid (≥ Rp5B a day)' }}</td>
+            <td role="cell" data-label="Stock-days">{{ '{:,}'.format(r.n) }}</td>
+            <td role="cell" data-label="vs similar stocks [95%]" class="{{ r.matched.c }}">{{ r.matched.t }} <span class="note">{{ r.matched.ci }}</span></td>
+            <td role="cell" data-label="+ sector & momentum [95%]" class="{{ r.fac.c }}">{{ r.fac.t }} <span class="note">{{ r.fac.ci }}</span></td>
+            <td role="cell" data-label="After costs" class="{{ r.net.c }}">{{ r.net.t }}</td>
+            <td role="cell" data-label="Verdict" style="text-align:left">{{ r.verdict }}</td>
+            <td role="cell" data-label="Since {{ rt.forward_since or 'n/a' }}">{% if r.fwd_n %}{{ r.fwd_matched.t }} <span class="note">({{ '{:,}'.format(r.fwd_n) }})</span>{% else %}<span class="note">no resolved days yet</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="note">Returns are per stock-day over 5 sessions, in percent. "After costs" is what a buyer of every listed stock would have kept on average.</p>
+    </div>
+    {% endif %}
   {% endif %}
   {{ disclaimer() }}
 {% endblock %}

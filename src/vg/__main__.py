@@ -332,6 +332,11 @@ def build_parser() -> argparse.ArgumentParser:
     rb.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
     rb.add_argument("--no-rebuild", action="store_true", help="reuse broker_test_events from the last run")
 
+    rtr = sub.add_parser("research-retail",
+                         help="weekly test of the /retail-flow lists (RF-SELL / RF-BUY) with the research machinery; stored rows only")
+    rtr.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
+    rtr.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (shown on /retail-flow)")
+
     cf = sub.add_parser("compare-flow",
                         help="can the running-trade recorder replace done-details? buy share per stock-day, complete days only (read-only)")
     cf.add_argument("--since", type=date.fromisoformat, default=None, help="first session (default: 30 days back)")
@@ -1151,6 +1156,16 @@ def main(argv: list[str] | None = None) -> int:
             print(_research.format_text(result, scope, "full"))
         print()
         print(_br.format_diagnostic(_br.diagnostic()))
+        return 0
+
+    if args.cmd == "research-retail":
+        from . import retail_research as _rr
+
+        result = _rr.run(CONFIG.forward_since, reps=args.reps)
+        print(_rr.format_text(result))
+        if args.save:
+            _rr.save_snapshot(result)
+            print(f"saved to analysis_snapshot ({_rr.SNAPSHOT_NAME}; dashboard: /retail-flow)")
         return 0
 
     if args.cmd == "research":

@@ -19,4 +19,6 @@ echo "-- refresh the stop/target test shown at /risk-test (~10-15 min since the 
 nice -n 10 timeout 2400 vg risk-eval --save > /dev/null || echo "risk-eval FAILED or timed out (the page keeps the previous snapshot)"
 echo "-- refresh the edge analysis shown at /research (~5 min since the 13 Nov 2026 audit: sector + momentum adjusted edge on indexed temp tables; bounded, best-effort) --"
 nice -n 10 timeout 2400 vg research --save > /dev/null || echo "research FAILED or timed out (the page keeps the previous snapshot)"
+echo "-- refresh the retail-flow test shown at /retail-flow (~2 min; the /retail-flow rule through the same research machinery, 17 Nov 2026) --"
+nice -n 10 timeout 1800 vg research-retail --save > /dev/null || echo "research-retail FAILED or timed out (the page keeps the previous snapshot)"
 echo "----- done $(date -Is) -----"
