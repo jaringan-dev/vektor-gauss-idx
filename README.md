@@ -16,7 +16,7 @@ Personal capital-flow / bandarmology research tool for the Indonesian Stock Exch
 | [INFRA-GITHUB-ACTIONS.md](INFRA-GITHUB-ACTIONS.md) | CI + moving the EOD cron to GitHub Actions (self-hosted runner) |
 | [ANALISIS-VALIDASI.md](ANALISIS-VALIDASI.md) | Critique of the original Gemini blueprint |
 | [INVENTARIS-SUMBER-DATA.md](INVENTARIS-SUMBER-DATA.md) | IDX + KSEI data source inventory |
-| [LANSKAP-KOMPETITOR.md](LANSKAP-KOMPETITOR.md) · [IDXALPHA-TEARDOWN.md](IDXALPHA-TEARDOWN.md) · [SECTORS-API.md](SECTORS-API.md) · [PERTANYAAN-IDX-KSEI.md](PERTANYAAN-IDX-KSEI.md) | Landscape research |
+| [LANSKAP-KOMPETITOR.md](LANSKAP-KOMPETITOR.md) · [IDXALPHA-TEARDOWN.md](IDXALPHA-TEARDOWN.md) · [SECTORS-API.md](SECTORS-API.md) · [DATASECTORS-API.md](DATASECTORS-API.md) · [PERTANYAAN-IDX-KSEI.md](PERTANYAAN-IDX-KSEI.md) | Landscape research |
 
 ## What's built so far
 
