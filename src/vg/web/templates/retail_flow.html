@@ -58,7 +58,7 @@
         average price the retail brokers paid and received in the window. "Now vs retail avg" compares the last close with the average of the side the list is
         about: on the selling list, a negative number means the stock now trades below where retail sold; on the buying list, below where retail bought.</p>
       {% if rt %}
-      <p class="note"><b>Weekly test</b> (last run {{ rt.computed_at.strftime('%d %b %Y') if rt.computed_at else 'n/a' }}, data {{ rt.window[0] }} to {{ rt.window[1] }}):
+      <p class="note"><b>Weekly test</b> (last run {{ rt.computed_at.strftime('%d %b %Y') if rt.computed_at else 'n/a' }}, data {{ rt.data_from }} to {{ rt.window[1] }}):
         {% if rt.edge %}a measurable difference shows for at least one list; see <a href="#test">the test below</a>.
         {% else %}no edge. Neither list does better or worse than similar stocks once sector and recent momentum are accounted for, and none comes
         near the cost of a trade (<a href="#test">details below</a>).{% endif %} Read this page as who traded, not as a signal.</p>
@@ -83,7 +83,7 @@
     {% if rt %}
     <div class="panel" id="test">
       <h2>Weekly test</h2>
-      <p class="note">Every Sunday the exact rule of this page is run over the stored history ({{ rt.window[0] }} to {{ rt.window[1] }}) with the same
+      <p class="note">Every Sunday the exact rule of this page is run over the stored history ({{ rt.data_from }} to {{ rt.window[1] }}) with the same
         machinery as <a href="/research">Is the edge real?</a>: a stock-day counts on every day it is on a list; the outcome is the 5-session return from the next
         session's average price, compared with stocks of the same size and liquidity, then also with the same sector and recent momentum, then after a modelled
         trading cost. A difference counts only when its whole 95% range is on one side of zero. The daily retail net comes from the complete broker table where it

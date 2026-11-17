@@ -56,6 +56,12 @@ def test_summary_reads_the_saved_result_and_says_there_is_no_edge():
     assert sell["fac"]["t"] == "+0.17%" and sell["net"]["t"] == "-1.80%" and sell["net"]["below"]
     assert sell["verdict"] == "Fades after sector and momentum controls" and sell["fwd_n"] == 0
     assert s["edge"] is False and rr.status(s) == "tested weekly: no edge" and s["forward_since"] == "2026-11-09"
+    assert s["data_from"] == "2020-01-02"                        # no folds in this payload: falls back to the calendar start
+    with_folds = {**NO_EDGE, "results": {**NO_EDGE["results"]}}
+    with_folds["results"]["all"] = {"full": {**NO_EDGE["results"]["all"]["full"],
+                                             "RF-SELL": {**NO_EDGE["results"]["all"]["full"]["RF-SELL"],
+                                                         "folds": [{"label": "2022H2", "n": 0}, {"label": "2023H1", "n": 4110}]}}}
+    assert rr.summary(with_folds)["data_from"] == "2023 H1"       # the first half-year that has signals, not 2020
     assert rr.summary(None) is None and rr.status(None) == "tested: no edge"
 
 
@@ -111,7 +117,7 @@ def test_retail_flow_page_shows_the_weekly_test(client, monkeypatch):  # noqa: F
     monkeypatch.setattr(rf, "load_latest", _page_raw)
     monkeypatch.setattr(rr, "load_snapshot", lambda: (NO_EDGE, datetime(2026, 11, 22, 19, 25)))
     t = client.get("/retail-flow").text
-    for needle in ('id="test"', "Weekly test", "last run 22 Nov 2026", "Fades after sector and momentum controls", "+0.26%",
+    for needle in ('id="test"', "Weekly test", "last run 22 Nov 2026", "data 2020-01-02 to 2026-11-03", "Fades after sector and momentum controls", "+0.26%",
                    "[+0.13, +0.39]", "Liquid (≥ Rp5B a day)", "no resolved days yet", "Since 2026-11-09", "no edge. Neither list"):
         assert needle in t, needle
     assert "Tested, no edge." not in t                                           # the static 17 Nov text is the fallback only

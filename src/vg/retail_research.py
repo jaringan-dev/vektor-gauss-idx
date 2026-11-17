@@ -128,7 +128,12 @@ def summary(payload: dict | None, computed_at=None) -> dict | None:
                          "signal": research.signal_exists(r), "avoid": bool(r.get("avoid")),
                          "fwd_n": (fwd or {}).get("n", 0), "fwd_matched": _cell((fwd or {}).get("edge_neut"))})
     window = payload.get("window") or [None, None]
-    return {"rows": rows, "edge": any(x["signal"] or x["avoid"] for x in rows), "window": window,
+    # research.py's calendar starts in 2020, but the broker history (and so the first signal) starts in 2023: name the first half-year
+    # that actually has signals, so the page does not claim data it does not have.
+    labels = sorted(f["label"] for scope in ("all", "liquid") for tag in TAGS
+                    for f in (((payload["results"].get(scope) or {}).get("full") or {}).get(tag) or {}).get("folds") or [] if f.get("n"))
+    data_from = f"{labels[0][:4]} {labels[0][4:]}" if labels else window[0]
+    return {"rows": rows, "edge": any(x["signal"] or x["avoid"] for x in rows), "window": window, "data_from": data_from,
             "forward_since": payload.get("forward_since"), "computed_at": computed_at}
 
 
