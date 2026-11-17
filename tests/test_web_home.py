@@ -280,6 +280,9 @@ def client(monkeypatch):
     monkeypatch.setattr(webapp.cov, "load_counts", unavailable)                   # /coverage
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (None, None))
     monkeypatch.setattr(webapp, "_research_snapshot", lambda: (None, None))
+    # The weekly retail-flow test snapshot lives in the database: no snapshot unless a test supplies one (on the VPS the real table has one,
+    # and a page test must never read it: 17 Nov 2026, two tests passed on the PC and failed on the VPS).
+    monkeypatch.setattr(webapp.retail_research, "load_snapshot", lambda: None)
     for cache in (webapp._STRIP_CACHE, webapp._EVAL_CACHE, webapp._HOME_CACHE, webapp._HEALTH_CACHE, webapp._COVERAGE_CACHE,
                   webapp._RETAIL_TEST_CACHE):
         cache.clear()
