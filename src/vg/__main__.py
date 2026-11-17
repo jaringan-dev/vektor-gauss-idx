@@ -251,8 +251,8 @@ def build_parser() -> argparse.ArgumentParser:
     rt.add_argument("--flush-seconds", type=float, default=10.0, help="how often the minute buckets are written to the database")
     rt.add_argument("--dry-run", action="store_true", help="connect and count, write nothing (no database rows, no run_log)")
 
-    rfl = sub.add_parser("retail-flow", help="retail brokers' net per stock over the last 15 sessions, as a share of traded value (stored rows only; same as /retail-flow)")
-    rfl.add_argument("--sort", choices=("share", "rp"), default="share", help="strongest first by share of value (default) or by rupiah net")
+    rfl = sub.add_parser("retail-flow", help="retail brokers' net per stock over the last 15 sessions, in rupiah and as a share of traded value (stored rows only; same as /retail-flow)")
+    rfl.add_argument("--sort", choices=("rp", "share"), default="rp", help="largest first by rupiah net (default) or by share of value")
     rfl.add_argument("--side", choices=("both", "sell", "buy"), default="both", help="print one side only")
 
     itd = sub.add_parser("is-trading-day", help="exit 0 if the date is an exchange session day (weekday, not a holiday), 1 if not; used by scripts/eod.sh")

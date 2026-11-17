@@ -132,17 +132,17 @@
       <div class="panel cluster cluster-retail-{{ side }}">
         <h2>{{ title }} <span class="note">{{ rf['n_' ~ side] if rf else '' }}</span>
           {% if rf and rf['n_' ~ side] %}<a class="note" href="/retail-flow#{{ side }}">see all</a>{% endif %}</h2>
-        <p>Retail brokers' net {{ word }}, {{ rf.n_sessions if rf else 15 }} sessions, as share of value</p>
+        <p>Retail brokers' net {{ word }}, {{ rf.n_sessions if rf else 15 }} sessions, largest rupiah first</p>
         {% if rf and rf[side] %}
         <ul class="ccards">
           {% for r in rf[side] %}
           <li class="ccard" title="Retail brokers {{ word }} {{ r.net_t }} net over {{ r.n }} sessions"><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a>
-            <span class="ev ev-mixed">{{ r.share_t }} of value</span>
-            <span class="sub">{{ r.net_t }} net · {{ word }} on {{ r.sold_days if side == 'sell' else r.bought_days }} of {{ r.n }} sessions</span></li>
+            <span class="ev ev-mixed">{{ r.net_t }} net</span>
+            <span class="sub">{{ r.share_t }} of value · {{ word }} on {{ r.sold_days if side == 'sell' else r.bought_days }} of {{ r.n }} sessions</span></li>
           {% endfor %}
         </ul>
         {% elif v.retail_error %}<p class="note">Retail flow could not be read ({{ v.retail_error }}); the rest of the page is unaffected.</p>
-        {% else %}<p class="note">No stock where retail brokers' net reached 5% of traded value.</p>{% endif %}
+        {% else %}<p class="note">No stock where retail brokers' net reached 5% of traded value or Rp50B.</p>{% endif %}
       </div>
       {% endfor %}
       <p class="wide-note">{{ v.tested_note }}</p>

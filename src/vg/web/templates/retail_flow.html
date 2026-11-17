@@ -19,7 +19,7 @@
       <tr role="row">
         <td role="cell" class="key" style="text-align:left">{{ ticker(r.ticker) }}</td>
         <td role="cell" data-label="Retail net" class="{{ r.cls }}">{{ r.net_t }}</td>
-        <td role="cell" data-label="Share of value" class="{{ r.cls }}">{{ r.share_t }}</td>
+        <td role="cell" data-label="Share of value" class="{{ r.cls }}">{{ r.share_t }}{% if r.by == 'rupiah' %} <span class="note" title="Below {{ v.min_share_t }} of value; listed because the rupiah net is at least {{ v.min_net_t }}">(Rp rule)</span>{% endif %}</td>
         <td role="cell" data-label="{{ word|capitalize }} on balance">{{ r.sold_days if side == 'sell' else r.bought_days }} of {{ r.n }}</td>
         <td role="cell" data-label="Last session" class="{{ r.last_cls }}">{{ r.last_t }}{% if r.last_stale %} <span class="note" title="No broker table for this stock on the newest session">({{ r.last_day.strftime('%d %b') }})</span>{% endif %}</td>
         <td role="cell" data-label="Retail bought">{{ r.rb_t }}</td>
@@ -29,7 +29,7 @@
       {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="note">No stock where the retail brokers' net {{ word }} reached {{ v.min_share_t }} of traded value.</p>{% endif %}
+  {% else %}<p class="note">No stock where the retail brokers' net {{ word }} reached {{ v.min_share_t }} of traded value or {{ v.min_net_t }}.</p>{% endif %}
 {% endmacro %}
 
 {% block content %}
@@ -40,18 +40,19 @@
   {% else %}
     <div class="answer"><span class="q">Where were the retail brokers net buyers or net sellers?</span>
       Over the last {{ v.n_sessions }} sessions ({{ v.start.strftime('%d %b') }} to {{ v.end.strftime('%d %b %Y') }}), what the retail-app brokers bought and sold
-      in each stock, and their net as a share of everything traded in it. It shows who traded, not why, and not what happens next.</div>
+      in each stock, and their net in rupiah and as a share of everything traded in it. It shows who traded, not why, and not what happens next.</div>
 
     <div class="panel">
       <p class="note">Retail brokers (a heuristic list; one broker serves many kinds of clients): YP Mirae, XL Stockbit, XC Ajaib, PD Indo Premier, AG Kiwoom, CP KB Valbury.
-        A stock is listed when the retail net is at least {{ v.min_share_t }} of its traded value, it traded at least {{ v.min_value_t }} a session on average,
+        A stock is listed when the retail net is at least {{ v.min_share_t }} of its traded value <i>or</i> at least {{ v.min_net_t }} (so the largest banks, where
+        even a big net is a small share, stay in view; those rows say "Rp rule"), it traded at least {{ v.min_value_t }} a session on average,
         and it has a complete broker table on at least {{ [v.min_sessions, v.n_sessions]|min }} of the {{ v.n_sessions }} sessions.
         {{ v.n_stocks }} stocks have data; {{ v.small }} traded too little and {{ v.thin }} have too few sessions.</p>
       <p class="note"><b>Not tested.</b> A common reading is contrarian (retail selling while others absorb it). Whether that is followed by a better
         return than the market has not been measured on this data yet, so nothing here is scored or counted as evidence.</p>
       <p class="note">Sort by:
-        {% if v.sort == 'share' %}<b>share of value</b>{% else %}<a href="?sort=share">share of value</a>{% endif %} ·
-        {% if v.sort == 'rp' %}<b>rupiah net</b>{% else %}<a href="?sort=rp">rupiah net</a>{% endif %}</p>
+        {% if v.sort == 'rp' %}<b>rupiah net</b>{% else %}<a href="?sort=rp">rupiah net</a>{% endif %} ·
+        {% if v.sort == 'share' %}<b>share of value</b>{% else %}<a href="?sort=share">share of value</a>{% endif %}</p>
     </div>
 
     <div class="panel" id="sell">

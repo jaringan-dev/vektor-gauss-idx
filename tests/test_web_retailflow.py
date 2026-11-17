@@ -38,13 +38,25 @@ def test_the_lists_are_sorted_strongest_first_by_share_or_by_rupiah_and_never_cu
     rows = [raw_row("BIGC", 100 * B, 250 * B, 3000 * B),      # -150B, -5%
             raw_row("SMAL", 1 * B, 9 * B, 20 * B),            # -8B, -40%
             *[raw_row(f"T{i:03d}", 0, (6 + i) * B, 100 * B) for i in range(20)]]
-    by_share = rf.build(raw(*rows))
+    by_share = rf.build(raw(*rows), "share")
     assert by_share["sell"][0]["ticker"] == "SMAL" and by_share["n_sell"] == 22 == len(by_share["sell"])   # the full list, not 8
-    by_rp = rf.build(raw(*rows), "rp")
+    by_rp = rf.build(raw(*rows))                                                      # rupiah is the default order
     assert by_rp["sell"][0]["ticker"] == "BIGC" and by_rp["sort"] == "rp"
-    assert rf.build(raw(*rows), "nonsense")["sort"] == "share"
+    assert rf.build(raw(*rows), "nonsense")["sort"] == "rp"
     box = rf.boxes(by_share)
     assert len(box["sell"]) == rf.BOX_MAX and box["n_sell"] == 22                                         # the box says how many exist
+
+
+def test_a_big_rupiah_net_is_listed_even_when_its_share_is_small_and_is_marked_so():
+    """17 Nov 2026: BBCA's retail net was -Rp817B over 15 sessions but only -4.6% of its value, so the share rule alone hid it."""
+    v = rf.build(raw(raw_row("BANK", 1000 * B, 1800 * B, 17000 * B),      # -800B, -4.7%: the rupiah rule
+                     raw_row("BOTH", 0, 60 * B, 300 * B),                  # -60B, -20%: both rules
+                     raw_row("MIDL", 100 * B, 140 * B, 2000 * B),          # -40B, -2%: neither
+                     raw_row("TELK", 300 * B, 160 * B, 6500 * B)))         # +140B, +2.2%: the rupiah rule, buying side
+    assert [r["ticker"] for r in v["sell"]] == ["BANK", "BOTH"] and [r["ticker"] for r in v["buy"]] == ["TELK"]
+    assert [r["by"] for r in v["sell"]] == ["rupiah", "both"] and v["buy"][0]["by"] == "rupiah"
+    assert rf.build(raw(raw_row("BOTH", 0, 60 * B, 300 * B), raw_row("SHRE", 0, 10 * B, 50 * B)))["sell"][1]["by"] == "share"
+    assert "(Rp rule)" in "\n".join(rf.text_lines(v))
 
 
 def test_thin_and_small_stocks_are_counted_but_not_listed():
@@ -124,7 +136,7 @@ def test_retail_flow_page_lists_both_sides_with_anchors_and_says_it_is_untested(
         assert needle in t, needle
     low = t.lower()
     assert not any(w in low for w in narrative.FORBIDDEN) and "avoid" not in low and "watchlist (buy" not in low
-    assert 'href="?sort=rp"' in t and client.get("/retail-flow?sort=rp").status_code == 200
+    assert 'href="?sort=share"' in t and client.get("/retail-flow?sort=share").status_code == 200
 
 
 def test_retail_flow_page_shows_a_failing_database_and_an_empty_table(client, monkeypatch):  # noqa: F811
