@@ -10,20 +10,25 @@
       <tr role="row"><th scope="col" role="columnheader" style="text-align:left">Stock</th>
         <th scope="col" role="columnheader">Retail net</th><th scope="col" role="columnheader">Share of value</th>
         <th scope="col" role="columnheader" title="Sessions on which the retail brokers {{ word }} more than they {{ 'bought' if side == 'sell' else 'sold' }}">{{ word|capitalize }} on balance</th>
+        <th scope="col" role="columnheader" title="Reference price before the first session of the window, and the last close">Price before → now</th>
+        <th scope="col" role="columnheader" title="Price change over the window, chained day by day (a split or rights issue inside the window is not a jump)">Change</th>
+        <th scope="col" role="columnheader" title="Average price the retail brokers paid (buy) and received (sell) in the window">Retail avg buy / sell</th>
+        <th scope="col" role="columnheader" title="Last close against the retail brokers' average {{ 'selling' if side == 'sell' else 'buying' }} price">Now vs retail avg {{ 'sell' if side == 'sell' else 'buy' }}</th>
         <th scope="col" role="columnheader">Last session</th>
-        <th scope="col" role="columnheader">Retail bought</th><th scope="col" role="columnheader">Retail sold</th>
         <th scope="col" role="columnheader">Traded value</th></tr>
     </thead>
     <tbody role="rowgroup">
       {% for r in rows %}
       <tr role="row">
         <td role="cell" class="key" style="text-align:left">{{ ticker(r.ticker) }}</td>
-        <td role="cell" data-label="Retail net" class="{{ r.cls }}">{{ r.net_t }}</td>
+        <td role="cell" data-label="Retail net" class="{{ r.cls }}" title="Retail bought {{ r.rb_t }}, sold {{ r.rs_t }}">{{ r.net_t }}</td>
         <td role="cell" data-label="Share of value" class="{{ r.cls }}">{{ r.share_t }}{% if r.by == 'rupiah' %} <span class="note" title="Below {{ v.min_share_t }} of value; listed because the rupiah net is at least {{ v.min_net_t }}">(Rp rule)</span>{% endif %}</td>
         <td role="cell" data-label="{{ word|capitalize }} on balance">{{ r.sold_days if side == 'sell' else r.bought_days }} of {{ r.n }}</td>
+        <td role="cell" data-label="Price before → now">{{ r.px_before_t }} → {{ r.px_now_t }}</td>
+        <td role="cell" data-label="Change" class="{{ r.chg_cls }}">{{ r.chg_t }}</td>
+        <td role="cell" data-label="Retail avg buy / sell">{{ r.avg_buy_t }} / {{ r.avg_sell_t }}</td>
+        <td role="cell" data-label="Now vs retail avg {{ 'sell' if side == 'sell' else 'buy' }}" class="{{ r.vs_cls }}">{{ r.vs_avg_t }}</td>
         <td role="cell" data-label="Last session" class="{{ r.last_cls }}">{{ r.last_t }}{% if r.last_stale %} <span class="note" title="No broker table for this stock on the newest session">({{ r.last_day.strftime('%d %b') }})</span>{% endif %}</td>
-        <td role="cell" data-label="Retail bought">{{ r.rb_t }}</td>
-        <td role="cell" data-label="Retail sold">{{ r.rs_t }}</td>
         <td role="cell" data-label="Traded value">{{ r.val_t }}</td>
       </tr>
       {% endfor %}
@@ -48,6 +53,10 @@
         even a big net is a small share, stay in view; those rows say "Rp rule"), it traded at least {{ v.min_value_t }} a session on average,
         and it has a complete broker table on at least {{ [v.min_sessions, v.n_sessions]|min }} of the {{ v.n_sessions }} sessions.
         {{ v.n_stocks }} stocks have data; {{ v.small }} traded too little and {{ v.thin }} have too few sessions.</p>
+      <p class="note"><b>Prices.</b> "Before" is the reference price just before the first session of the window ({{ v.start.strftime('%d %b') }}), "now" the last close
+        ({{ v.end.strftime('%d %b') }}); the change is chained day by day, so a split or rights issue inside the window does not show as a jump. "Retail avg" is the
+        average price the retail brokers paid and received in the window. "Now vs retail avg" compares the last close with the average of the side the list is
+        about: on the selling list, a negative number means the stock now trades below where retail sold; on the buying list, below where retail bought.</p>
       <p class="note"><b>Tested, no edge.</b> {{ v.tested_t }}</p>
       <p class="note">Sort by:
         {% if v.sort == 'rp' %}<b>rupiah net</b>{% else %}<a href="?sort=rp">rupiah net</a>{% endif %} ·

@@ -1,0 +1,63 @@
+"""Foreign flow boxes on `/` (17 Nov 2026): which stocks foreign accounts bought or sold most, on balance, over the last week.
+
+The number is `signal_components.nff_w1`: IDX's own foreign buy minus foreign sell over the last 5 sessions, in rupiah (the engine
+computes it from `price_bars.foreign_buy_vol` / `foreign_sell_vol`; the same column the Foreign-flow screener sorts on). It counts
+every foreign account as IDX reports it, not broker codes. The share is that net against the stock's traded value in the same 5
+sessions (`price_bars.value`).
+
+Same listing rules as the retail-flow boxes (retailflow.py), so the two rows read alike: at least Rp1B traded a session on average,
+and a net of at least 5% of traded value OR at least Rp50B; largest rupiah first. Descriptive only.
+
+`load` is two SELECTs on stored rows (no feed call); `build` is pure.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from . import fmt
+from .retailflow import BOX_MAX, MIN_AVG_VALUE, MIN_NET_IDR, MIN_SHARE, idr_short
+
+WINDOW = 5                    # sessions in nff_w1
+
+_SQL = """
+SELECT sc.ticker, sc.nff_w1, w.val, w.n, sc.price_chg_5d
+FROM signal_components sc
+JOIN (SELECT ticker, sum(value) AS val, count(*) AS n FROM price_bars
+      WHERE session_date = ANY(%(days)s) AND value > 0 GROUP BY ticker) w ON w.ticker = sc.ticker
+WHERE sc.session_date = %(d)s AND sc.nff_w1 IS NOT NULL
+"""
+
+
+def _num(v):
+    return float(v) if isinstance(v, Decimal) else v
+
+
+def load(cur, session_date: date) -> dict:
+    """{"days": [...5 sessions], "rows": [{ticker, net, val, n, chg5}]}. READ-ONLY."""
+    cur.execute("SELECT DISTINCT session_date FROM price_bars WHERE session_date <= %(d)s ORDER BY 1 DESC LIMIT %(w)s",
+                {"d": session_date, "w": WINDOW})
+    days = sorted(r[0] for r in cur.fetchall())
+    if not days:
+        return {"days": [], "rows": []}
+    cur.execute(_SQL, {"d": session_date, "days": days})
+    rows = [{"ticker": t, "net": _num(net), "val": _num(val), "n": int(n), "chg5": _num(chg)} for t, net, val, n, chg in cur.fetchall()]
+    return {"days": days, "rows": rows}
+
+
+def build(raw: dict, n: int = BOX_MAX) -> dict:
+    """Pure. {buy, sell, n_buy, n_sell, n_sessions}: the top `n` of each side, largest rupiah net first; counts are the full lists."""
+    buy, sell = [], []
+    for r in raw.get("rows") or []:
+        if not r["val"] or not r["n"] or r["val"] / r["n"] < MIN_AVG_VALUE or r["net"] is None:
+            continue
+        share = r["net"] / r["val"]
+        if abs(share) < MIN_SHARE and abs(r["net"]) < MIN_NET_IDR:
+            continue
+        row = {"ticker": r["ticker"], "net": r["net"], "share": share, "net_t": idr_short(r["net"]), "share_t": fmt.pct(share, 1),
+               "chg5_t": fmt.pct(r["chg5"], 1) if r["chg5"] is not None else "n/a"}
+        (buy if r["net"] > 0 else sell).append(row)
+    buy.sort(key=lambda x: (-x["net"], x["ticker"]))
+    sell.sort(key=lambda x: (x["net"], x["ticker"]))
+    return {"buy": buy[:n], "sell": sell[:n], "n_buy": len(buy), "n_sell": len(sell), "n_sessions": len(raw.get("days") or [])}

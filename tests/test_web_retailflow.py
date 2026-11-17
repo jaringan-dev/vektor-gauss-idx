@@ -13,10 +13,12 @@ END = DAYS[-1]
 B = 1e9
 
 
-def raw_row(ticker, rb, rs, val, n=15, sold=8, last=None, last_day=END, bought=None):
+def raw_row(ticker, rb, rs, val, n=15, sold=8, last=None, last_day=END, bought=None, rbv=None, rsv=None,
+            px_before=None, px_now=None, chg=None):
     return {"ticker": ticker, "n": n, "rb": rb, "rs": rs, "val": val, "sold_days": sold,
             "bought_days": n - sold if bought is None else bought,
-            "last_net": (rb - rs) / n if last is None else last, "last_day": last_day}
+            "last_net": (rb - rs) / n if last is None else last, "last_day": last_day,
+            "rbv": rbv, "rsv": rsv, "px_before": px_before, "px_now": px_now, "chg": chg}
 
 
 def raw(*rows):
@@ -94,16 +96,33 @@ class _Cur:
 def test_load_takes_exchange_sessions_sums_per_stock_and_only_selects():
     from decimal import Decimal
 
-    cur = _Cur([(d,) for d in reversed(DAYS)], [("AAAA", 15, Decimal(1), Decimal(2), Decimal(30), 9, 6, Decimal(-1), END)])
+    cur = _Cur([(d,) for d in reversed(DAYS)], [("AAAA", 15, Decimal(1), Decimal(2), Decimal(30), 9, 6, Decimal(-1), END,
+                                                  Decimal(10), Decimal(20), Decimal(100), Decimal(90), Decimal("-0.1"))])
     out = rf.load(cur, END)
     assert out["days"] == DAYS and out["rows"][0] == {"ticker": "AAAA", "n": 15, "rb": 1.0, "rs": 2.0, "val": 30.0, "sold_days": 9, "bought_days": 6,
-                                                      "last_net": -1.0, "last_day": END}
+                                                      "last_net": -1.0, "last_day": END, "rbv": 10.0, "rsv": 20.0,
+                                                      "px_before": 100.0, "px_now": 90.0, "chg": -0.1}
     (s1, p1), (s2, p2) = cur.log
     assert p1 == {"d": END, "w": rf.WINDOW} and "LIMIT %(w)s" in s1                         # sessions, not calendar days
-    assert set(p2["ret"]) == set(RETAIL_BROKERS) and p2["days"] == DAYS
+    assert set(p2["ret"]) == set(RETAIL_BROKERS) and p2["days"] == DAYS and (p2["start"], p2["end"]) == (DAYS[0], DAYS[-1])
+    assert "ln(close / prev)" in s2                                                         # chained change: a split is not a jump
     assert "raw_sha" not in s2                                                              # lineage is not a completeness flag
     assert all(s.lstrip().upper().startswith("SELECT") for s, _p in cur.log)
     assert rf.load(_Cur([], []), None) == {"days": [], "rows": []}
+
+
+def test_prices_around_the_window_and_the_retail_average_prices():
+    v = rf.build(raw(raw_row("SELL", 10 * B, 40 * B, 300 * B, rbv=2e6, rsv=8e6, px_before=5600, px_now=5500, chg=-0.0179),
+                     raw_row("BUYS", 60 * B, 20 * B, 400 * B, rbv=30e6, rsv=10e6, px_before=1800, px_now=2100, chg=0.1667),
+                     raw_row("NOPX", 0, 60 * B, 600 * B)))
+    s, b = {r["ticker"]: r for r in v["sell"]}, v["buy"][0]
+    assert (s["SELL"]["px_before_t"], s["SELL"]["px_now_t"]) == ("5,600", "5,500")
+    assert s["SELL"]["chg_t"] == "-1.8%" and s["SELL"]["chg_cls"] == "neg"
+    assert (s["SELL"]["avg_buy_t"], s["SELL"]["avg_sell_t"]) == ("5,000", "5,000")       # 10B / 2M shares, 40B / 8M shares
+    assert s["SELL"]["vs_avg_t"] == "+10.0%" and s["SELL"]["vs_cls"] == "pos"             # selling list: now vs the retail SELL average
+    assert (b["avg_buy_t"], b["avg_sell_t"], b["vs_avg_t"]) == ("2,000", "2,000", "+5.0%")  # buying list: now vs the retail BUY average
+    assert (s["NOPX"]["px_before_t"], s["NOPX"]["chg_t"], s["NOPX"]["avg_sell_t"], s["NOPX"]["vs_avg_t"]) == ("n/a", "n/a", "n/a", "n/a")
+    assert "BEFORE" in "\n".join(rf.text_lines(v)) and "5,600" in "\n".join(rf.text_lines(v))
 
 
 def test_text_lines_print_both_sides_without_advice_words():
@@ -160,9 +179,10 @@ def test_home_draws_the_two_retail_boxes_after_the_four_and_links_see_all_to_the
     webapp._HOME_CACHE.clear()
     monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": _page_raw(), "retail_error": None})
     t = client.get("/").text
-    assert t.index("cluster-net") < t.index("cluster-retail-sell") < t.index("cluster-retail-buy")
+    assert t.index("cluster-net") < t.index("cluster-foreign-buy") < t.index("cluster-foreign-sell") < t.index("cluster-retail-sell") < t.index("cluster-retail-buy")
     assert 'href="/retail-flow#sell"' in t and 'href="/retail-flow#buy"' in t and 'href="?view=agree#stocks"' not in t.split("cluster-retail")[1]
-    assert "-10.0% of value" in t and "Retail net selling" in t
+    assert "-10.0% of value" in t and "Non-retail flow" in t and "Retail net selling" in t and ">Retail flow <" in t
+    assert t.count('class="foot"') == 4 and "institutions and foreign houses took the other side" in t   # the "how to read" lines
     assert "sold on 8 of 15 sessions" in t and "bought on 7 of 15 sessions" in t        # each box counts its own side
     assert "tested: no edge" in t and "Who traded, not a signal." in t                   # the 17 Nov test result, on the box too
 
@@ -175,3 +195,46 @@ def test_home_says_when_the_retail_boxes_could_not_be_read(client, monkeypatch):
     monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": None, "retail_error": "UndefinedTable"})
     t = client.get("/").text
     assert "Retail flow could not be read (UndefinedTable)" in t and "Stocks — session" in t
+
+
+# ---- foreign flow boxes (foreignflow.py) ---------------------------------------------------------------------------------------
+
+def test_foreign_boxes_use_the_same_rules_and_order_as_the_retail_boxes():
+    from vg.web import foreignflow as ff
+
+    rows = [{"ticker": "BIGB", "net": 120 * B, "val": 5000 * B, "n": 5, "chg5": 0.021},     # +2.4%: listed by the Rp50B rule
+            {"ticker": "SHRB", "net": 8 * B, "val": 100 * B, "n": 5, "chg5": -0.01},         # +8%: share rule
+            {"ticker": "MIDB", "net": 3 * B, "val": 300 * B, "n": 5, "chg5": None},          # +1%, Rp3B: neither
+            {"ticker": "SELL", "net": -70 * B, "val": 900 * B, "n": 5, "chg5": -0.05},
+            {"ticker": "TINY", "net": -2 * B, "val": 4 * B, "n": 5, "chg5": 0.0}]           # Rp0.8B a session: too small
+    v = ff.build({"days": DAYS[:5], "rows": rows})
+    assert [r["ticker"] for r in v["buy"]] == ["BIGB", "SHRB"] and [r["ticker"] for r in v["sell"]] == ["SELL"]
+    assert (v["n_buy"], v["n_sell"], v["n_sessions"]) == (2, 1, 5)
+    assert v["buy"][0]["net_t"] == "+120.0B" and v["buy"][0]["share_t"] == "+2.4%" and v["buy"][0]["chg5_t"] == "+2.1%"
+    assert ff.build({"days": [], "rows": []})["buy"] == []
+
+
+def test_foreign_load_reads_five_price_sessions_and_only_selects():
+    from decimal import Decimal
+
+    from vg.web import foreignflow as ff
+
+    cur = _Cur([(d,) for d in reversed(DAYS[:5])], [("AAAA", Decimal(5), Decimal(100), 5, Decimal("0.01"))])
+    out = ff.load(cur, DAYS[4])
+    assert out == {"days": DAYS[:5], "rows": [{"ticker": "AAAA", "net": 5.0, "val": 100.0, "n": 5, "chg5": 0.01}]}
+    assert all(s.lstrip().upper().startswith("SELECT") for s, _p in cur.log) and "nff_w1" in cur.log[1][0]
+
+
+def test_home_shows_the_foreign_boxes_and_says_when_they_could_not_be_read(client, monkeypatch):  # noqa: F811
+    from vg.web import app as webapp
+    from vg.web import home
+
+    webapp._HOME_CACHE.clear()
+    fr = {"days": DAYS[:5], "rows": [{"ticker": "BIGB", "net": 120 * B, "val": 5000 * B, "n": 5, "chg5": 0.021}]}
+    monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": _page_raw(), "retail_error": None, "foreign": fr, "foreign_error": None})
+    t = client.get("/").text
+    assert "Foreign net buy" in t and "BIGB" in t and "+120.0B net" in t and 'href="/screener?sort=foreign_1w&amp;dir=desc"' in t
+    assert "No stock where the foreign net reached" in t                                   # the selling side is empty
+    webapp._HOME_CACHE.clear()
+    monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": None, "retail_error": None, "foreign": None, "foreign_error": "UndefinedColumn"})
+    assert "Foreign flow could not be read (UndefinedColumn)" in client.get("/").text

@@ -19,7 +19,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlencode
 
-from . import bpi_window, evidence, fmt, glossary, listing, live_scores, patterns, retailflow
+from . import bpi_window, evidence, fmt, foreignflow, glossary, listing, live_scores, patterns, retailflow
 
 WASH_TAG = "AKUM-NETRAL-WASH"
 # "Accumulation" = any pattern named *-AKUM / AKUM-*. The wash flag is excluded on purpose: its own description says
@@ -102,8 +102,16 @@ def load(session_date: date) -> dict:
             retail = retailflow.load(cur, session_date)
         except Exception as exc:  # noqa: BLE001
             retail_error = type(exc).__name__
+    # Foreign flow boxes (foreignflow.py), on their own connection: a failure here only empties those two boxes and says why.
+    foreign, foreign_error = None, None
+    try:
+        with connect() as conn, conn.cursor() as cur:
+            foreign = foreignflow.load(cur, session_date)
+    except Exception as exc:  # noqa: BLE001
+        foreign_error = type(exc).__name__
     return {"session_date": session_date, "rows": rows, "columns_present": "bpi3" in have, "last_scored": last_scored,
-            "stored_n": stored_n, "live_n": live_n, "retail": retail, "retail_error": retail_error}
+            "stored_n": stored_n, "live_n": live_n, "retail": retail, "retail_error": retail_error,
+            "foreign": foreign, "foreign_error": foreign_error}
 
 
 # ---- view (pure) -----------------------------------------------------------------------------------------------
@@ -265,6 +273,8 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
         "retail": retailflow.boxes(retailflow.build(raw["retail"])) if raw.get("retail") else None,
         "retail_error": raw.get("retail_error"),
         "retail_note": retailflow.TESTED_SHORT,
+        "foreign": foreignflow.build(raw["foreign"]) if raw.get("foreign") else None,
+        "foreign_error": raw.get("foreign_error"),
     }
 
 

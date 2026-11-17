@@ -126,13 +126,42 @@
         {% else %}<p class="note">{{ empties[key] }}</p>{% endif %}
       </div>
       {% endfor %}
-      {#- Retail flow (retailflow.py): the retail-app brokers' net over the last sessions, as a share of traded value. Descriptive; tested 17 Nov 2026, no edge (retailflow.TESTED). -#}
+      {#- Second row: who moved money. Foreign accounts (foreignflow.py, IDX foreign buy - sell, 5 sessions) and the retail-app
+          brokers (retailflow.py, 15 sessions). Same listing rules on both (>= 5% of traded value or >= Rp50B, >= Rp1B a session),
+          largest rupiah first. Each box ends with a short "how to read" line. Descriptive; retail tested 17 Nov 2026, no edge. -#}
+      {% set ff = v.foreign %}
+      {% for side, title, word, href, foot in (
+           ('buy', 'Foreign net buy', 'bought', '/screener?sort=foreign_1w&dir=desc',
+            'Foreign accounts (all of them, as IDX reports it) bought more than they sold over the last 5 sessions. A large share of value means foreign money dominated the trading, not that the price follows.'),
+           ('sell', 'Foreign net sell', 'sold', '/screener?sort=foreign_1w&dir=asc',
+            'Foreign accounts sold more than they bought over the last 5 sessions. Selling can be profit-taking or index rebalancing as much as a negative view.')) %}
+      <div class="panel cluster cluster-foreign-{{ side }}">
+        <h2>{{ title }} <span class="note">{{ ff['n_' ~ side] if ff else '' }}</span>
+          {% if ff and ff['n_' ~ side] %}<a class="note" href="{{ href }}">see all</a>{% endif %}</h2>
+        <p>Foreign net {{ word }}, {{ ff.n_sessions if ff else 5 }} sessions, largest rupiah first</p>
+        {% if ff and ff[side] %}
+        <ul class="ccards">
+          {% for r in ff[side] %}
+          <li class="ccard"><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a>
+            <span class="ev ev-mixed">{{ r.net_t }} net</span>
+            <span class="sub">{{ r.share_t }} of value · price 5 sessions {{ r.chg5_t }}</span></li>
+          {% endfor %}
+        </ul>
+        {% elif v.foreign_error %}<p class="note">Foreign flow could not be read ({{ v.foreign_error }}); the rest of the page is unaffected.</p>
+        {% else %}<p class="note">No stock where the foreign net reached 5% of traded value or Rp50B.</p>{% endif %}
+        <p class="foot">{{ foot }}</p>
+      </div>
+      {% endfor %}
       {% set rf = v.retail %}{% set rf_note = v.retail_note %}
-      {% for side, title, word in (('sell', 'Retail net selling', 'sold'), ('buy', 'Retail net buying', 'bought')) %}
+      {% for side, title, sub, word, foot in (
+           ('sell', 'Non-retail flow', 'Retail net selling', 'sold',
+            'Retail-app brokers sold more than they bought, so institutions and foreign houses took the other side. Tested on 2023-2026 data: no edge on its own once sector and momentum are accounted for.'),
+           ('buy', 'Retail flow', 'Retail net buying', 'bought',
+            'Retail-app brokers bought on balance. Tested on 2023-2026 data: such stocks lagged similar stocks slightly, but not significantly after sector and momentum.')) %}
       <div class="panel cluster cluster-retail-{{ side }}" title="{{ rf_note }}">
         <h2>{{ title }} <span class="note">{{ rf['n_' ~ side] if rf else '' }}</span>
           {% if rf and rf['n_' ~ side] %}<a class="note" href="/retail-flow#{{ side }}">see all</a>{% endif %}</h2>
-        <p>Retail brokers' net {{ word }}, {{ rf.n_sessions if rf else 15 }} sessions, largest rupiah first · tested: no edge</p>
+        <p>{{ sub }}, {{ rf.n_sessions if rf else 15 }} sessions, largest rupiah first · tested: no edge</p>
         {% if rf and rf[side] %}
         <ul class="ccards">
           {% for r in rf[side] %}
@@ -143,6 +172,7 @@
         </ul>
         {% elif v.retail_error %}<p class="note">Retail flow could not be read ({{ v.retail_error }}); the rest of the page is unaffected.</p>
         {% else %}<p class="note">No stock where retail brokers' net reached 5% of traded value or Rp50B.</p>{% endif %}
+        <p class="foot">{{ foot }}</p>
       </div>
       {% endfor %}
       <p class="wide-note">{{ v.tested_note }}</p>

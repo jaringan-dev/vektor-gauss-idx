@@ -56,20 +56,29 @@ ORDER BY session_date DESC LIMIT %(w)s
 """
 
 _FLOW_SQL = """
-SELECT ticker, count(*) AS n, sum(rb) AS rb, sum(rs) AS rs, sum(val) AS val,
-       count(*) FILTER (WHERE rb < rs) AS sold_days, count(*) FILTER (WHERE rb > rs) AS bought_days,
-       (array_agg(rb - rs ORDER BY session_date DESC))[1] AS last_net,
-       max(session_date) AS last_day
+SELECT a.*, pf.prev AS px_before, pl.close AS px_now, ch.chg
 FROM (
-  SELECT f.ticker, f.session_date,
-         COALESCE(sum(f.buy_val)  FILTER (WHERE f.broker_code = ANY(%(ret)s)), 0) AS rb,
-         COALESCE(sum(f.sell_val) FILTER (WHERE f.broker_code = ANY(%(ret)s)), 0) AS rs,
-         COALESCE(sum(f.buy_val), 0) AS val
-  FROM broker_flows_full f
-  WHERE f.session_date = ANY(%(days)s)
-  GROUP BY f.ticker, f.session_date
-) day
-GROUP BY ticker
+  SELECT ticker, count(*) AS n, sum(rb) AS rb, sum(rs) AS rs, sum(val) AS val,
+         count(*) FILTER (WHERE rb < rs) AS sold_days, count(*) FILTER (WHERE rb > rs) AS bought_days,
+         (array_agg(rb - rs ORDER BY session_date DESC))[1] AS last_net,
+         max(session_date) AS last_day, sum(rbv) AS rbv, sum(rsv) AS rsv
+  FROM (
+    SELECT f.ticker, f.session_date,
+           COALESCE(sum(f.buy_val)  FILTER (WHERE f.broker_code = ANY(%(ret)s)), 0) AS rb,
+           COALESCE(sum(f.sell_val) FILTER (WHERE f.broker_code = ANY(%(ret)s)), 0) AS rs,
+           COALESCE(sum(f.buy_vol)  FILTER (WHERE f.broker_code = ANY(%(ret)s)), 0) AS rbv,
+           COALESCE(sum(f.sell_vol) FILTER (WHERE f.broker_code = ANY(%(ret)s)), 0) AS rsv,
+           COALESCE(sum(f.buy_val), 0) AS val
+    FROM broker_flows_full f
+    WHERE f.session_date = ANY(%(days)s)
+    GROUP BY f.ticker, f.session_date
+  ) day
+  GROUP BY ticker
+) a
+LEFT JOIN price_bars pf ON pf.ticker = a.ticker AND pf.session_date = %(start)s
+LEFT JOIN price_bars pl ON pl.ticker = a.ticker AND pl.session_date = %(end)s
+LEFT JOIN (SELECT ticker, exp(sum(ln(close / prev))) - 1 AS chg FROM price_bars
+           WHERE session_date = ANY(%(days)s) AND close > 0 AND prev > 0 GROUP BY ticker) ch ON ch.ticker = a.ticker
 """
 
 
@@ -83,8 +92,9 @@ def load(cur, upto: date | None = None) -> dict:
     days = sorted(r[0] for r in cur.fetchall())
     if not days:
         return {"days": [], "rows": []}
-    cur.execute(_FLOW_SQL, {"ret": sorted(RETAIL_BROKERS), "days": days})
-    cols = ("ticker", "n", "rb", "rs", "val", "sold_days", "bought_days", "last_net", "last_day")
+    cur.execute(_FLOW_SQL, {"ret": sorted(RETAIL_BROKERS), "days": days, "start": days[0], "end": days[-1]})
+    cols = ("ticker", "n", "rb", "rs", "val", "sold_days", "bought_days", "last_net", "last_day", "rbv", "rsv",
+            "px_before", "px_now", "chg")
     rows = [{k: _num(v) for k, v in zip(cols, r, strict=True)} for r in cur.fetchall()]
     return {"days": days, "rows": rows}
 
@@ -109,8 +119,16 @@ def rp(x: float | None) -> str:
     return "n/a" if x is None else "Rp" + fmt.idr(abs(x)).lstrip("+")
 
 
+def _price(x) -> str:
+    return fmt.price(x) if x else "n/a"
+
+
 def clean_sort(s: str) -> str:
     return s if s in SORTS else SORTS[0]
+
+
+def _vs(now, avg) -> float | None:
+    return now / avg - 1 if now and avg else None
 
 
 def _row(r: dict, end: date) -> dict:
@@ -123,6 +141,16 @@ def _row(r: dict, end: date) -> dict:
         "rb_t": rp(r["rb"]), "rs_t": rp(r["rs"]), "val_t": rp(r["val"]),
         "last_t": idr_short(r["last_net"]), "last_cls": fmt.signcls(r["last_net"]),
         "last_stale": last_day != end, "last_day": last_day,
+        # prices around the window: the reference price before its first session, the last close, and the change chained from each
+        # day's close / reference price (IDX resets the reference price on a split or rights issue, so a corporate action inside the
+        # window does not show as a jump); the retail brokers' average prices; the last close against the average of THIS side
+        "px_before_t": _price(r.get("px_before")), "px_now_t": _price(r.get("px_now")),
+        "chg": r.get("chg"), "chg_t": fmt.pct(r.get("chg"), 1), "chg_cls": fmt.signcls(r.get("chg")),
+        "avg_buy_t": _price(r["rb"] / r["rbv"] if r.get("rbv") else None),
+        "avg_sell_t": _price(r["rs"] / r["rsv"] if r.get("rsv") else None),
+        "vs_avg": (vs := _vs(r.get("px_now"), (r["rs"] / r["rsv"]) if net < 0 and r.get("rsv")
+                              else (r["rb"] / r["rbv"]) if net > 0 and r.get("rbv") else None)),
+        "vs_avg_t": fmt.pct(vs, 1), "vs_cls": fmt.signcls(vs),
         # which rule listed it: "share" (>= MIN_SHARE), "rupiah" (only the MIN_NET_IDR rule), or both
         "by": ("both" if abs(net) >= MIN_NET_IDR else "share") if share is not None and abs(share) >= MIN_SHARE else "rupiah",
     }
@@ -176,9 +204,12 @@ def text_lines(v: dict, sides=("sell", "buy")) -> list[str]:
             continue
         lines.append(f"== {title} ({v['n_' + side]}) ==")
         days = "sold_days" if side == "sell" else "bought_days"
-        lines.append(f"{'TICKER':<7} {'NET':>9} {'% VALUE':>8} {'SOLD' if side == 'sell' else 'BOUGHT':>6} {'LAST':>9}")
+        avg = "avg_sell_t" if side == "sell" else "avg_buy_t"
+        lines.append(f"{'TICKER':<7} {'NET':>9} {'% VALUE':>8} {'SOLD' if side == 'sell' else 'BOUGHT':>6} {'LAST':>9} "
+                     f"{'BEFORE':>8} {'NOW':>8} {'CHG':>7} {'RET AVG':>8} {'NOW/AVG':>8}")
         for r in v[side]:
             mark = "  (Rp rule)" if r["by"] == "rupiah" else ""
-            lines.append(f"{r['ticker']:<7} {r['net_t']:>9} {r['share_t']:>8} {r[days]:>3}/{r['n']:<2} {r['last_t']:>9}{mark}")
+            lines.append(f"{r['ticker']:<7} {r['net_t']:>9} {r['share_t']:>8} {r[days]:>3}/{r['n']:<2} {r['last_t']:>9} "
+                         f"{r['px_before_t']:>8} {r['px_now_t']:>8} {r['chg_t']:>7} {r[avg]:>8} {r['vs_avg_t']:>8}{mark}")
         lines.append("")
     return lines
