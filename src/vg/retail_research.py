@@ -14,7 +14,9 @@ table, which covers its 15 recent sessions.
 
 The measuring is `research.py` unchanged: entry at the next session's VWAP, 5-session total return, size x liquidity leave-out
 benchmark, sector + momentum adjusted, winsorized, per-signal costs, block bootstrap, two-way clustering, half-year folds, regimes,
-BH q-values, and a FORWARD window from `VG_FORWARD_SINCE` (rules fixed before those days were seen).
+BH q-values, and a FORWARD window from FORWARD_SINCE: 18 Nov 2026, the first session after the rule took its final form on 17 Nov
+(thresholds incl. the Rp50B rule). NOT the project's VG_FORWARD_SINCE (4 Sep 2026, fixed for the engine tags): the retail rule was
+written with those September-November days in view, so for it they are in-sample.
 
 Reads stored rows only (temp tables, dropped at commit): no feed call. `run` returns research.run's payload; `save_snapshot` keeps
 it in `analysis_snapshot` (SNAPSHOT_NAME) for /retail-flow; `summary` is pure.
@@ -29,6 +31,7 @@ from .sources.vektorgauss import RETAIL_BROKERS
 from .web import retailflow as rf
 
 TAGS = ("RF-SELL", "RF-BUY")
+FORWARD_SINCE = date(2026, 11, 18)        # first session after the rule was fixed (17 Nov 2026); see the docstring
 SNAPSHOT_NAME = "retail_flow_research_v1"
 
 _RET = "ARRAY[" + ",".join(f"'{b}'" for b in sorted(RETAIL_BROKERS)) + "]"     # constants from code, never user input
@@ -71,7 +74,7 @@ SOURCE = f"""(
 )"""
 
 
-def run(forward_since: date | None, *, reps: int = research.REPS) -> dict:
+def run(forward_since: date | None = FORWARD_SINCE, *, reps: int = research.REPS) -> dict:
     return research.run(forward_since, reps=reps, source=SOURCE)
 
 

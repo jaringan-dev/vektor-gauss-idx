@@ -82,6 +82,7 @@ def test_the_cli_runs_the_test_and_saves_it_only_when_asked(monkeypatch, capsys)
     monkeypatch.setattr(rr, "save_snapshot", lambda p: calls.append(("save",)))
     monkeypatch.setattr(research, "format_text", lambda p, scope, window: f"[{scope} {window}]")
     assert cli.main(["research-retail", "--reps", "50"]) == 0 and [c[0] for c in calls] == ["run"] and calls[0][2] == 50
+    assert calls[0][1] == rr.FORWARD_SINCE == datetime(2026, 11, 18).date()        # the rule's own forward date, not VG_FORWARD_SINCE
     assert cli.main(["research-retail", "--save"]) == 0 and calls[-1] == ("save",)
     assert "retail_flow_research_v1" in capsys.readouterr().out
 

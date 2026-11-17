@@ -1161,7 +1161,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "research-retail":
         from . import retail_research as _rr
 
-        result = _rr.run(CONFIG.forward_since, reps=args.reps)
+        result = _rr.run(_rr.FORWARD_SINCE, reps=args.reps)       # the retail rule's own forward date, not VG_FORWARD_SINCE
         print(_rr.format_text(result))
         if args.save:
             _rr.save_snapshot(result)
