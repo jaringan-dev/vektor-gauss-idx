@@ -1,0 +1,114 @@
+"""scripts/backfill_lbre.sh: the plan, and that it stops (instead of ploughing on) when the relay is down or a chunk keeps failing.
+`vg` is a stub on PATH; the "relay" is a local listening socket. Needs GNU date and flock (Linux)."""
+from __future__ import annotations
+
+import os
+import socket
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "backfill_lbre.sh"
+
+
+def _env(tmp_path, **extra):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "VG_HOME": str(tmp_path), "LBRE_SCRATCH": str(tmp_path / "scratch"),
+           "LBRE_RETRY_WAIT": "0", "HOME": str(tmp_path)}
+    env.update(extra)
+    return env, bin_dir
+
+
+def _fake_vg(bin_dir, calls, stats="{'days': 5, 'announcements': 10, 'stored': 4, 'skipped': 6, 'no_table': 1, 'inconsistent': 0, 'errors': 0}"):
+    f = bin_dir / "vg"
+    f.write_text(f"""#!/usr/bin/env bash
+case "$1" in
+  is-trading-day) exit 1 ;;
+  collect-free-float) echo "$*" >> {calls}; echo "free float x: {stats}" ;;
+esac
+""")
+    f.chmod(f.stat().st_mode | stat.S_IEXEC)
+
+
+def _run(env):
+    return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
+
+
+@pytest.fixture
+def relay():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(5)
+    yield s.getsockname()[1]
+    s.close()
+
+
+def test_syntax_and_the_plan_goes_newest_month_first_with_refetch_only_for_the_recent_chunks():
+    assert subprocess.run(["bash", "-n", str(SCRIPT)]).returncode == 0
+    out = subprocess.run(["bash", str(SCRIPT)], env={**os.environ, "LBRE_DRY_RUN": "1", "LBRE_FROM": "2023-07-15", "LBRE_TO": "2026-11-18"},
+                         capture_output=True, text=True).stdout.splitlines()
+    chunks = [ln for ln in out if ln[:2] == "20"]
+    assert chunks[0] == "2026-11-01 2026-11-18 refetch" and chunks[1] == "2026-10-01 2026-10-31 refetch"
+    assert chunks[2] == "2026-09-01 2026-09-30 refetch" and chunks[3] == "2026-08-01 2026-08-31 skip"
+    assert chunks[-1] == "2023-07-15 2023-07-31 skip" and out[-1] == f"chunks: {len(chunks)}" == "chunks: 41"
+
+
+def test_it_uses_its_own_relay_port_never_the_eod_one_and_guards_the_eod_window_and_lock():
+    text = SCRIPT.read_text()
+    assert "socks5h://127.0.0.1:1081" in text and "1080" in text.split("LBRE_PROXY")[0] or "1081" in text
+    assert 'export VG_IDX_PROXY="${LBRE_PROXY:-socks5h://127.0.0.1:1081}"' in text
+    assert "flock -n /tmp/vg-eod.lock true" in text                     # TESTS the EOD lock and releases it at once (never holds it)
+    assert "exec 8>" not in text and "/tmp/vg-lbre-backfill.lock" in text
+    assert "18:45" in text and "window_ok" in text
+
+
+def test_a_clean_run_stores_progress_and_a_rerun_skips_finished_old_chunks_but_repeats_the_refetch_ones(tmp_path, relay):
+    env, bin_dir = _env(tmp_path, LBRE_FROM="2026-08-01", LBRE_TO="2026-10-31", LBRE_PROXY=f"socks5h://127.0.0.1:{relay}")
+    calls = tmp_path / "calls.txt"
+    _fake_vg(bin_dir, calls)
+    r = _run(env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    first = calls.read_text().splitlines()
+    assert first == ["collect-free-float --backfill 2026-10-01 2026-10-31 --refetch",
+                     "collect-free-float --backfill 2026-09-01 2026-09-30 --refetch",
+                     "collect-free-float --backfill 2026-08-01 2026-08-31"]
+    assert "2026-08-01 2026-08-31 skip ok" in (tmp_path / "scratch" / "lbre-backfill.done").read_text()
+    calls.write_text("")
+    assert _run(env).returncode == 0
+    assert calls.read_text().splitlines() == ["collect-free-float --backfill 2026-10-01 2026-10-31 --refetch",
+                                              "collect-free-float --backfill 2026-09-01 2026-09-30 --refetch"]
+
+
+def test_it_stops_when_the_relay_is_down_before_calling_vg(tmp_path):
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()                                                            # nothing listens here now
+    env, bin_dir = _env(tmp_path, LBRE_FROM="2026-10-01", LBRE_TO="2026-10-31", LBRE_PROXY=f"socks5h://127.0.0.1:{port}")
+    calls = tmp_path / "calls.txt"
+    _fake_vg(bin_dir, calls)
+    r = _run(env)
+    assert r.returncode == 5 and "relay" in r.stdout and "DOWN" in r.stdout
+    assert not calls.exists()
+
+
+def test_a_chunk_that_keeps_reporting_errors_stops_the_run_instead_of_being_marked_done(tmp_path, relay):
+    env, bin_dir = _env(tmp_path, LBRE_FROM="2026-10-01", LBRE_TO="2026-10-31", LBRE_PROXY=f"socks5h://127.0.0.1:{relay}")
+    calls = tmp_path / "calls.txt"
+    _fake_vg(bin_dir, calls, stats="{'days': 5, 'announcements': 0, 'stored': 0, 'skipped': 0, 'no_table': 0, 'inconsistent': 0, 'errors': 5}")
+    r = _run(env)
+    assert r.returncode == 6 and "still has errors after 3 tries" in r.stdout
+    assert len(calls.read_text().splitlines()) == 3                      # three tries, then stop
+    assert not (tmp_path / "scratch" / "lbre-backfill.done").exists()
+
+
+def test_a_missing_stats_line_counts_as_a_failure_not_as_zero_errors(tmp_path, relay):
+    env, bin_dir = _env(tmp_path, LBRE_FROM="2026-10-01", LBRE_TO="2026-10-31", LBRE_PROXY=f"socks5h://127.0.0.1:{relay}")
+    f = bin_dir / "vg"
+    f.write_text("#!/usr/bin/env bash\ncase \"$1\" in is-trading-day) exit 1;; collect-free-float) echo 'Traceback: boom'; exit 1;; esac\n")
+    f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    assert _run(env).returncode == 6
