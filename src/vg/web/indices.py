@@ -69,12 +69,13 @@ def load(code: str, hist_days: int) -> dict:
         cur.execute("SELECT index_code, session_date, close, value, num_stock FROM index_bars WHERE session_date >= %s AND close > 0 "
                     "ORDER BY index_code, session_date", (since,))
         rows = cur.fetchall()
-        hist = []
+        hist, hist_all = [], []
         if code:
-            cur.execute("SELECT session_date, close FROM index_bars WHERE index_code = %s AND session_date >= %s AND close > 0 ORDER BY session_date",
-                        (code, latest - timedelta(days=hist_days)))
-            hist = cur.fetchall()
-    return {"latest": latest, "rows": rows, "hist": hist}
+            cur.execute("SELECT session_date, close FROM index_bars WHERE index_code = %s AND close > 0 ORDER BY session_date", (code,))
+            hist_all = cur.fetchall()                                    # the interactive chart switches range in the browser, so it gets it all
+            cutoff = latest - timedelta(days=hist_days)
+            hist = [r for r in hist_all if r[0] >= cutoff]               # the SVG fallback and the summary: the chosen range
+    return {"latest": latest, "rows": rows, "hist": hist, "hist_all": hist_all}
 
 
 def clean(params: dict) -> dict:
@@ -161,5 +162,7 @@ def _detail(raw: dict, p: dict, by_code: dict[str, dict]) -> dict | None:
     chart = charts.index_line(days, closes, uid="idx")
     chart_m = charts.index_line(days, closes, width=charts.W_MOBILE, height=220, uid="idx-m", tips=False)
     span = _chg(closes[-1], closes[0])
-    return {"code": code, "missing": False, "name": row["name"], "group": GROUP_LABEL[row["group"]], "row": row, "chart": chart, "chart_m": chart_m,
+    full = [(d, float(c)) for d, c in raw.get("hist_all") or []] or hist
+    lwc = {"code": code, "points": [{"time": d.isoformat(), "value": c} for d, c in full], "ranges": [[k, n] for k, n in RANGES.items()], "range": p["range"]}   # a list: tojson sorts dict keys
+    return {"lwc": lwc, "code": code, "missing": False, "name": row["name"], "group": GROUP_LABEL[row["group"]], "row": row, "chart": chart, "chart_m": chart_m,
             "start": days[0], "end": days[-1], "span": fmt.cell(span), "hi": max(closes), "lo": min(closes), "n": len(closes)}

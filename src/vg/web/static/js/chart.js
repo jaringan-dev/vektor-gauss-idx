@@ -5,7 +5,11 @@
 
    The stock price chart ("candles") is one chart with panes that share one time axis and one crosshair: price + volume, then (daily interval only,
    and only when the page has the data) the Bandar Power Index, net foreign flow with its running total over what is on screen, and the number of
-   patterns flagged per day. The SVG pieces these panes replace carry data-lwc-part="bpi|flow" and are hidden only while their pane is drawn. */
+   patterns flagged per day. The SVG pieces these panes replace carry data-lwc-part="bpi|flow" and are hidden only while their pane is drawn.
+
+   The other pages hand their series over inside the page itself (<script type="application/json" class="lwc-data"> next to the container, written by the
+   same view that drew the SVG): `bars` (patterns flagged per session), `index` (one index's closes, ranges and the summary line switch in the browser)
+   and `inventory` (the running net of ten brokers with the closing price underneath). */
 (function () {
   "use strict";
   var LW = window.LightweightCharts;
@@ -250,15 +254,183 @@
     });
   }
 
-  function retheme() { charts.forEach(function (c) { try { build(c); } catch (e) { /* keep the old drawing */ } }); }
+  // ---------------------------------------------------------------------------------------------------------------- pages that embed their data
+  function inlineData(host) {
+    var el = host.parentNode && host.parentNode.querySelector("script.lwc-data");
+    try { return el ? JSON.parse(el.textContent) : null; } catch (e) { return null; }
+  }
+  function sizeHost(host, px) { host.style.height = Math.round(px * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px"; }
+  function makeLegend(host) {                                            // above the chart (not over it), directly before it
+    var legend = document.createElement("div");
+    legend.className = "lwc-legend";
+    host.parentNode.insertBefore(legend, host);
+    return legend;
+  }
+  function dropChart(ctx) { if (ctx.chart) { ctx.chart.remove(); ctx.chart = null; } }
 
-  var MOUNT = { candles: mountStock };
+  function mountBars(host) {                                             // /pattern/{tag}: stocks flagged on each session
+    var d = inlineData(host);
+    if (!d || !d.points || d.points.length < 2) return Promise.resolve(false);
+    var ctx = { host: host, chart: null, legend: null };
+    host.hidden = false;
+    ctx.legend = makeLegend(host);
+    var m = {};
+    d.points.forEach(function (r) { m[r.time] = r.value; });
+    var last = d.points[d.points.length - 1].time;
+    function draw() {
+      dropChart(ctx);
+      var p = palette();
+      sizeHost(host, 260);
+      var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p)));
+      var s = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "price", precision: 0, minMove: 1 }, color: alpha(p.fg, 0.6), lastValueVisible: false, priceLineVisible: false });
+      s.setData(d.points);
+      function show(t) { ctx.legend.textContent = t + "  " + (d.label || "Value") + " " + fmt(m[t], 0); }
+      show(last);
+      chart.subscribeCrosshairMove(function (param) { var t = param && param.time ? key(param.time) : ""; show(m[t] !== undefined ? t : last); });
+      chart.timeScale().fitContent();
+      ctx.chart = chart;
+    }
+    draw();
+    ctx.rebuild = draw;
+    charts.push(ctx);
+    return Promise.resolve(true);
+  }
+
+  function mountIndex(host) {                                            // /indices?code=...: one index's closes; the range buttons work in the browser
+    var d = inlineData(host);
+    if (!d || !d.points || d.points.length < 2 || !d.ranges || !d.ranges.length) return Promise.resolve(false);
+    var panel = host.closest(".panel") || document;
+    var ctx = { host: host, chart: null, legend: null, range: d.range || "1Y" };
+    var pts = d.points, last = pts[pts.length - 1].time, byTime = {};
+    pts.forEach(function (r) { byTime[r.time] = r.value; });
+    host.hidden = false;
+    var tools = document.createElement("div");
+    tools.className = "lwc-tools";
+    var daysOf = {};
+    d.ranges.forEach(function (r) { daysOf[r[0]] = r[1]; });                // [["1M", 31], ...]: a list, because the page's JSON writer sorts object keys
+    var seg = group("Range", d.ranges.map(function (r) { return { k: r[0] }; }), ctx.range, function (k) { setRange(k); });
+    tools.appendChild(seg);
+    host.parentNode.insertBefore(tools, host);
+    ctx.legend = makeLegend(host);
+    function stat(name, text, cls) {
+      Array.prototype.forEach.call(panel.querySelectorAll('[data-stat="' + name + '"]'), function (el) { el.textContent = text; if (cls !== undefined) el.className = cls; });
+    }
+    function two(n) { return Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function refresh() {                                                 // the summary line and the colour follow what is on screen
+      var r = ctx.chart.timeScale().getVisibleRange();
+      var from = r ? key(r.from) : "", to = r ? key(r.to) : "9999-99-99";
+      var sel = pts.filter(function (x) { return x.time >= from && x.time <= to; });
+      if (sel.length < 2) return;
+      var first = sel[0].value, end = sel[sel.length - 1].value, lo = first, hi = first;
+      sel.forEach(function (x) { lo = Math.min(lo, x.value); hi = Math.max(hi, x.value); });
+      var chg = first ? end / first - 1 : 0, col = end >= first ? ctx.p.pos : ctx.p.neg;
+      ctx.series.applyOptions({ lineColor: col, topColor: alpha(col, 0.18), bottomColor: alpha(col, 0) });
+      stat("start", sel[0].time); stat("end", sel[sel.length - 1].time); stat("n", String(sel.length));
+      stat("lo", two(lo)); stat("hi", two(hi));
+      stat("span", (chg >= 0 ? "+" : "") + (chg * 100).toFixed(2) + "%", chg > 0 ? "pos" : chg < 0 ? "neg" : "");
+    }
+    function setRange(k) {
+      ctx.range = k;
+      var days = daysOf[k];
+      try {
+        if (!days || days >= 20000) ctx.chart.timeScale().fitContent();
+        else { var f = new Date(last + "T00:00:00Z"); f.setUTCDate(f.getUTCDate() - days); ctx.chart.timeScale().setVisibleRange({ from: iso(f), to: last }); }
+      } catch (e) { ctx.chart.timeScale().fitContent(); }
+      press(seg, k);
+      refresh();
+    }
+    function draw() {
+      dropChart(ctx);
+      var p = palette();
+      ctx.p = p;
+      sizeHost(host, 320);
+      var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p)));
+      ctx.series = chart.addSeries(LW.AreaSeries, { lineColor: p.pos, topColor: alpha(p.pos, 0.18), bottomColor: alpha(p.pos, 0), lineWidth: 2,
+                                                    priceFormat: { type: "price", precision: 2, minMove: 0.01 }, lastValueVisible: true, priceLineVisible: false });
+      ctx.series.setData(pts);
+      chart.subscribeCrosshairMove(function (param) {
+        var t = param && param.time ? key(param.time) : "";
+        if (!byTime[t]) t = last;
+        ctx.legend.textContent = t + "  Close " + two(byTime[t]);
+      });
+      chart.timeScale().subscribeVisibleTimeRangeChange(refresh);
+      ctx.chart = chart;
+      ctx.legend.textContent = last + "  Close " + two(byTime[last]);
+      setRange(ctx.range);
+    }
+    draw();
+    ctx.rebuild = draw;
+    charts.push(ctx);
+    parts({ "idx-ranges": true });
+    return Promise.resolve(true);
+  }
+
+  function mountInventory(host) {                                        // /inventory: running net of ten brokers, closing price underneath
+    var d = inlineData(host);
+    if (!d || !d.days || d.days.length < 2 || !d.lines || !d.lines.length) return Promise.resolve(false);
+    var ctx = { host: host, chart: null, legend: null };
+    host.hidden = false;
+    ctx.legend = makeLegend(host);
+    var fv = d.unit === "lot" ? function (v) { return (v < 0 ? "-" : "+") + fmt(Math.abs(v), 0); } : money;
+    var hasClose = d.closes.some(function (c) { return c !== null && c !== undefined; });
+    var idx = {};
+    d.days.forEach(function (t, i) { idx[t] = i; });
+    function draw() {
+      dropChart(ctx);
+      var p = palette();
+      sizeHost(host, hasClose ? 420 : 340);
+      var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p)));
+      d.lines.forEach(function (ln) {
+        var s = chart.addSeries(LW.LineSeries, { color: ln.color, lineWidth: 2, lineStyle: ln.dash ? LW.LineStyle.Dashed : LW.LineStyle.Solid,
+                                                 priceFormat: { type: "custom", formatter: fv, minMove: 1 }, lastValueVisible: false, priceLineVisible: false }, 0);
+        s.setData(d.days.map(function (t, i) { return { time: t, value: ln.vals[i] }; }));
+      });
+      if (hasClose) {
+        var cl = chart.addSeries(LW.LineSeries, { color: alpha(p.fg, 0.85), lineWidth: 1, title: "Close", priceFormat: { type: "price", precision: 0, minMove: 1 },
+                                                  lastValueVisible: false, priceLineVisible: false }, 1);
+        cl.setData(d.days.map(function (t, i) { return d.closes[i] === null || d.closes[i] === undefined ? { time: t } : { time: t, value: d.closes[i] }; }));
+        try { var all = chart.panes(); all[0].setStretchFactor(5); all[1].setStretchFactor(2); } catch (e) { /* default pane heights */ }
+      }
+      while (ctx.legend.firstChild) ctx.legend.removeChild(ctx.legend.firstChild);
+      var vals = [], head = document.createElement("span");
+      head.className = "lwc-key";
+      ctx.legend.appendChild(head);
+      d.lines.forEach(function (ln) {                                    // one coloured entry per broker; the number follows the crosshair
+        var item = document.createElement("span"), dot = document.createElement("i"), code = document.createElement("span"), val = document.createElement("b");
+        item.className = "lwc-key";
+        dot.style.borderTopColor = ln.color;
+        dot.className = ln.dash ? "dash" : "";
+        code.textContent = ln.code + " ";
+        item.appendChild(dot); item.appendChild(code); item.appendChild(val);
+        ctx.legend.appendChild(item);
+        vals.push(val);
+      });
+      function show(t) {
+        var i = idx[t] === undefined ? d.days.length - 1 : idx[t];
+        head.textContent = d.days[i] + (hasClose && d.closes[i] !== null && d.closes[i] !== undefined ? "  Close " + fmt(d.closes[i], 0) : "");
+        d.lines.forEach(function (ln, j) { vals[j].textContent = fv(ln.vals[i]); });
+      }
+      show(d.days[d.days.length - 1]);
+      chart.subscribeCrosshairMove(function (param) { show(param && param.time ? key(param.time) : d.days[d.days.length - 1]); });
+      chart.timeScale().fitContent();
+      ctx.chart = chart;
+    }
+    draw();
+    ctx.rebuild = draw;
+    charts.push(ctx);
+    return Promise.resolve(true);
+  }
+
+  function retheme() { charts.forEach(function (c) { try { if (c.rebuild) c.rebuild(); else build(c); } catch (e) { /* keep the old drawing */ } }); }
+
+  var MOUNT = { candles: mountStock, bars: mountBars, index: mountIndex, inventory: mountInventory };
 
   function mount(host) {
     var wrap = host.closest("[data-lwc-wrap]");
     var fn = MOUNT[host.getAttribute("data-lwc")];
     var src = host.getAttribute("data-src");
-    if (!wrap || !fn || !src || src.charAt(0) !== "/") return;           // same-origin paths only
+    var inline = wrap && wrap.querySelector("script.lwc-data");
+    if (!wrap || !fn || (!inline && (!src || src.charAt(0) !== "/"))) return;           // data inside the page, or a same-origin path
     fn(host).then(function (done) { if (done) wrap.classList.add("lwc-on"); else host.hidden = true; })
       .catch(function () { host.hidden = true; });                        // network/draw failure: the SVG was never hidden
   }

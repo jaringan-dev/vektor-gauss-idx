@@ -142,8 +142,10 @@ def build_view(raw: dict, ticker: str, rng: str, unit: str, investor: str) -> di
     table = [{"code": ln["code"], "kind": "Net buyer" if ln["kind"] == "buy" else "Net seller", "dash": ln["kind"] == "sell",
               "color": ln["color"], "side": flag.get(series[ln["code"]]["side"], "?"), "net": _money(ln["vals"][-1], unit),
               "cls": fmt.signcls(ln["vals"][-1])} for ln in lines]
+    lwc = {"unit": unit, "days": [d.isoformat() for d in days], "closes": closes,
+           "lines": [{"code": ln["code"], "kind": ln["kind"], "color": ln["color"], "dash": ln["kind"] == "sell", "vals": ln["vals"]} for ln in lines]} if chart else None
     return {
-        "ticker": ticker, "range": rng, "unit": unit, "investor": investor,
+        "lwc": lwc, "ticker": ticker, "range": rng, "unit": unit, "investor": investor,
         "ranges": [{"key": k, "on": k == rng} for k, _n in RANGES], "units": [{"key": k, "label": lb, "on": k == unit} for k, lb in UNITS],
         "investors": [{"key": k, "label": lb, "on": k == investor} for k, lb in INVESTORS],
         "n_all": raw.get("n_all", 0), "incomplete": not days and bool(raw.get("n_all")),

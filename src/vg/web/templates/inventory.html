@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import chart, ticker, db_error, disclaimer %}
+{% from "_macros.html" import chart, chart_lwc, ticker, db_error, disclaimer %}
 {% block title %}Broker inventory — Vektor Gauss{% endblock %}
 {% block subtitle %}Broker inventory{% endblock %}
 
@@ -43,7 +43,9 @@
         ({{ v.first }} to {{ v.last }}), because the complete table only exists from the day its collection began. The chart and the totals cover just those sessions.</p>{% endif %}
       <p class="note">Solid lines are the five biggest net buyers, dashed lines the five biggest net sellers, in {{ v.unit_word }}. The line underneath is the closing price.
         Hover a line for the broker's total.</p>
-      {{ chart(v.chart, v.chart_m) }}
+      {{ chart_lwc('inventory', none, v.chart, v.chart_m, 'Line chart: running net position of the five biggest net-buying and five biggest net-selling brokers of ' ~ v.ticker ~ ', ' ~ v.first ~ ' to ' ~ v.last ~ ', with the closing price underneath. The table below lists each broker.', none, none, none, v.lwc) }}
+      <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
+      <script src="{{ static_url('js/chart.js') }}" defer></script>
       <table aria-label="Biggest net buyers and sellers of {{ v.ticker }}">
         <thead><tr><th scope="col" style="text-align:left">Broker</th><th scope="col">Role</th><th scope="col">Origin</th><th scope="col">Net over the period</th></tr></thead>
         <tbody>{% for r in v.table %}<tr>
@@ -60,4 +62,7 @@
   <p>Summed from the complete broker table (value = rupiah bought minus sold; lot = shares bought minus sold, divided by 100). "Origin" is the broker's own origin from our
      list of foreign houses, not the investor behind each order. The complete table is collected from the day it was switched on, so a long period only fills up gradually.</p>
   {{ disclaimer() }}
+  <p class="note">Interactive charts: TradingView Lightweight Charts™, Copyright © 2025 TradingView, Inc., Apache-2.0
+    (<a href="/static/vendor/lightweight-charts/NOTICE">notice</a>, <a href="/static/vendor/lightweight-charts/LICENSE">licence</a>).
+    The TradingView logo on each chart links to tradingview.com.</p>
 {% endblock %}

@@ -40,10 +40,12 @@
 
 {# An interactive chart (Lightweight Charts) on top of the server-built SVG pair. The SVG is the fallback and stays in the page: chart.js fetches `src`,
    and only after it has drawn the chart it adds `lwc-on` to the wrapper (CSS then hides the SVG). No JS, a failed fetch or a failed library = the picture. #}
-{% macro chart_lwc(kind, src, wide, narrow, label, levels=none, title=none, extra=none) -%}
+{% macro chart_lwc(kind, src, wide, narrow, label, levels=none, title=none, extra=none, data=none) -%}
 <div class="lwc-wrap" data-lwc-wrap>
   {{ chart(wide, narrow) }}
-  <div class="lwc" data-lwc="{{ kind }}" data-src="{{ src }}"{% for k, u in (extra or {}).items() %}{% if u %} data-src-{{ k }}="{{ u }}"{% endif %}{% endfor %} role="img" aria-label="{{ label }}"{% if title %} data-title="{{ title }}"{% endif %}{% if levels %} data-levels='{{ levels|tojson }}'{% endif %} hidden></div>
+  {#- `data`: the series the page's own view already holds, embedded as JSON (no second request, nothing that can drift from the SVG next to it). -#}
+  {% if data %}<script type="application/json" class="lwc-data">{{ data|tojson }}</script>{% endif %}
+  <div class="lwc" data-lwc="{{ kind }}"{% if src %} data-src="{{ src }}"{% endif %}{% for k, u in (extra or {}).items() %}{% if u %} data-src-{{ k }}="{{ u }}"{% endif %}{% endfor %} role="img" aria-label="{{ label }}"{% if title %} data-title="{{ title }}"{% endif %}{% if levels %} data-levels='{{ levels|tojson }}'{% endif %} hidden></div>
 </div>
 {%- endmacro %}
 

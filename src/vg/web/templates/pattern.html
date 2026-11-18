@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import term, th, ticker, verdict, chart, db_error, disclaimer %}
+{% from "_macros.html" import term, th, ticker, verdict, chart, chart_lwc, db_error, disclaimer %}
 {% macro cic(c) -%}<td class="{{ c.c }}">{{ c.t }}<div class="wide-note" style="margin:0;{% if c.sig %}font-weight:600{% endif %}">{{ c.ci }}</div></td>{%- endmacro %}
 {% block title %}{{ v.name if v else code }} — Vektor Gauss{% endblock %}
 {% block subtitle %}{% if v %}{{ v.name }} <code style="font-weight:400;font-size:13px;color:var(--muted)">{{ v.tag }}</code>{% else %}Pattern{% endif %}{% endblock %}
@@ -128,7 +128,9 @@
     <div class="panel">
       <h2>How often it fires</h2>
       <p class="note">Stocks flagged on each of the last 90 sessions. Spikes mean the pattern is picking up a market-wide move rather than single stocks.</p>
-      {{ chart(v.chart, v.chart_m) }}
+      {{ chart_lwc('bars', none, v.chart, v.chart_m, 'Bar chart: number of stocks flagged by ' ~ v.tag ~ ' on each of the last 90 sessions.', none, none, none, v.lwc) }}
+      <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
+      <script src="{{ static_url('js/chart.js') }}" defer></script>
     </div>
     {% endif %}
 
@@ -160,4 +162,7 @@
 
 {% block footer %}
   {{ disclaimer() }}
+  <p class="note">Interactive charts: TradingView Lightweight Charts™, Copyright © 2025 TradingView, Inc., Apache-2.0
+    (<a href="/static/vendor/lightweight-charts/NOTICE">notice</a>, <a href="/static/vendor/lightweight-charts/LICENSE">licence</a>).
+    The TradingView logo on each chart links to tradingview.com.</p>
 {% endblock %}

@@ -154,7 +154,7 @@ def test_chart_js_is_progressive_enhancement_that_never_edits_html_from_the_api(
     assert 'classList.add("lwc-on")' in js and "host.hidden = true" in js and 'src.charAt(0) !== "/"' in js
     assert "MutationObserver" in js and '"data-theme"' in js and "prefers-color-scheme: dark" in js
     # a theme change rebuilds the whole chart from the cached data, so the stop/target lines get the new theme's colours too (18 Nov, live check)
-    assert "function retheme() { charts.forEach(function (c) { try { build(c); }" in js and 'color: l.kind === "stop" ? p.neg : p.pos' in js
+    assert "function retheme() { charts.forEach(function (c) { try { if (c.rebuild) c.rebuild(); else build(c); }" in js and 'color: l.kind === "stop" ? p.neg : p.pos' in js
 
 
 def test_css_hides_the_svg_only_when_the_chart_is_on():
