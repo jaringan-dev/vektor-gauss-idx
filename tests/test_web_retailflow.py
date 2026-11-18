@@ -1,6 +1,8 @@
 """Retail flow (retailflow.py, `/retail-flow`, the two retail boxes on `/`). No database: the loader is fed a fake cursor."""
 
+import re
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -47,6 +49,20 @@ def test_the_lists_are_sorted_strongest_first_by_share_or_by_rupiah_and_never_cu
     assert rf.build(raw(*rows), "nonsense")["sort"] == "rp"
     box = rf.boxes(by_share)
     assert len(box["sell"]) == rf.BOX_MAX and box["n_sell"] == 22                                         # the box says how many exist
+
+
+def test_the_box_has_a_rupiah_view_and_a_share_view_with_a_rupiah_floor_whatever_order_the_list_was_built_in():
+    """18 Nov 2026: by share alone the top of the list was Rp3-20B names; the "%" view keeps only |net| >= SHARE_BOX_FLOOR_IDR."""
+    rows = [raw_row("BIGC", 100 * B, 250 * B, 3000 * B),      # -150B, -5%
+            raw_row("MIDL", 0, 60 * B, 300 * B),               # -60B, -20%
+            raw_row("TINY", 1 * B, 9 * B, 20 * B),             # -8B, -40%: under the floor
+            raw_row("EDGE", 0, rf.SHARE_BOX_FLOOR_IDR, 10 * rf.SHARE_BOX_FLOOR_IDR)]    # exactly the floor, -10%
+    for order in ("rp", "share"):
+        box = rf.boxes(rf.build(raw(*rows), order))
+        assert [r["ticker"] for r in box["sell"]] == ["BIGC", "MIDL", "EDGE", "TINY"]                  # the default view: rupiah, always
+        assert [r["ticker"] for r in box["pct"]["sell"]] == ["MIDL", "EDGE", "BIGC"]                   # share order, TINY under the floor
+        assert box["pct"]["n_sell"] == 3 and box["n_sell"] == 4 and box["pct"]["floor_t"] == "Rp20.0B"
+    assert rf.boxes(rf.build(raw(raw_row("TINY", 1 * B, 9 * B, 20 * B))))["pct"] == {"sell": [], "buy": [], "n_sell": 0, "n_buy": 0, "floor_t": "Rp20.0B"}
 
 
 def test_a_big_rupiah_net_is_listed_even_when_its_share_is_small_and_is_marked_so():
@@ -264,3 +280,25 @@ def test_load_one_filters_the_query_to_one_stock():
     assert cur.log[1][1]["tk"] == "BBCA" and "%(tk)s::text IS NULL OR f.ticker = %(tk)s::text" in cur.log[1][0]
     rf.load(cur, None)
     assert cur.log[3][1]["tk"] is None                                                   # the lists: no filter
+
+
+def test_home_retail_boxes_carry_both_views_and_the_switch_starts_hidden_so_the_page_works_without_scripts(client, monkeypatch):  # noqa: F811
+    from vg.web import app as webapp
+    from vg.web import home
+
+    webapp._HOME_CACHE.clear()
+    monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": _page_raw(), "retail_error": None})
+    t = client.get("/").text
+    sell = t.split("cluster-retail-sell")[1].split("cluster-retail-buy")[0]
+    assert re.search(r'<span class="rf-toggle"[^>]*\shidden>', sell)                      # the switch is hidden until home.js runs
+    assert 'data-rf-view="rp"' in sell and 'data-rf-view="pct"' in sell and 'data-rf-set="pct"' in sell
+    assert 'href="/retail-flow#sell"' in sell and 'href="/retail-flow?sort=share#sell"' in sell
+    assert "largest share of value first (net Rp20.0B or more)" in sell and "largest rupiah first" in sell
+    pct_div = sell.split('<div data-rf-view="pct" hidden>')[1]
+    assert "<li" in pct_div.split("</div>")[0] or "No stock with a net of Rp20.0B or more." in pct_div.split("</div>")[0]
+    assert "see all" in sell and t.count("data-rf-box") == 2
+
+
+def test_the_home_script_switches_both_retail_boxes_and_survives_blocked_storage():
+    js = Path("src/vg/web/static/js/home.js").read_text(encoding="utf-8")
+    assert 'data-rf-box' in js and 'data-rf-set' in js and "try { localStorage" in js and "catch (e) {}" in js

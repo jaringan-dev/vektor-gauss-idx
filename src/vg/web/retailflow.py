@@ -37,6 +37,8 @@ MIN_AVG_VALUE = 1e9           # Rp per session with data
 MIN_SHARE = 0.05              # |retail net| / traded value ...
 MIN_NET_IDR = 50e9            # ... or |retail net| in rupiah over the window (added 17 Nov 2026 at the owner's request)
 BOX_MAX = 8                   # rows in each box on `/`
+SHARE_BOX_FLOOR_IDR = 20e9    # the "%" view of the boxes on `/`: only stocks with |retail net| at or above this, largest share first.
+                              # 18 Nov 2026: without a floor the top of that order was Rp3-20B names (share 14-70% of a thin value).
 
 # The 17 Nov 2026 test result (see the module docstring). Plain, descriptive, no advice words (narrative.FORBIDDEN).
 TESTED = ("Tested on 2023 to Nov 2026 data (in-sample; 5-session return from the next session's average price, against stocks of "
@@ -222,9 +224,21 @@ def build(raw: dict, sort: str = SORTS[0]) -> dict:
 
 
 def boxes(v: dict, n: int = BOX_MAX) -> dict:
-    """The two short lists for `/`: the top `n` of each side (the page has them all)."""
-    return {"sell": v["sell"][:n], "buy": v["buy"][:n], "n_sell": v["n_sell"], "n_buy": v["n_buy"], "n_sessions": v["n_sessions"],
-            "end": v["end"]}
+    """The two short lists for `/`: the top `n` of each side (the page has them all), in rupiah order (the default view), plus the same
+    boxes in the "%" view under "pct": only |net| >= SHARE_BOX_FLOOR_IDR, largest share first. Both are cut from the complete lists of `v`,
+    whatever order `v` was built in."""
+    def cut(side: str, key, floor: float = 0.0) -> list[dict]:
+        rows = [r for r in v[side] if abs(r["net"]) >= floor]
+        rows.sort(key=lambda x: (-key(x), x["ticker"]))
+        return rows
+
+    by_rp = lambda x: abs(x["net"])
+    by_share = lambda x: abs(x["share"])
+    pct = {side: cut(side, by_share, SHARE_BOX_FLOOR_IDR) for side in ("sell", "buy")}
+    return {"sell": cut("sell", by_rp)[:n], "buy": cut("buy", by_rp)[:n], "n_sell": v["n_sell"], "n_buy": v["n_buy"],
+            "n_sessions": v["n_sessions"], "end": v["end"],
+            "pct": {"sell": pct["sell"][:n], "buy": pct["buy"][:n], "n_sell": len(pct["sell"]), "n_buy": len(pct["buy"]),
+                    "floor_t": rp(SHARE_BOX_FLOOR_IDR)}}
 
 
 def text_lines(v: dict, sides=("sell", "buy")) -> list[str]:

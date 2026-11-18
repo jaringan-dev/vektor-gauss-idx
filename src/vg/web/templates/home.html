@@ -153,23 +153,37 @@
       </div>
       {% endfor %}
       {% set rf = v.retail %}{% set rf_note = v.retail_note %}
-      {% for side, title, sub, word, foot in (
-           ('sell', 'Non-retail flow', 'Retail net selling', 'sold',
-            'Retail-app brokers sold more than they bought, so institutions and foreign houses took the other side.'),
-           ('buy', 'Retail flow', 'Retail net buying', 'bought',
-            'Retail-app brokers bought on balance.')) %}
-      <div class="panel cluster cluster-retail-{{ side }}" title="{{ rf_note }}">
-        <h2>{{ title }} <span class="note">{{ rf['n_' ~ side] if rf else '' }}</span>
-          {% if rf and rf['n_' ~ side] %}<a class="note" href="/retail-flow#{{ side }}">see all</a>{% endif %}</h2>
-        <p>{{ sub }}, {{ rf.n_sessions if rf else 15 }} sessions, largest rupiah first · <a href="/retail-flow#test">{{ rf_status }}</a></p>
-        {% if rf and rf[side] %}
+      {#- Each retail box holds two views of the same list: "Rp" (default, largest rupiah net first) and "%" (largest share of traded
+          value first, only stocks with |net| >= the floor). Both are in the page; home.js shows one, so the page works without scripts. -#}
+      {% macro rf_cards(rows, side, word) %}
         <ul class="ccards">
-          {% for r in rf[side] %}
+          {% for r in rows %}
           <li class="ccard" title="Retail brokers {{ word }} {{ r.net_t }} net over {{ r.n }} sessions"><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a><span class="px">{{ r.px_now_t }} <span class="{{ r.day_cls }}">{{ r.day_t }}</span></span>
             <span class="ev ev-mixed">{{ r.net_t }} net</span>
             <span class="sub">{{ r.share_t }} of value · {{ word }} on {{ r.sold_days if side == 'sell' else r.bought_days }} of {{ r.n }} sessions</span></li>
           {% endfor %}
         </ul>
+      {% endmacro %}
+      {% for side, title, sub, word, foot in (
+           ('sell', 'Non-retail flow', 'Retail net selling', 'sold',
+            'Retail-app brokers sold more than they bought, so institutions and foreign houses took the other side.'),
+           ('buy', 'Retail flow', 'Retail net buying', 'bought',
+            'Retail-app brokers bought on balance.')) %}
+      <div class="panel cluster cluster-retail-{{ side }}" title="{{ rf_note }}" data-rf-box>
+        <h2>{{ title }} <span class="note">{{ rf['n_' ~ side] if rf else '' }}</span>
+          {% if rf and rf['n_' ~ side] %}
+          <span class="rf-toggle" role="group" aria-label="Order of the {{ title }} list" hidden>
+            <button type="button" data-rf-set="rp" aria-pressed="true" title="Largest rupiah net first">Rp</button><button type="button" data-rf-set="pct" aria-pressed="false" title="Largest share of traded value first, only stocks with a net of {{ rf.pct.floor_t }} or more">%</button>
+          </span>
+          <a class="note" href="/retail-flow#{{ side }}" data-rf-view="rp">see all</a>
+          <a class="note" href="/retail-flow?sort=share#{{ side }}" data-rf-view="pct" hidden>see all</a>{% endif %}</h2>
+        <p>{{ sub }}, {{ rf.n_sessions if rf else 15 }} sessions, <span data-rf-view="rp">largest rupiah first</span><span data-rf-view="pct" hidden>largest share of value first (net {{ rf.pct.floor_t if rf else '' }} or more)</span> · <a href="/retail-flow#test">{{ rf_status }}</a></p>
+        {% if rf and rf[side] %}
+        <div data-rf-view="rp">{{ rf_cards(rf[side], side, word) }}</div>
+        <div data-rf-view="pct" hidden>
+          {% if rf.pct[side] %}{{ rf_cards(rf.pct[side], side, word) }}
+          {% else %}<p class="note">No stock with a net of {{ rf.pct.floor_t }} or more.</p>{% endif %}
+        </div>
         {% elif v.retail_error %}<p class="note">Retail flow could not be read ({{ v.retail_error }}); the rest of the page is unaffected.</p>
         {% else %}<p class="note">No stock where retail brokers' net reached 5% of traded value or Rp50B.</p>{% endif %}
         <p class="foot">{{ foot }}
