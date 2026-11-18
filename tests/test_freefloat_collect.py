@@ -80,7 +80,7 @@ def rig(monkeypatch):
         calls["lists"].append(day)
         if day in plan["list"]:
             raise plan["list"][day]
-        return [_ann("AAAA", day), _ann("BBBB", day)]
+        return [_ann("AAAA", day), _ann("BBBB", day)] if "n" not in plan else [_ann(f"T{i:03d}", day) for i in range(plan["n"])]
 
     _Conn.commits = 0
     _Cur.fail_ticker, _Cur.inserts = None, []
@@ -171,3 +171,60 @@ def test_a_good_day_stores_every_announcement_and_counts_an_inconsistent_figure_
     _Cur.fail_ticker, _Cur.inserts = "AAAA", []
     s2 = ff.collect(D2, D2)
     assert s2["stored"] == 1 and s2["inconsistent"] == 1 and s2["errors"] == 1
+
+
+# ---- a streak of failed downloads is an IDX refusal, not 8 independent errors (19 Nov 2026) ------------------------------------------------
+
+def test_a_streak_of_failed_downloads_stops_the_run_as_blocked_with_the_reason(rig):
+    """19 Nov 2026: after ~5 h and ~5,000 PDFs a chunk went on asking while almost every download failed (7 s each) and only 20 of ~900 PDFs were stored."""
+    calls, plan = rig
+    plan["n"] = 30
+    for i in range(30):
+        plan["pdf"][f"T{i:03d}"] = R403
+    s = ff.collect(D1, D2)
+    assert s["blocked"] == 1 and len(calls["pdfs"]) == ff.MAX_FETCH_STREAK and calls["lists"] == [D1]            # it asked 8 times, not 60
+    assert "8 downloads in a row failed" in s["why"] and "HTTP 403" in s["why"] and s["errors"] == 8
+
+
+def test_a_good_download_resets_the_streak_so_scattered_failures_never_stop_the_run(rig):
+    calls, plan = rig
+    plan["n"] = 40
+    for i in range(0, 40, 2):                                   # every other download fails: 20 errors, never 8 in a row
+        plan["pdf"][f"T{i:03d}"] = R403
+    s = ff.collect(D1, D1)
+    assert s["blocked"] == 0 and s["errors"] == 20 and len(calls["pdfs"]) == 40 and s["why"] == ""
+
+
+def test_a_file_that_downloaded_but_cannot_be_read_does_not_count_toward_the_streak(rig, monkeypatch):
+    calls, plan = rig
+    plan["n"] = 20
+    monkeypatch.setattr(ff, "_pdf_text", lambda blob: (_ for _ in ()).throw(ValueError("not a pdf")))             # the download itself worked
+    s = ff.collect(D1, D1)
+    assert s["blocked"] == 0 and s["errors"] == 20 and len(calls["pdfs"]) == 20
+
+
+def test_a_429_still_stops_at_once_and_says_why(rig):
+    calls, plan = rig
+    plan["n"] = 30
+    plan["pdf"]["T000"] = R429
+    s = ff.collect(D1, D1)
+    assert s["blocked"] == 1 and len(calls["pdfs"]) == 1 and "HTTP 429" in s["why"]
+
+
+def test_the_http_session_is_renewed_every_so_many_downloads(rig, monkeypatch):
+    calls, plan = rig
+    plan["n"] = 10
+    resets = []
+    monkeypatch.setattr(ff, "SESSION_REFRESH_EVERY", 4)
+    import vg.sources.idx as idxmod
+    monkeypatch.setattr(idxmod, "reset_session", lambda: resets.append(len(calls["pdfs"])))
+    ff.collect(D1, D1)
+    assert resets == [4, 8]
+
+
+def test_idx_reset_session_clears_the_shared_session():
+    import vg.sources.idx as idxmod
+
+    idxmod._cffi_session, idxmod._cffi_warm = object(), True
+    idxmod.reset_session()
+    assert idxmod._cffi_session is None and idxmod._cffi_warm is False

@@ -30,6 +30,10 @@ PCT_TOLERANCE = 0.15         # the stated % may differ from shares/listed by rou
 REQUEST_DELAY = 0.3          # seconds between PDF downloads (polite; IDX is the same host the EOD uses daily)
 
 
+MAX_FETCH_STREAK = 8          # this many PDF downloads in a row that fail = IDX is refusing (or the session went bad): stop asking, report `blocked`
+SESSION_REFRESH_EVERY = 250   # a fresh browser-like session (new cookies) every this many downloads
+
+
 def rate_limited(exc: BaseException) -> bool:
     """True when IDX/Cloudflare answered HTTP 429 (too many requests). 18 Nov 2026: a 4.5 h backfill at ~0.6 PDF/s drew 429 on the home IP,
     which the EOD shares; `collect` used to count it as an ordinary error and went on asking. Now it stops (stats["blocked"])."""
@@ -178,10 +182,12 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
     and reports stats["blocked"] = 1: asking harder would only make the block longer (and the EOD shares the IP)."""
     from .db import connect
     from .engine import _log
+    from .sources import idx
     from .sources.disclosure import IdxDisclosureSource
 
     src = IdxDisclosureSource(keyword=KEYWORD)
-    stats = {"days": 0, "announcements": 0, "stored": 0, "skipped": 0, "no_table": 0, "inconsistent": 0, "errors": 0, "blocked": 0}
+    stats = {"days": 0, "announcements": 0, "stored": 0, "skipped": 0, "no_table": 0, "inconsistent": 0, "errors": 0, "blocked": 0, "why": ""}
+    streak = downloads = 0
     pause = REQUEST_DELAY if delay is None else delay
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT ticker, no_pengumuman FROM free_float_monthly")
@@ -205,15 +211,30 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                     for u in a["urls"]:
                         try:
                             blob = src.fetch_pdf(u)
+                        except Exception as exc:  # noqa: BLE001 - IDX refused or the download failed: counted; a 429 or a long streak of these stops the run
+                            stats["errors"] += 1
+                            streak += 1
+                            time.sleep(pause)
+                            if rate_limited(exc):
+                                stats["blocked"] += 1
+                                stats["why"] = str(exc)[:160]
+                                break
+                            if streak >= MAX_FETCH_STREAK:
+                                stats["blocked"] += 1
+                                stats["why"] = f"{streak} downloads in a row failed; the last: {str(exc)[:110]}"
+                                break
+                            continue
+                        streak = 0
+                        downloads += 1
+                        if downloads % SESSION_REFRESH_EVERY == 0:
+                            idx.reset_session()
+                        try:
                             if blob:
                                 stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{a['ticker']}-{a['no']}")[:120]
                                 _archive(cur, RAW_PDF_SOURCE, day, blob, ext="pdf", stem=stem)
                             text = _pdf_text(blob)
-                        except Exception as exc:  # noqa: BLE001 - a truncated/non-PDF attachment: try the next one, count it
+                        except Exception:  # noqa: BLE001 - a truncated/non-PDF attachment: try the next one, count it (not an IDX refusal: the streak stays)
                             stats["errors"] += 1
-                            if rate_limited(exc):
-                                stats["blocked"] += 1
-                                break
                             continue
                         finally:
                             time.sleep(pause)

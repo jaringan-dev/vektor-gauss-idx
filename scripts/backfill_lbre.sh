@@ -18,6 +18,7 @@
 #   LBRE_RETRY_WAIT    seconds to wait before retrying a chunk with errors (default 60)
 #   LBRE_DELAY         seconds between PDF downloads (default 1.5; the daily collector uses 0.3). 18 Nov 2026: 4.5 h at ~0.6 PDF/s drew HTTP 429
 #                      from IDX on the home IP, which the EOD shares
+#   LBRE_LOCK          lock file that allows one run at a time (default /tmp/vg-lbre-backfill.lock); the tests point it at a temp file so they pass while a real run holds the default
 #   LBRE_DAILY_CAP     announcements (PDFs) per calendar day, summed over runs (default 7000, ~6 h at the default pace); stops with code 8
 #   LBRE_DRY_RUN=1     print the plan, call nothing
 #   VG_HOME, VG_ENV_FILE as in eod.sh
@@ -68,7 +69,7 @@ ENVF="${VG_ENV_FILE:-.env}"
 [ -f "$ENVF" ] && { set -a; . "./$ENVF"; set +a; }
 export VG_IDX_PROXY="${LBRE_PROXY:-socks5h://127.0.0.1:1081}"         # after .env, so it wins; only for this process
 
-exec 9>/tmp/vg-lbre-backfill.lock
+exec 9>"${LBRE_LOCK:-/tmp/vg-lbre-backfill.lock}"
 flock -n 9 || { echo "$(date -Is) another LBRE backfill is running; exiting"; exit 0; }
 
 log() { echo "$(date -Is) $*" | tee -a "$LOG"; }
@@ -117,7 +118,7 @@ while read -r S E MODE; do
     echo "$out" | tail -3 >> "$LOG"
     blk=$(echo "$out" | grep -o "'blocked': [0-9]*" | tail -1 | grep -o '[0-9]*$')
     if [ "${blk:-0}" -gt 0 ] || [ "$rc" -eq 2 ]; then
-      log "STOP: IDX answered HTTP 429 (rate limit) in chunk $S..$E; NOT retried. Stored rows stay. Wait (hours, or a day) before running again"
+      log "STOP: IDX answered HTTP 429 (rate limit) or refused a streak of downloads in chunk $S..$E ($(echo "$out" | grep -o "'why': '[^']*'" | tail -1 | cut -c1-200)); NOT retried. Stored rows stay. Wait (hours, or a day), probe with ONE request, then run again"
       exit 7
     fi
     errs=$(echo "$out" | grep -o "'errors': [0-9]*" | tail -1 | grep -o '[0-9]*$'); errs=${errs:-999}        # no stats line = it crashed

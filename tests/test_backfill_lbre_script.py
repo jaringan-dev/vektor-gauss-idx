@@ -18,7 +18,7 @@ def _env(tmp_path, **extra):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "VG_HOME": str(tmp_path), "LBRE_SCRATCH": str(tmp_path / "scratch"),
-           "LBRE_RETRY_WAIT": "0", "HOME": str(tmp_path)}
+           "LBRE_RETRY_WAIT": "0", "HOME": str(tmp_path), "LBRE_LOCK": str(tmp_path / "lbre.lock")}          # never the real lock: a live run must not fail these tests
     env.update(extra)
     return env, bin_dir
 
@@ -62,7 +62,7 @@ def test_it_uses_its_own_relay_port_never_the_eod_one_and_guards_the_eod_window_
     assert "socks5h://127.0.0.1:1081" in text and "1080" in text.split("LBRE_PROXY")[0] or "1081" in text
     assert 'export VG_IDX_PROXY="${LBRE_PROXY:-socks5h://127.0.0.1:1081}"' in text
     assert "flock -n /tmp/vg-eod.lock true" in text                     # TESTS the EOD lock and releases it at once (never holds it)
-    assert "exec 8>" not in text and "/tmp/vg-lbre-backfill.lock" in text
+    assert "exec 8>" not in text and 'exec 9>"${LBRE_LOCK:-/tmp/vg-lbre-backfill.lock}"' in text
     assert "18:45" in text and "window_ok" in text
 
 
@@ -176,7 +176,7 @@ def test_the_pace_is_slower_by_default_and_can_be_set(tmp_path, relay):
     assert "LBRE_DELAY:-1.5" in SCRIPT.read_text()                       # the default is 5x slower than the daily collector's 0.3 s
 
 
-_BLOCKED = "{'days': 3, 'announcements': 40, 'stored': 12, 'skipped': 0, 'no_table': 0, 'inconsistent': 0, 'errors': 1, 'blocked': 1}"
+_BLOCKED = "{'days': 3, 'announcements': 40, 'stored': 12, 'skipped': 0, 'no_table': 0, 'inconsistent': 0, 'errors': 8, 'blocked': 1, 'why': '8 downloads in a row failed; the last: HTTP 403'}"
 
 
 def test_an_idx_429_stops_the_run_at_once_with_code_7_and_is_never_retried(tmp_path, relay):
@@ -185,6 +185,7 @@ def test_an_idx_429_stops_the_run_at_once_with_code_7_and_is_never_retried(tmp_p
     _fake_vg(bin_dir, calls, stats=_BLOCKED)
     r = _run(env)
     assert r.returncode == 7 and "HTTP 429" in r.stdout and "NOT retried" in r.stdout
+    assert "8 downloads in a row failed" in r.stdout and "refused a streak of downloads" in r.stdout                  # the reason goes into the log line
     assert len(calls.read_text().splitlines()) == 1                      # one call: no 60 s retry, no next chunk
     assert not (tmp_path / "scratch" / "lbre-backfill.done").exists()    # the interrupted chunk is not marked done
 
@@ -197,3 +198,18 @@ def test_the_daily_cap_stops_before_the_next_chunk_and_the_count_is_kept_across_
     assert r.returncode == 8 and "cap of 15" in r.stdout
     assert len(calls.read_text().splitlines()) == 2                      # chunk 1 -> 10 < 15, chunk 2 -> 20 >= 15, stop before chunk 3
     assert _run(env).returncode == 8 and len(calls.read_text().splitlines()) == 2        # the same day: nothing more is sent
+
+
+def test_a_run_holding_the_default_lock_does_not_stop_a_run_with_its_own_lock(tmp_path, relay):
+    import fcntl
+
+    held = open("/tmp/vg-lbre-test-default.lock", "w")                                                  # stands in for a live backfill holding the default lock
+    fcntl.flock(held, fcntl.LOCK_EX)
+    try:
+        env, bin_dir = _env(tmp_path, LBRE_FROM="2026-10-01", LBRE_TO="2026-10-31", LBRE_PROXY=f"socks5h://127.0.0.1:{relay}")
+        _fake_vg(bin_dir, tmp_path / "calls.txt")
+        assert _run(env).returncode == 0 and (tmp_path / "calls.txt").exists()                           # its own lock file: not blocked
+        env["LBRE_LOCK"] = "/tmp/vg-lbre-test-default.lock"
+        assert "another LBRE backfill is running" in _run(env).stdout                                      # the same lock file: exits, as designed
+    finally:
+        held.close()

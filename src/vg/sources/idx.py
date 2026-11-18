@@ -141,6 +141,12 @@ def _proxies() -> dict[str, str] | None:
     return {"http": p, "https": p} if p else None
 
 
+def reset_session() -> None:
+    """Drop the shared browser-like session: the next request builds a fresh one and warms it up again (a long run renews its cookies this way)."""
+    global _cffi_session, _cffi_warm
+    _cffi_session, _cffi_warm = None, False
+
+
 def _fetch_curl_cffi(warmup_url: str, api_url: str, params: dict[str, str],
                      api_headers: dict[str, str], *, warm: bool) -> tuple[int, str, bytes]:
     global _cffi_session, _cffi_warm
