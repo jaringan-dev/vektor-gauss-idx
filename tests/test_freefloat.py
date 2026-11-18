@@ -97,3 +97,22 @@ def test_the_schema_has_the_holder_columns_the_collector_writes():
         assert f"ALTER TABLE free_float_monthly ADD COLUMN IF NOT EXISTS {col} " in schema
     src = (Path(__file__).resolve().parents[1] / "src" / "vg" / "freefloat.py").read_text(encoding="utf-8")
     assert "holders = EXCLUDED.holders" in src and "%(hb)s" in src
+
+
+# A holder count no company can have is a slip in the issuer's own report (BALI, Feb 2026: its share count under "Pemilik SID"); it is left out, not stored.
+BALI_2026 = BBCA.replace("767.281 759.569 7.712", "3.492.522.500 3.492.522.500 0")
+
+
+def test_an_implausible_holder_count_is_left_out_whole_and_the_free_float_figures_stay():
+    f = ff.parse_lbre(BALI_2026)
+    assert f is not None and f.free_float_pct == 42.46 and f.free_float_shares == 51_820_646_928.0                  # the free-float block is untouched
+    assert (f.holders, f.holders_prev, f.holders_sid, f.holders_basis) == (None, None, None, None)
+
+
+def test_the_holder_limit_is_a_line_not_a_filter_on_normal_reports():
+    at = BBCA.replace("767.281 759.569 7.712", f"{ff.MAX_HOLDERS - 1:,}".replace(",", ".") + " " + f"{ff.MAX_HOLDERS:,}".replace(",", ".") + " 1")
+    f = ff.parse_lbre(at)
+    assert f.holders == ff.MAX_HOLDERS and f.holders_prev == ff.MAX_HOLDERS - 1 and f.holders_basis == "pemilik_sid"
+    over = BBCA.replace("767.281 759.569 7.712", "1.000 " + f"{ff.MAX_HOLDERS + 1:,}".replace(",", ".") + " 1")
+    assert ff.parse_lbre(over).holders is None                                                                          # one side over the limit: no clean change either
+    assert ff.parse_lbre(BBCA).holders == 759_569 and ff.parse_lbre(BBCA).holders_prev == 767_281                      # a normal report is unchanged

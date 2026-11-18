@@ -13,8 +13,14 @@ R403 = IdxAccessBlocked("IDX file x unreachable after 3 attempts: HTTP 403, cont
 
 
 class _Cur:
-    def execute(self, *a, **k):
-        pass
+    fail_ticker = None                                  # the INSERT of this ticker raises, like a database that refuses one row
+    inserts: list = []  # noqa: RUF012
+
+    def execute(self, sql="", params=None, *a, **k):
+        if "INSERT INTO free_float_monthly" in sql:
+            _Cur.inserts.append(params["t"])
+            if params["t"] == _Cur.fail_ticker:
+                raise ValueError("integer out of range")
 
     def fetchall(self):
         return []
@@ -30,6 +36,9 @@ class _Conn:
     commits = 0
 
     def cursor(self):
+        return _Cur()
+
+    def transaction(self):                              # psycopg's savepoint context manager: exceptions inside propagate
         return _Cur()
 
     def commit(self):
@@ -74,6 +83,7 @@ def rig(monkeypatch):
         return [_ann("AAAA", day), _ann("BBBB", day)]
 
     _Conn.commits = 0
+    _Cur.fail_ticker, _Cur.inserts = None, []
     monkeypatch.setattr(vg.db, "connect", lambda: _Conn())
     monkeypatch.setattr(vg.engine, "_log", lambda *a, **k: None)
     monkeypatch.setattr(disc, "IdxDisclosureSource", Src)
@@ -136,3 +146,28 @@ def test_the_cli_passes_the_delay_and_exits_2_on_a_429(monkeypatch, capsys):
     assert seen == {"delay": 1.5, "refetch": True} and "'blocked': 1" in capsys.readouterr().out
     monkeypatch.setattr(ff, "collect", lambda *a, **k: {"errors": 0, "stored": 5, "blocked": 0})
     assert cli.main(["collect-free-float", "--recent", "3"]) == 0
+
+
+def _figures(**over):
+    base = {"free_float_shares": 100.0, "listed_shares": 400.0, "free_float_pct": 25.0, "prev_free_float_shares": 100.0, "prev_listed_shares": 400.0,
+            "holders_sid": 1200, "consistent": True, "holders": 1200, "holders_prev": 1100, "holders_basis": "pemilik_sid"}
+    base.update(over)
+    return ff.LbreFigures(**base)
+
+
+def test_one_announcement_the_database_refuses_is_counted_and_skipped_and_the_rest_of_the_day_is_stored(rig, monkeypatch):
+    """18 Nov 2026: BALI's holder figure overflowed an INT column and the exception killed the whole chunk (and, retried, the whole backfill)."""
+    monkeypatch.setattr(ff, "parse_lbre", lambda text: _figures())
+    _Cur.fail_ticker = "AAAA"
+    s = ff.collect(D1, D1)
+    assert s["errors"] == 1 and s["stored"] == 1                                                   # AAAA refused and counted, BBBB stored
+    assert _Cur.inserts == ["AAAA", "BBBB"] and s["blocked"] == 0 and _Conn.commits == 1          # BBBB was still tried and the day was still committed
+
+
+def test_a_good_day_stores_every_announcement_and_counts_an_inconsistent_figure_only_when_it_was_stored(rig, monkeypatch):
+    monkeypatch.setattr(ff, "parse_lbre", lambda text: _figures(consistent=False))
+    s = ff.collect(D1, D1)
+    assert s["stored"] == 2 and s["errors"] == 0 and s["inconsistent"] == 2
+    _Cur.fail_ticker, _Cur.inserts = "AAAA", []
+    s2 = ff.collect(D2, D2)
+    assert s2["stored"] == 1 and s2["inconsistent"] == 1 and s2["errors"] == 1

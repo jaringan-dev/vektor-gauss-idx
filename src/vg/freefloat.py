@@ -46,6 +46,10 @@ _RE_SID = re.compile(r"Pemilik\s+SID\s+Bulan\s+Sebelumnya\s+Bulan\s+Sekarang\s+P
 # Older reports (checked 2023-09, 2024-03, 2025-03) carry the same two-month block under the plain heading "Jumlah Pemegang Saham".
 # It is not known to count the same thing as "Pemilik SID", so the basis is stored with the numbers (see `holders_basis`).
 _RE_HOLDERS_OLD = re.compile(r"Jumlah\s+Pemegang\s+Saham\s+Bulan\s+Sebelumnya\s+Bulan\s+Sekarang\s+Perubahan\s+" + _NUM + r"\s+" + _NUM, re.IGNORECASE)
+# No listed company has anywhere near this many holders (the biggest registries are a few million). A number above it is a data-entry slip in the issuer's own
+# report, not a holder count: 18 Nov 2026, BALI's Feb 2026 report puts its SHARE count, 3,492,522,500, under "Pemilik SID". Such a figure is left out (None) instead of being
+# stored: it overflows the INT columns, and it would only poison the change `holders / holders_prev - 1` that the shareholders test is built on.
+MAX_HOLDERS = 50_000_000
 BASIS_SID = "pemilik_sid"
 BASIS_HOLDERS = "jumlah_pemegang_saham"
 
@@ -90,8 +94,11 @@ def parse_lbre(text: str) -> LbreFigures | None:
         basis = None
     cur_h = _num(hold.group(2)) if hold else None
     prev_h = _num(hold.group(1)) if hold else None
+    sid_n = _num(sid.group(2)) if sid else None
+    if any(v is not None and v > MAX_HOLDERS for v in (cur_h, prev_h, sid_n)):
+        cur_h = prev_h = sid_n = None                                    # an implausible count: the whole holder block is unusable (one definition or none)
     return LbreFigures(ffs, lst, pc, _num(ff.group(1)), _num(listed.group(1)),
-                       int(_num(sid.group(2))) if sid and _num(sid.group(2)) is not None else None, consistent,
+                       int(sid_n) if sid_n is not None else None, consistent,
                        int(cur_h) if cur_h is not None else None, int(prev_h) if prev_h is not None else None,
                        basis if cur_h is not None else None)
 
@@ -219,36 +226,41 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                     if fig is None:
                         stats["no_table"] += 1
                         continue
-                    stats["inconsistent"] += not fig.consistent
-                    cur.execute(
-                        """
-                        INSERT INTO free_float_monthly (ticker, month_end, free_float_shares, listed_shares, free_float_pct,
-                            prev_free_float_shares, prev_listed_shares, holders_sid, consistent, is_correction, no_pengumuman,
-                            announced_at, first_announced_at, pdf_url, holders, holders_prev, holders_basis)
-                        VALUES (%(t)s, %(m)s, %(ff)s, %(ls)s, %(pc)s, %(pff)s, %(pls)s, %(sid)s, %(ok)s, %(corr)s, %(no)s, %(at)s, %(at)s, %(url)s, %(h)s, %(hp)s, %(hb)s)
-                        ON CONFLICT (ticker, month_end) DO UPDATE SET
-                            free_float_shares = EXCLUDED.free_float_shares, listed_shares = EXCLUDED.listed_shares,
-                            free_float_pct = EXCLUDED.free_float_pct, prev_free_float_shares = EXCLUDED.prev_free_float_shares,
-                            prev_listed_shares = EXCLUDED.prev_listed_shares, holders_sid = EXCLUDED.holders_sid,
-                            holders = EXCLUDED.holders, holders_prev = EXCLUDED.holders_prev, holders_basis = EXCLUDED.holders_basis,
-                            consistent = EXCLUDED.consistent, is_correction = EXCLUDED.is_correction,
-                            no_pengumuman = EXCLUDED.no_pengumuman, announced_at = EXCLUDED.announced_at, pdf_url = EXCLUDED.pdf_url,
-                            fetched_at = now(),
-                            first_announced_at = LEAST(free_float_monthly.first_announced_at, EXCLUDED.first_announced_at)
-                        WHERE free_float_monthly.announced_at <= EXCLUDED.announced_at
-                        """,
-                        {"t": a["ticker"], "m": month or report_month(a["at"]), "ff": fig.free_float_shares, "ls": fig.listed_shares,
-                         "pc": fig.free_float_pct, "pff": fig.prev_free_float_shares, "pls": fig.prev_listed_shares,
-                         "sid": fig.holders_sid, "ok": fig.consistent, "corr": a["correction"], "no": a["no"],
-                         "at": a["at"], "url": url, "h": fig.holders, "hp": fig.holders_prev, "hb": fig.holders_basis},
-                    )
-                    # The month was public from its FIRST announcement, whichever version holds the figures.
-                    cur.execute(
-                        "UPDATE free_float_monthly SET first_announced_at = LEAST(first_announced_at, %(at)s) "
-                        "WHERE ticker = %(t)s AND month_end = %(m)s",
-                        {"at": a["at"], "t": a["ticker"], "m": month or report_month(a["at"])},
-                    )
+                    try:
+                        with conn.transaction():                       # a savepoint: one bad row must not take the day's other rows down with it
+                            cur.execute(
+                                """
+                                INSERT INTO free_float_monthly (ticker, month_end, free_float_shares, listed_shares, free_float_pct,
+                                    prev_free_float_shares, prev_listed_shares, holders_sid, consistent, is_correction, no_pengumuman,
+                                    announced_at, first_announced_at, pdf_url, holders, holders_prev, holders_basis)
+                                VALUES (%(t)s, %(m)s, %(ff)s, %(ls)s, %(pc)s, %(pff)s, %(pls)s, %(sid)s, %(ok)s, %(corr)s, %(no)s, %(at)s, %(at)s, %(url)s, %(h)s, %(hp)s, %(hb)s)
+                                ON CONFLICT (ticker, month_end) DO UPDATE SET
+                                    free_float_shares = EXCLUDED.free_float_shares, listed_shares = EXCLUDED.listed_shares,
+                                    free_float_pct = EXCLUDED.free_float_pct, prev_free_float_shares = EXCLUDED.prev_free_float_shares,
+                                    prev_listed_shares = EXCLUDED.prev_listed_shares, holders_sid = EXCLUDED.holders_sid,
+                                    holders = EXCLUDED.holders, holders_prev = EXCLUDED.holders_prev, holders_basis = EXCLUDED.holders_basis,
+                                    consistent = EXCLUDED.consistent, is_correction = EXCLUDED.is_correction,
+                                    no_pengumuman = EXCLUDED.no_pengumuman, announced_at = EXCLUDED.announced_at, pdf_url = EXCLUDED.pdf_url,
+                                    fetched_at = now(),
+                                    first_announced_at = LEAST(free_float_monthly.first_announced_at, EXCLUDED.first_announced_at)
+                                WHERE free_float_monthly.announced_at <= EXCLUDED.announced_at
+                                """,
+                                {"t": a["ticker"], "m": month or report_month(a["at"]), "ff": fig.free_float_shares, "ls": fig.listed_shares,
+                                 "pc": fig.free_float_pct, "pff": fig.prev_free_float_shares, "pls": fig.prev_listed_shares,
+                                 "sid": fig.holders_sid, "ok": fig.consistent, "corr": a["correction"], "no": a["no"],
+                                 "at": a["at"], "url": url, "h": fig.holders, "hp": fig.holders_prev, "hb": fig.holders_basis},
+                            )
+                            # The month was public from its FIRST announcement, whichever version holds the figures.
+                            cur.execute(
+                                "UPDATE free_float_monthly SET first_announced_at = LEAST(first_announced_at, %(at)s) "
+                                "WHERE ticker = %(t)s AND month_end = %(m)s",
+                                {"at": a["at"], "t": a["ticker"], "m": month or report_month(a["at"])},
+                            )
+                    except Exception:  # noqa: BLE001 - one announcement that the database refuses is counted and skipped (18 Nov 2026: an out-of-range count crashed a whole chunk)
+                        stats["errors"] += 1
+                        continue
                     have.add((a["ticker"], a["no"]))
+                    stats["inconsistent"] += not fig.consistent
                     stats["stored"] += 1
                 conn.commit()                       # one day at a time: an interrupted backfill keeps what it stored
             day += timedelta(days=1)
