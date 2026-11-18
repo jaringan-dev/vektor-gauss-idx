@@ -12,6 +12,7 @@ Rule of thumb behind it: a system that fails SILENTLY is worse than one that fai
 from __future__ import annotations
 
 import html
+import re
 import json
 import shutil
 from datetime import date, datetime, timedelta
@@ -83,6 +84,17 @@ def deep_progress(deep: dict | None) -> dict | None:
             "pct": round(100 * (total - pend) / total), "nights": (deep["pending_calls"] / DEEP_BUDGET) if deep["pending_calls"] else 0.0}
 
 
+def _recovered_note(f: dict) -> str:
+    """"; N earlier failures were recovered by a later run (...)" when failures of the last 24 h were healed by a later successful run of the same job and
+    day (18 Nov 2026: the feed was down during the EOD, the nightly catch-up ran it again, and the page kept warning for a day). They are named, never hidden."""
+    rec = f.get("recovered_24h") or {}
+    n = sum(rec.values())
+    if not n:
+        return ""
+    top = ", ".join(f"{k} ×{v}" for k, v in sorted(rec.items(), key=lambda kv: -kv[1])[:3])
+    return f"; {n} earlier failure{'s were' if n != 1 else ' was'} recovered by a later run ({top})"
+
+
 def build_checks(f: dict) -> list[Check]:
     now: datetime = f["now"]
     out: list[Check] = []
@@ -95,9 +107,9 @@ def build_checks(f: dict) -> list[Check]:
         out.append(Check(BAD, "Quality gate", f"blocked the compute step {f['blocked_24h']}× in the last 24 h (inputs were broken)"))
     elif n_failed >= FAILED_RUNS_WARN:
         top = ", ".join(f"{k} ×{v}" for k, v in sorted(failed.items(), key=lambda kv: -kv[1])[:3])
-        out.append(Check(WARN, "Collector errors", f"{n_failed} failed runs in the last 24 h ({top})"))
+        out.append(Check(WARN, "Collector errors", f"{n_failed} failed runs in the last 24 h ({top}){_recovered_note(f)}"))
     else:
-        out.append(Check(OK, "Collector errors", f"{n_failed} failed run{'s' if n_failed != 1 else ''} in the last 24 h"))
+        out.append(Check(OK, "Collector errors", f"{n_failed} failed run{'s' if n_failed != 1 else ''} in the last 24 h{_recovered_note(f)}"))
     if f.get("source_blocked_24h"):
         top = ", ".join(f"{k} ×{v}" for k, v in sorted(f["source_blocked_24h"].items(), key=lambda kv: -kv[1])[:3])
         out.append(Check(WARN, "Source blocked", f"a data source refused the request in the last 24 h ({top}); the quality gate is not involved"))
@@ -219,6 +231,53 @@ def _try(errors: list[str], what: str, fn, default=None):
         return default
 
 
+_FAIL_LABEL = re.compile(r"(?:/broker-summary/|/broker-accumulation/|code=)([A-Z0-9]{3,6})\b")      # the stock named in a feed error's URL
+_OK_LABEL = re.compile(r"^([A-Z0-9]{3,6})(?:\s|$)")                                              # the stock a successful per-stock run notes in its text
+
+
+def resolve_failures(rows: list[tuple]) -> dict[str, int]:
+    """Pure. Which failed runs were healed by a later successful run of the same job and day: {phase: failed runs that are recovered}.
+    rows = (phase, batch_date, status, error, started_at) for the failed runs ('error') and the successful ones ('ok') of the last 24 h.
+    The rule cannot hide a failure that nothing healed:
+      * a failure that names its stock (a feed URL) is healed only by a LATER ok run that names the SAME stock, or by a later ok run that names no
+        stock (a partial or whole-day run); each of those unnamed runs heals at most ONE stock;
+      * a failure that names no stock (an aborted whole-day run) is healed by any later ok run of the job and day;
+      * every failure of a healed stock counts (a stock that failed 4 times and then worked: 4 recovered runs)."""
+    groups: dict[tuple, dict] = {}
+    for phase, day, status, error, at in rows:
+        g = groups.setdefault((phase, day), {"fail": [], "ok": []})
+        if status == "error":
+            m = _FAIL_LABEL.search(error or "")
+            g["fail"].append((at, m.group(1) if m else None))
+        elif status == "ok":
+            m = _OK_LABEL.match((error or "").strip())
+            g["ok"].append((at, m.group(1) if m else None))
+    recovered: dict[str, int] = {}
+    for (phase, _day), g in groups.items():
+        last: dict[str | None, datetime] = {}
+        count: dict[str | None, int] = {}
+        for at, label in g["fail"]:
+            last[label] = max(last.get(label, at), at)
+            count[label] = count.get(label, 0) + 1
+        unnamed = sorted(at for at, label in g["ok"] if label is None)          # runs that can heal one stock each
+        used: set[int] = set()
+        for label, t in sorted(last.items(), key=lambda kv: kv[1]):
+            healed = False
+            if label is None:
+                healed = any(at > t for at, _l in g["ok"])
+            else:
+                healed = any(at > t and lb == label for at, lb in g["ok"])
+                if not healed:
+                    for i, at in enumerate(unnamed):
+                        if i not in used and at > t:
+                            used.add(i)
+                            healed = True
+                            break
+            if healed:
+                recovered[phase] = recovered.get(phase, 0) + count[label]
+    return recovered
+
+
 def _run_log_facts(now: datetime) -> dict:
     from .db import connect
 
@@ -233,6 +292,12 @@ def _run_log_facts(now: datetime) -> dict:
                 source_blocked[phase] = source_blocked.get(phase, 0) + n   # a source refused us (HTTP 403/1020): not the gate
             else:
                 failed[phase] = failed.get(phase, 0) + n
+        recovered: dict[str, int] = {}
+        if failed:                                              # which of those failures a later successful run of the same job and day has healed
+            cur.execute("SELECT phase, batch_date, status, error, started_at FROM run_log WHERE started_at > now() - interval '24 hours' "
+                        "AND phase = ANY(%s) AND status IN ('error', 'ok')", (sorted(failed),))
+            recovered = resolve_failures(cur.fetchall())
+        failed = {p: n - recovered.get(p, 0) for p, n in failed.items() if n - recovered.get(p, 0) > 0}
         cur.execute("SELECT phase, status, rows_affected, error, started_at FROM run_log WHERE phase = 'broker_deep' "
                     "ORDER BY started_at DESC LIMIT 1")
         row = cur.fetchone()
@@ -243,7 +308,7 @@ def _run_log_facts(now: datetime) -> dict:
                         key=lambda x: x["started_at"], reverse=True)
         cur.execute("SELECT name, computed_at FROM analysis_snapshot WHERE name IN ('risk_eval_v1', 'research_v1')")
         snaps = {n: t.isoformat() for n, t in cur.fetchall()}
-    return {"failed_24h": failed, "blocked_24h": blocked,
+    return {"failed_24h": failed, "recovered_24h": recovered, "blocked_24h": blocked,
             "source_blocked_24h": source_blocked, "last_deep": last_deep, "recent_runs": recent, "snapshots": snaps}
 
 

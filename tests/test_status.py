@@ -1,6 +1,6 @@
 """System status (vg.status): checks, Telegram text, silence rules, never-raising collection, scripts and the /health page."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -239,3 +239,83 @@ def test_log_deep_run_records_the_outcome(monkeypatch):
     st.log_deep_run(0, "429")
     assert rows[0][1][1:] == ("ok", 15000, None) and rows[1][1][1:] == ("error", 0, "429")
     assert isinstance(rows[0][1][0], date)
+
+
+# ---- failures that a later successful run has healed (18 Nov 2026) -------------------------------------------------------------------------
+
+def _at(hh, mm=0):
+    return datetime(2026, 11, 18, hh, mm, tzinfo=UTC)
+
+
+def _err(ticker, kind="broker-summary"):
+    return f"HTTPStatusError: Server error '530 <none>' for url 'https://feed/api/{kind}/{ticker}?x=1'"
+
+
+D18, D17 = date(2026, 11, 18), date(2026, 11, 17)
+
+
+def test_a_failure_is_recovered_only_by_a_later_ok_run_naming_the_same_stock():
+    rows = [("collect_broker", D18, "error", _err("BBRI"), _at(19, 21)), ("collect_broker", D18, "error", _err("BBRI"), _at(19, 24)),
+            ("collect_broker", D18, "error", _err("BBCA"), _at(19, 22)),
+            ("collect_broker", D18, "ok", "BBRI", _at(20, 31))]                            # BBRI was fetched again; BBCA never was
+    assert st.resolve_failures(rows) == {"collect_broker": 2}                                  # both BBRI failures count as recovered, BBCA stays open
+
+
+def test_an_ok_run_before_the_failure_or_on_another_day_or_that_is_not_ok_heals_nothing():
+    fail = ("collect_broker", D18, "error", _err("BBRI"), _at(19, 21))
+    assert st.resolve_failures([fail, ("collect_broker", D18, "ok", "BBRI", _at(9, 0))]) == {}               # earlier
+    assert st.resolve_failures([fail, ("collect_broker", D17, "ok", "BBRI", _at(20, 0))]) == {}               # another batch day
+    assert st.resolve_failures([fail, ("collect_broker", D18, "no_data", "BBRI", _at(20, 0)), ("collect_broker", D18, "blocked", "BBRI", _at(20, 5))]) == {}
+    assert st.resolve_failures([fail, ("collect_broker_inventory", D18, "ok", "BBRI", _at(20, 0))]) == {}   # another job
+
+
+def test_an_ok_run_that_names_no_stock_heals_at_most_one_failed_stock_each():
+    fails = [("collect_done_details", D18, "error", "HTTPStatusError: Server error '530' for url 'https://feed/api/done-details?code=BBRI&page=1'", _at(19, 59)),
+             ("collect_done_details", D18, "error", "HTTPStatusError: Server error '530' for url 'https://feed/api/done-details?code=BBCA&page=1'", _at(19, 59)),
+             ("collect_done_details", D18, "error", "HTTPStatusError: Server error '530' for url 'https://feed/api/done-details?code=ADRO&page=1'", _at(19, 59))]
+    named = ("collect_done_details", D18, "ok", "ADRO", _at(20, 43))
+    partial = lambda hh, mm: ("collect_done_details", D18, "ok", "partial: 400/449 pages (cap 400)", _at(hh, mm))
+    assert st.resolve_failures(fails + [named]) == {"collect_done_details": 1}                  # ADRO only; BBRI and BBCA have no run that could be theirs
+    assert st.resolve_failures(fails + [named, partial(20, 40)]) == {"collect_done_details": 2}            # one unnamed run can heal one more
+    assert st.resolve_failures(fails + [named, partial(20, 40), partial(20, 42)]) == {"collect_done_details": 3}
+    assert st.resolve_failures(fails + [partial(18, 0), named]) == {"collect_done_details": 1}              # an unnamed run BEFORE the failures heals nothing
+
+
+def test_a_failure_that_names_no_stock_is_healed_by_any_later_ok_run_of_that_job_and_day():
+    abort = ("collect_broker_full", D18, "error", "ABORTED: the feed kept answering with server / network errors", _at(19, 59))
+    assert st.resolve_failures([abort, ("collect_broker_full", D18, "ok", "345 names: stored 345", _at(20, 38))]) == {"collect_broker_full": 1}
+    assert st.resolve_failures([abort]) == {}
+
+
+def test_the_run_log_facts_name_only_the_failures_nothing_has_healed(monkeypatch):
+    counted = [("collect_broker", "error", 3), ("collect_done_details", "error", 1)]
+    detail = [("collect_broker", D18, "error", _err("BBRI"), _at(19, 21)), ("collect_broker", D18, "error", _err("BBCA"), _at(19, 22)),
+              ("collect_broker", D18, "error", _err("BBRI"), _at(19, 24)), ("collect_broker", D18, "ok", "BBRI", _at(20, 31)),
+              ("collect_done_details", D18, "error", "HTTPStatusError: Server error '530' for url 'https://feed/api/done-details?code=TLKM&page=1'", _at(19, 59))]
+
+    class Cur:
+        def __init__(self): self.sql = []
+        def execute(self, q, *a): self.sql.append(q)
+        def fetchall(self): return {1: counted, 2: detail}.get(len(self.sql), [])
+        def fetchone(self): return None
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    class Conn(Cur):
+        def cursor(self): return self.cur
+    conn = Conn(); conn.cur = Cur()
+    import vg.db
+    monkeypatch.setattr(vg.db, "connect", lambda: conn)
+    facts = st._run_log_facts(NOW)
+    assert facts["recovered_24h"] == {"collect_broker": 2} and facts["failed_24h"] == {"collect_broker": 1, "collect_done_details": 1}
+    assert "phase = ANY" in conn.cur.sql[1]                                                      # only the phases that failed are read in detail
+
+
+def test_the_check_says_how_many_earlier_failures_were_recovered_and_never_hides_them():
+    ok = _by(st.build_checks(_facts(failed_24h={}, recovered_24h={"collect_broker": 13, "collect_broker_inventory": 5, "collect_done_details": 5})))["Collector errors"]
+    assert ok.level == st.OK and ok.text.startswith("0 failed runs in the last 24 h") and "23 earlier failures were recovered by a later run" in ok.text
+    assert "collect_broker ×13" in ok.text
+    warn = _by(st.build_checks(_facts(failed_24h={"collect_broker": 6}, recovered_24h={"compute": 1})))["Collector errors"]
+    assert warn.level == st.WARN and "6 failed runs" in warn.text and "1 earlier failure was recovered" in warn.text
+    plain = _by(st.build_checks(_facts(failed_24h={"collect_broker": 2})))["Collector errors"]
+    assert plain.text == "2 failed runs in the last 24 h"                                       # without any recovered run the text is what it always was
