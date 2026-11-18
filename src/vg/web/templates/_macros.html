@@ -38,6 +38,15 @@
 <div class="chart-wide">{{ wide|safe }}</div>{% if narrow %}<div class="chart-narrow">{{ narrow|safe }}</div>{% endif %}
 {%- endmacro %}
 
+{# An interactive chart (Lightweight Charts) on top of the server-built SVG pair. The SVG is the fallback and stays in the page: chart.js fetches `src`,
+   and only after it has drawn the chart it adds `lwc-on` to the wrapper (CSS then hides the SVG). No JS, a failed fetch or a failed library = the picture. #}
+{% macro chart_lwc(kind, src, wide, narrow, label, levels=none, title=none) -%}
+<div class="lwc-wrap" data-lwc-wrap>
+  {{ chart(wide, narrow) }}
+  <div class="lwc" data-lwc="{{ kind }}" data-src="{{ src }}" role="img" aria-label="{{ label }}"{% if title %} data-title="{{ title }}"{% endif %}{% if levels %} data-levels='{{ levels|tojson }}'{% endif %} hidden></div>
+</div>
+{%- endmacro %}
+
 {# The key to the broker-range bars (solid = certain, faint = could be more, grey = cannot say). Same words on both charts. #}
 {% macro range_key() -%}
 <ul class="legend" aria-label="How to read the bars">

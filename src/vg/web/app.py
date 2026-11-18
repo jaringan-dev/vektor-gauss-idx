@@ -29,7 +29,7 @@ from ..config import CONFIG
 from ..db import connect
 from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, watchlist as watchlistmod
-from . import balance as balancemod, inventory as inventorymod, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
+from . import balance as balancemod, chartapi, inventory as inventorymod, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from .auth import AuthMiddleware
 from . import status as gate
 from . import pattern as patternmod
@@ -236,6 +236,7 @@ app = FastAPI(title="Vektor Gauss — Superadmin", lifespan=_lifespan, docs_url=
 # Password gate + security headers. Credentials are read per request; with no VG_WEB_PASSWORD only the headers apply.
 app.add_middleware(AuthMiddleware, creds=lambda: (CONFIG.web_user, CONFIG.web_password))
 app.mount("/static", _Static(directory=str(_STATIC_DIR)), name="static")
+app.include_router(chartapi.router)             # /api/chart/... JSON for the interactive charts (chartapi.py)
 
 
 # Formatting lives in fmt.py (shared with the plain-language summaries); short aliases keep the call sites readable.

@@ -538,6 +538,20 @@ def group_summary(g: dict | None) -> list[dict]:
     return out
 
 
+def lwc_meta(raw: dict, plan) -> dict:
+    """What the interactive price chart (chartapi.py + static/js/chart.js) needs from the page: the text a screen reader gets for the canvas
+    and the risk plan's stop/target prices to draw as lines. Same bars and plan as the SVG next to it."""
+    shown = [(d, c, f) for d, _o, h, low, c, _v, f in raw.get("chart_bars", []) if h and low and c]
+    label = ""
+    if shown:
+        d, c, f = shown[-1]
+        label = f"Candlestick chart of {raw.get('ticker', '')} with daily volume, adjusted prices. Last close {float(c) * float(f):,.0f} on {d:%d %b %Y}."
+    levels = []
+    if plan:
+        levels = [{"price": float(plan.stop), "label": "Stop", "kind": "stop"}] + [{"price": float(t.price), "label": f"{t.r:g}R", "kind": "target"} for t in plan.targets]
+    return {"price_label": label, "price_levels": levels}
+
+
 def _build_charts(raw: dict, plan, g: dict | None = None) -> dict:
     """SVG strings (or None when there is not enough data). Split/bonus-adjusted prices; risk levels drawn only if a plan exists."""
     bars = []
@@ -675,7 +689,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "bmap": bm, "bmap_day": raw["bmap_day"].isoformat() if raw.get("bmap_day") else None,
         "bmap_stale": bool(raw.get("bmap_day") and raw["bmap_day"] != raw["latest"]),
         "exec": broker_summary(reading, tags_today, raw.get("research"), edge_h5, plain_tag), "evidence": reading["evidence"],
-        "charts": charts_view, "group_hidden": groups["hidden"] if groups else 0,
+        "charts": charts_view, "lwc": lwc_meta(raw, plan), "group_hidden": groups["hidden"] if groups else 0,
         "band_summary": range_summary([(_f(r[2]), _f(r[3])) for r in raw.get("chart_flow") or []]),
         "group_summary": group_summary(groups),
         "ticker": t, "name": name, "sector": sector, "latest": raw["latest"].isoformat(),

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import term, th, tag_chip, verdict, chart, range_key, db_error, disclaimer, hsc_badge %}
+{% from "_macros.html" import term, th, tag_chip, verdict, chart, chart_lwc, range_key, db_error, disclaimer, hsc_badge %}
 {% block title %}{{ ticker }} — Vektor Gauss{% endblock %}
 
 {% block head_extra %}
@@ -97,8 +97,9 @@
       <h2>Price, last 90 sessions</h2>
       <p class="note">Candles: hollow = closed above the open, solid = closed below. Dashed lines are the {{ term('mech_stop', 'stop level') }} (red) and the
          {{ term('r_target', 'targets') }} (green) of the risk plan below. Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
-         Hover a candle for its numbers. Prices are adjusted for splits and bonus issues.</p>
-      {{ chart(v.charts.price, v.charts.price_m) }}
+         Hover a candle for its numbers (with scripts on, the chart has the buttons 1M to All, zoom and drag, and shows the whole history; the plain picture shows the last 90 sessions).
+         Prices are adjusted for splits and bonus issues.</p>
+      {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price') }}
       {% if v.charts.bpi %}
       <h3 class="subhead">{{ term('bpi', 'Bandar Power Index') }} per day, under the same candles</h3>
       <p class="note">One bar per session, lined up with the candle above it: green above +10 points (a few houses did the buying),
@@ -455,9 +456,14 @@
     {% endif %}
 
   <script src="{{ static_url('js/stock.js') }}" defer></script>
+  <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
+  <script src="{{ static_url('js/chart.js') }}" defer></script>
   {% endif %}
 {% endblock %}
 
 {% block footer %}
   {{ disclaimer() }}
+  <p class="note">Interactive charts: TradingView Lightweight Charts™, Copyright © 2025 TradingView, Inc., Apache-2.0
+    (<a href="/static/vendor/lightweight-charts/NOTICE">notice</a>, <a href="/static/vendor/lightweight-charts/LICENSE">licence</a>).
+    The TradingView logo on each chart links to tradingview.com.</p>
 {% endblock %}
