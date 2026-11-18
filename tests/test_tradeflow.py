@@ -156,11 +156,64 @@ def test_the_upsert_matches_the_table_and_adds_instead_of_replacing():
     table = re.search(r"CREATE TABLE IF NOT EXISTS trade_flow_1m \((.*?)\n\);", ddl, re.DOTALL).group(1)
     cols = re.findall(r"^\s{4}([a-z_0-9]+)\s", table, re.MULTILINE)
     insert_cols = [c.strip() for c in re.search(r"INSERT INTO trade_flow_1m \((.*?)\) VALUES", tradeflow._UPSERT).group(1).split(",")]
-    assert insert_cols == cols[:len(insert_cols)] and "PRIMARY KEY (session_date, ticker, minute)" in table
-    assert tradeflow._UPSERT.count("%s") == len(insert_cols) == 12
+    added = re.findall(r"ALTER TABLE trade_flow_1m ADD COLUMN IF NOT EXISTS ([a-z_]+) ", ddl)          # open/close came later, as ALTERs
+    assert insert_cols == [c for c in cols if c != "updated_at"] + added and "PRIMARY KEY (session_date, ticker, minute)" in table
+    assert added == ["px_open", "open_tn", "px_close", "close_tn"]
+    assert tradeflow._UPSERT.count("%s") == len(insert_cols) == 16
     for c in ("n_buy", "n_sell", "buy_lot", "sell_lot", "buy_val", "sell_val"):
         assert f"{c} = trade_flow_1m.{c} + EXCLUDED.{c}" in tradeflow._UPSERT
     assert "GREATEST(trade_flow_1m.max_val" in tradeflow._UPSERT and "LEAST(trade_flow_1m.px_low" in tradeflow._UPSERT
+
+
+def test_the_new_columns_are_nullable_so_the_old_recorder_still_works_on_the_new_schema():
+    ddl = (ROOT / "db" / "schema.sql").read_text(encoding="utf-8")
+    for line in re.findall(r"ALTER TABLE trade_flow_1m ADD COLUMN IF NOT EXISTS [^;]*;", ddl):
+        assert "NOT NULL" not in line and "DEFAULT" not in line
+
+
+def test_the_upsert_keeps_the_earliest_open_and_the_latest_close_by_sequence_number_not_by_arrival():
+    u = tradeflow._UPSERT
+    for col, op in (("open", "<"), ("close", ">")):
+        case = f"{col}_tn = CASE WHEN trade_flow_1m.{col}_tn IS NULL OR (length(EXCLUDED.{col}_tn), EXCLUDED.{col}_tn COLLATE \"C\") {op} (length(trade_flow_1m.{col}_tn), trade_flow_1m.{col}_tn COLLATE \"C\")"
+        assert case in u
+        assert f"px_{col} = CASE WHEN trade_flow_1m.{col}_tn IS NULL OR" in u                         # the price follows its own number
+    assert u.rstrip().endswith("updated_at = now()")
+
+
+def test_a_longer_sequence_number_is_later_and_equal_lengths_compare_as_text():
+    assert tradeflow.tn_key("2026111800000000999") < tradeflow.tn_key("20261118000000001000") < tradeflow.tn_key("20261118000000001001")
+
+
+def test_the_open_and_close_of_a_minute_come_from_the_sequence_number_even_when_trades_arrive_out_of_order():
+    book = MinuteBook(FRI)
+    book.add(trade(p=102, tn="20261106000000000005"))                      # arrives first, is neither the first nor the last of the minute
+    book.add(trade(p=100, tn="20261106000000000002"))                      # older number arrives late: it is the open
+    book.add(trade(p=109, tn="20261106000000000009"))                      # the newest number: the close
+    book.add(trade(p=101, tn="20261106000000000004"))
+    (_, b), = book.buckets.items()
+    assert (b.px_open, b.open_tn, b.px_close, b.close_tn) == (100.0, "20261106000000000002", 109.0, "20261106000000000009")
+    assert (b.px_high, b.px_low) == (109.0, 100.0)
+
+
+def test_drain_carries_open_and_close_and_a_restore_merges_them_with_what_arrived_meanwhile():
+    book = MinuteBook(FRI)
+    book.add(trade(p=100, tn="20261106000000000003"))
+    book.add(trade(p=104, tn="20261106000000000006"))
+    rows = book.drain()
+    assert len(rows[0]) == 16 and rows[0][12:] == (100.0, "20261106000000000003", 104.0, "20261106000000000006")
+    book.add(trade(p=99, tn="20261106000000000001"))                       # a trade of the same minute arrives while the write fails: it is older
+    book.add(trade(p=111, tn="20261106000000000008"))                      # and one is newer
+    book.restore(rows)
+    b = book.buckets[(date(2026, 11, 6), "BBCA", 555)]
+    assert (b.px_open, b.open_tn, b.px_close, b.close_tn) == (99.0, "20261106000000000001", 111.0, "20261106000000000008")
+    assert (b.n_buy, b.px_high, b.px_low) == (4, 111.0, 99.0)
+
+
+def test_a_twelve_column_row_without_open_and_close_can_still_be_restored():
+    book = MinuteBook(FRI)
+    book.restore([(date(2026, 11, 6), "BBCA", 555, 1, 0, 10.0, 0.0, 100.0, 0.0, 100.0, 105.0, 100.0)])
+    b = book.buckets[(date(2026, 11, 6), "BBCA", 555)]
+    assert b.n_buy == 1 and b.px_open is None and b.open_tn is None
 
 
 def test_writing_rows_is_one_executemany_and_nothing_for_an_empty_list(monkeypatch):

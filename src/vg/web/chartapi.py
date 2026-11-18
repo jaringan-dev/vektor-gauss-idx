@@ -1,7 +1,7 @@
 """JSON series for the interactive charts (TradingView Lightweight Charts, `static/js/chart.js`). Stored rows only, no feed call.
 
 `GET /api/chart/{kind}/{ticker}` (kind: candles, bpi, flow, patterns) answers `{"ok": true, "series": {...}, ...}` in the library's own
-format; candles takes `?interval=1d|1w`. The page keeps the server-built SVG as the fallback (no JavaScript, library failed to load, this route failed), so this route follows
+format; candles takes `?interval=1d|1w|15m|1h`. The page keeps the server-built SVG as the fallback (no JavaScript, library failed to load, this route failed), so this route follows
 the contract of `/api/running-trade/tape`: it never answers 500; every failure is HTTP 200 with `{"ok": false, "error": ...}` and the page
 simply keeps the picture it already has. Colours are not sent: the client reads them from the theme.
 
@@ -9,13 +9,17 @@ Prices are split/bonus-adjusted exactly like the SVG candles (`price_bars.* x pr
 whitespace point (time only): the chart keeps the day on its axis and draws nothing, it never invents an open. Phase 0 served daily candles; phase 1 adds the
 panes under them (BPI, net foreign flow, patterns flagged per day: same numbers as the SVGs) and weekly candles. Intraday intervals come with the
 recorder change (plan of 18 Nov 2026).
+
+Intraday candles (15m, 1h) are built from `trade_flow_1m`, whose rows carry the minute's open/close from 18 Nov 2026 on (forward-only; earlier rows have NULLs and
+are left out, never guessed). Prices are raw (no splits inside a session), volume is shares (lots x 100), and `time` is the exchange wall clock written as if it were
+UTC, so the library's axis reads in exchange time. The daily payload says whether intraday exists (`intraday: {days, since}`), so the page only offers it when it can.
 """
 
 from __future__ import annotations
 
 import logging
 import math
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 from fastapi import APIRouter
@@ -29,7 +33,11 @@ from .stock import TICKER_RE
 log = logging.getLogger(__name__)
 router = APIRouter()
 
-INTERVALS = ("1d", "1w")
+INTERVALS = ("1d", "1w", "15m", "1h")
+INTRADAY = {"15m": 15, "1h": 60}          # bucket length in minutes
+INTRADAY_SESSIONS = 20                    # how many of the newest sessions with open/close an intraday chart carries
+MINUTE_FROM, MINUTE_TO = 9 * 60, 16 * 60  # regular session, minutes since 00:00 exchange time (the closing auction trades at 16:00)
+SHARES_PER_LOT = 100
 KINDS = ("candles", "bpi", "flow", "patterns")
 _CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=512)    # daily bars change once a day, after the EOD
 
@@ -97,6 +105,28 @@ def _weekly(candles: list[dict], volume: list[dict]) -> tuple[list[dict], list[d
     return wc, wv
 
 
+def intraday_payload(rows: list[tuple], ticker: str, interval: str) -> dict:
+    """Pure. rows = (session_date, minute, px_open, px_high, px_low, px_close, buy_lot, sell_lot), minutes since 00:00 exchange time, one row per minute
+    that has an open/close. Candle = the bucket's first minute's open, last minute's close, highest high, lowest low, volume in shares."""
+    step = INTRADAY[interval]
+    buckets: dict[tuple, list[tuple]] = {}
+    for r in sorted(rows, key=lambda r: (r[0], r[1])):
+        if MINUTE_FROM <= r[1] <= MINUTE_TO and _num(r[2]) and _num(r[5]):
+            buckets.setdefault((r[0], r[1] // step * step), []).append(r)
+    candles, volume = [], []
+    for (d, start), rs in sorted(buckets.items()):
+        t = int(datetime(d.year, d.month, d.day, tzinfo=UTC).timestamp()) + start * 60          # exchange wall clock, written as UTC
+        op, cl = float(rs[0][2]), float(rs[-1][5])
+        hi = max(_num(r[3]) or 0.0 for r in rs)
+        lo = min(x for x in (_num(r[4]) for r in rs) if x) if any(_num(r[4]) for r in rs) else min(op, cl)
+        candles.append({"time": t, "open": op, "high": max(hi, op, cl), "low": min(lo, op, cl), "close": cl})
+        volume.append({"time": t, "value": sum((_num(r[6]) or 0.0) + (_num(r[7]) or 0.0) for r in rs) * SHARES_PER_LOT, "up": cl >= op})
+    if not candles:
+        return {"ok": False, "error": "no_data", "kind": "candles", "ticker": ticker, "interval": interval, "series": {}}
+    return {"ok": True, "kind": "candles", "ticker": ticker, "interval": interval, "adjusted": False, "asof": candles[-1]["time"],
+            "series": {"candles": candles, "volume": volume}}
+
+
 def bpi_payload(levels: list[tuple], values: list[tuple], ticker: str) -> dict:
     """Pure. BPI (top 3 brokers, points -100..+100) per day, the same numbers as the SVG bars under the candles (bpi_window.daily_bpi). `side` is
     "pos" above +BPI_BAND, "neg" below -BPI_BAND, "flat" between, so the client colours it from the theme. Days without a usable broker table are absent."""
@@ -139,6 +169,29 @@ def load_daily(ticker: str) -> list[tuple]:
         return cur.fetchall()
 
 
+def load_intraday(ticker: str) -> list[tuple]:
+    """The minute rows with an open/close for the newest INTRADAY_SESSIONS sessions that have any."""
+    from ..db import connect
+
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT session_date, minute, px_open, px_high, px_low, px_close, buy_lot, sell_lot FROM trade_flow_1m "
+            "WHERE ticker = %s AND px_open IS NOT NULL AND minute BETWEEN %s AND %s AND session_date IN "
+            "(SELECT DISTINCT session_date FROM trade_flow_1m WHERE ticker = %s AND px_open IS NOT NULL ORDER BY session_date DESC LIMIT %s) "
+            "ORDER BY session_date, minute", (ticker, MINUTE_FROM, MINUTE_TO, ticker, INTRADAY_SESSIONS))
+        return cur.fetchall()
+
+
+def load_intraday_days(ticker: str) -> tuple[int, date | None]:
+    """How many sessions have minute open/close for this ticker, and the first of them."""
+    from ..db import connect
+
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(DISTINCT session_date), min(session_date) FROM trade_flow_1m WHERE ticker = %s AND px_open IS NOT NULL", (ticker,))
+        n, first = cur.fetchone()
+        return int(n or 0), first
+
+
 def load_bpi(ticker: str) -> tuple[list[tuple], list[tuple]]:
     """Broker ladders and traded values of one ticker, all days (what stock.py reads for the last 90 sessions)."""
     from ..db import connect
@@ -168,8 +221,17 @@ def load_patterns(ticker: str) -> list[tuple]:
 
 def build(kind: str, ticker: str, interval: str) -> dict:
     """One payload; the loaders are looked up at call time so tests can replace them."""
+    if kind == "candles" and interval in INTRADAY:
+        return intraday_payload(load_intraday(ticker), ticker, interval)
     if kind == "candles":
-        return candles_payload(load_daily(ticker), ticker, interval)
+        body = candles_payload(load_daily(ticker), ticker, interval)
+        try:                                                              # a failure of this extra query must never cost the daily chart
+            n, first = load_intraday_days(ticker)
+            body["intraday"] = {"days": n, "since": first.isoformat() if first else None}
+        except Exception:
+            log.exception("chart api: intraday availability for %s failed", ticker)
+            body["intraday"] = {"days": 0, "since": None}
+        return body
     if kind == "bpi":
         return bpi_payload(*load_bpi(ticker), ticker)
     if kind == "flow":

@@ -29,8 +29,8 @@
     var h = m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1];
     return "rgba(" + parseInt(h.slice(0, 2), 16) + "," + parseInt(h.slice(2, 4), 16) + "," + parseInt(h.slice(4, 6), 16) + "," + a + ")";
   }
-  function chartOptions(p) {
-    return { layout: { background: { type: "solid", color: p.panel }, textColor: p.muted, attributionLogo: true },     // the logo = the licence's link
+  function chartOptions(p, intraday) {
+    var o = { layout: { background: { type: "solid", color: p.panel }, textColor: p.muted, attributionLogo: true },     // the logo = the licence's link
              grid: { vertLines: { color: alpha(p.border, 0.6) }, horzLines: { color: alpha(p.border, 0.6) } },
              rightPriceScale: { borderColor: p.border }, timeScale: { borderColor: p.border },
              crosshair: { mode: LW.CrosshairMode.Normal },
@@ -38,6 +38,8 @@
              // Zoom/pan stay: range buttons, drag, pinch, and dragging the price or time axis.
              handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
              handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true } };
+    if (intraday) o.timeScale = Object.assign({}, o.timeScale, { timeVisible: true, secondsVisible: false });          // intraday: the axis shows the clock
+    return o;
   }
   function candleOptions(p) {                                            // hollow = closed above the open, solid = closed below (not colour alone)
     return { upColor: p.panel, borderUpColor: p.pos, wickUpColor: p.pos, downColor: p.neg, borderDownColor: p.neg, wickDownColor: p.neg };
@@ -49,9 +51,11 @@
   function iso(d) { return d.toISOString().slice(0, 10); }
   function key(t) {                                                      // a library time (string, or a {year,month,day} object) -> "YYYY-MM-DD"
     if (typeof t === "string") return t;
+    if (typeof t === "number") return t;                                 // intraday bars: seconds, the exchange wall clock written as UTC
     if (t && typeof t === "object" && t.year) return t.year + "-" + String(t.month).padStart(2, "0") + "-" + String(t.day).padStart(2, "0");
     return "";
   }
+  function label(t) { return typeof t === "number" ? new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ") : t; }
   function rangeFrom(last, k) {                                          // `last` = "YYYY-MM-DD" of the newest bar
     var d = new Date(last + "T00:00:00Z");
     if (k === "YTD") return d.getUTCFullYear() + "-01-01";
@@ -83,7 +87,8 @@
   }
 
   // ---------------------------------------------------------------------------------------------------------------- the stock price chart
-  var INTRADAY = "Intraday candles need the minute open/close that the trade recorder will store from now on; they are not built yet";
+  var INTRADAY = "No intraday candles for this stock yet: the trade recorder stores the minute open/close from 19 Nov 2026 on, so they appear after the next session";
+  var IVS = { "15M": "15m", "1H": "1h", "1D": "1d", "1W": "1w" };            // button -> API interval
 
   function parts(on) {                                                   // show/hide the SVG pieces that a pane replaces (and the note that says so)
     Object.keys(on).forEach(function (name) {
@@ -94,9 +99,9 @@
 
   function build(ctx) {                                                  // (re)draw the whole chart from ctx.data; used for first draw, interval, theme
     var d = ctx.data, p = palette(), host = ctx.host;
-    var keep = null;
+    var keep = null, intra = ctx.interval === "15m" || ctx.interval === "1h";
     if (ctx.chart) {
-      try { keep = ctx.chart.timeScale().getVisibleRange(); } catch (e) { keep = null; }
+      try { keep = ctx.builtInterval === ctx.interval ? ctx.chart.timeScale().getVisibleRange() : null; } catch (e) { keep = null; }   // times of another interval mean nothing here
       ctx.chart.remove();
       ctx.chart = null;
     }
@@ -105,7 +110,7 @@
     var panesN = 1 + (hasBpi ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);
     host.style.height = Math.round((330 + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
 
-    var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p)));
+    var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p, intra)));
     var cs = chart.addSeries(LW.CandlestickSeries, candleOptions(p));
     cs.setData(d.candles.series.candles);
     var vs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "", lastValueVisible: false, priceLineVisible: false });
@@ -171,7 +176,7 @@
     function show(t, c) {                                                // t = "YYYY-MM-DD"; c = {open,high,low,close} or null
       if (!ctx.legend) return;
       if (!c) { ctx.legend.textContent = ""; return; }
-      var line = t + "  O " + fmt(c.open) + "  H " + fmt(c.high) + "  L " + fmt(c.low) + "  C " + fmt(c.close);
+      var line = label(t) + "  O " + fmt(c.open) + "  H " + fmt(c.high) + "  L " + fmt(c.low) + "  C " + fmt(c.close);
       if (maps.vol[t] !== undefined) line += "  Vol " + compact(maps.vol[t]);
       if (maps.bpi[t] !== undefined) line += "  BPI " + (maps.bpi[t] > 0 ? "+" : "") + fmt(maps.bpi[t], 1);
       if (maps.flow[t] !== undefined) line += "  Net foreign " + money(maps.flow[t]);
@@ -191,7 +196,13 @@
     ctx.last = d.candles.asof || candles[candles.length - 1].time;
     if (keep && keep.from && keep.to) {
       try { chart.timeScale().setVisibleRange(keep); } catch (e) { setRange(ctx, ctx.range, false); }
-    } else setRange(ctx, ctx.range, false);
+    } else if (intra) chart.timeScale().fitContent();                    // the newest sessions the server sent, all of them
+    else setRange(ctx, ctx.range, false);
+    ctx.builtInterval = ctx.interval;
+    if (ctx.rangeSeg) Array.prototype.forEach.call(ctx.rangeSeg.children, function (b) {       // the 1M..All ranges are for daily and weekly bars
+      b.disabled = intra;
+      b.title = intra ? "Ranges apply to daily and weekly candles" : "";
+    });
     updateCum();
     showNewest();
     parts({ bpi: hasBpi, flow: hasFlow });
@@ -233,9 +244,11 @@
       if (!done) { host.hidden = true; return false; }
       var tools = document.createElement("div");
       tools.className = "lwc-tools";
-      ctx.intervalSeg = group("Candle interval", [{ k: "15M", off: INTRADAY }, { k: "1H", off: INTRADAY }, { k: "1D" }, { k: "1W" }], "1D", function (k) {
-        var iv = k === "1W" ? "1w" : "1d";
-        if (iv === ctx.interval) return;
+      var info = ctx.data.candles && ctx.data.candles.intraday;         // the daily answer says whether minute open/close exist for this stock
+      var has = !!(info && info.days > 0);
+      ctx.intervalSeg = group("Candle interval", [{ k: "15M", off: has ? null : INTRADAY }, { k: "1H", off: has ? null : INTRADAY }, { k: "1D" }, { k: "1W" }], "1D", function (k) {
+        var iv = IVS[k];
+        if (!iv || iv === ctx.interval) return;
         load(ctx, iv).then(function (okay) { if (okay) press(ctx.intervalSeg, k); });      // a failed fetch keeps the chart and the pressed button as they were
       });
       ctx.rangeSeg = group("Range", ["1M", "3M", "6M", "YTD", "1Y", "All"].map(function (k) { return { k: k }; }), ctx.range, function (k) { setRange(ctx, k); });

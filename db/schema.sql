@@ -672,6 +672,12 @@ CREATE TABLE IF NOT EXISTS trade_flow_1m (
     PRIMARY KEY (session_date, ticker, minute)
 );
 CREATE INDEX IF NOT EXISTS idx_trade_flow_1m_day ON trade_flow_1m (session_date, minute);
+-- Open/close of each minute (18 Nov 2026, forward-only: rows written before have NULLs and are never guessed). Chosen by the exchange sequence number
+-- (`open_tn` the lowest seen, `close_tn` the highest), not by arrival order. They feed the 15M / 1H candles of the stock chart.
+ALTER TABLE trade_flow_1m ADD COLUMN IF NOT EXISTS px_open NUMERIC;
+ALTER TABLE trade_flow_1m ADD COLUMN IF NOT EXISTS open_tn TEXT;
+ALTER TABLE trade_flow_1m ADD COLUMN IF NOT EXISTS px_close NUMERIC;
+ALTER TABLE trade_flow_1m ADD COLUMN IF NOT EXISTS close_tn TEXT;
 
 -- Same stream, a second view for the iceberg PROXY: how many fills of exactly `lots` lots went through at `price` on `side` during the
 -- day, for fills of at least tradeflow.LOT_MIN lots (retail-size fills are not kept; they would multiply the table for nothing). An

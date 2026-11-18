@@ -139,6 +139,13 @@ def parse_trade(d: Any, today: date) -> Trade | None:
 
 # ---- the minute buckets -----------------------------------------------------------------------------------------------------------
 
+def tn_key(tn: str) -> tuple[int, str]:
+    """Order of two exchange sequence numbers. They start with the session date and only grow, so the longer one is the later one and
+    equal lengths compare as text. (The recorder sees trades in arrival order, which after a reconnect is not exchange order: the minute's
+    open/close come from this order, never from arrival.)"""
+    return (len(tn), tn)
+
+
 @dataclass
 class Bucket:
     n_buy: int = 0
@@ -150,6 +157,17 @@ class Bucket:
     max_val: float = 0.0
     px_high: float = 0.0
     px_low: float = float("inf")
+    px_open: float | None = None         # price of the trade with the lowest sequence number seen in this minute (None: no trade yet)
+    open_tn: str | None = None
+    px_close: float | None = None        # ... and of the highest
+    close_tn: str | None = None
+
+    def merge_oc(self, px_open: float | None, open_tn: str | None, px_close: float | None, close_tn: str | None) -> None:
+        """Fold in another open/close pair (a trade, or a bucket that could not be written): the earlier sequence number is the open, the later the close."""
+        if open_tn is not None and (self.open_tn is None or tn_key(open_tn) < tn_key(self.open_tn)):
+            self.px_open, self.open_tn = px_open, open_tn
+        if close_tn is not None and (self.close_tn is None or tn_key(close_tn) > tn_key(self.close_tn)):
+            self.px_close, self.close_tn = px_close, close_tn
 
     def add(self, t: Trade) -> None:
         if t.side == "buy":
@@ -158,6 +176,7 @@ class Bucket:
             self.n_sell, self.sell_lot, self.sell_val = self.n_sell + 1, self.sell_lot + t.lots, self.sell_val + t.value
         self.max_val = max(self.max_val, t.value)
         self.px_high, self.px_low = max(self.px_high, t.price), min(self.px_low, t.price)
+        self.merge_oc(t.price, t.tn, t.price, t.tn)
 
 
 @dataclass
@@ -257,31 +276,45 @@ class MinuteBook:
 
     def drain(self) -> list[tuple]:
         """Every bucket as a database row, and the book emptied. Call `restore` with the rows when writing them failed."""
-        rows = [(s, tk, mn, b.n_buy, b.n_sell, b.buy_lot, b.sell_lot, b.buy_val, b.sell_val, b.max_val, b.px_high, b.px_low)
+        rows = [(s, tk, mn, b.n_buy, b.n_sell, b.buy_lot, b.sell_lot, b.buy_val, b.sell_val, b.max_val, b.px_high, b.px_low,
+                 b.px_open, b.open_tn, b.px_close, b.close_tn)
                 for (s, tk, mn), b in self.buckets.items()]
         self.buckets = {}
         return rows
 
     def restore(self, rows: list[tuple]) -> None:
-        """Put rows that could not be written back, merging with whatever arrived meanwhile (counts add, extremes combine)."""
-        for s, tk, mn, nb, ns, bl, sl, bv, sv, mx, hi, lo in rows:
+        """Put rows that could not be written back, merging with whatever arrived meanwhile (counts add, extremes combine, the earlier sequence
+        number keeps the open and the later the close). A 12-column row (no open/close) is accepted too."""
+        for s, tk, mn, nb, ns, bl, sl, bv, sv, mx, hi, lo, *oc in rows:
             b = self.buckets.setdefault((s, tk, mn), Bucket())
             b.n_buy, b.n_sell, b.buy_lot, b.sell_lot = b.n_buy + nb, b.n_sell + ns, b.buy_lot + bl, b.sell_lot + sl
             b.buy_val, b.sell_val, b.max_val = b.buy_val + bv, b.sell_val + sv, max(b.max_val, mx)
             b.px_high, b.px_low = max(b.px_high, hi), min(b.px_low, lo)
+            if oc:
+                b.merge_oc(*oc)
 
 
 # ---- the database -----------------------------------------------------------------------------------------------------------------
 
+_OPEN_FIRST = ("(length(EXCLUDED.open_tn), EXCLUDED.open_tn COLLATE \"C\") < (length(trade_flow_1m.open_tn), trade_flow_1m.open_tn COLLATE \"C\")")
+_CLOSE_LAST = ("(length(EXCLUDED.close_tn), EXCLUDED.close_tn COLLATE \"C\") > (length(trade_flow_1m.close_tn), trade_flow_1m.close_tn COLLATE \"C\")")
+# open/close (18 Nov 2026, forward-only): the sequence number decides, not arrival. In DO UPDATE every right-hand side sees the OLD row, so the
+# price and its number always move together.
 _UPSERT = (
-    "INSERT INTO trade_flow_1m (session_date, ticker, minute, n_buy, n_sell, buy_lot, sell_lot, buy_val, sell_val, max_val, px_high, px_low) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+    "INSERT INTO trade_flow_1m (session_date, ticker, minute, n_buy, n_sell, buy_lot, sell_lot, buy_val, sell_val, max_val, px_high, px_low, "
+    "px_open, open_tn, px_close, close_tn) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
     "ON CONFLICT (session_date, ticker, minute) DO UPDATE SET "
     "n_buy = trade_flow_1m.n_buy + EXCLUDED.n_buy, n_sell = trade_flow_1m.n_sell + EXCLUDED.n_sell, "
     "buy_lot = trade_flow_1m.buy_lot + EXCLUDED.buy_lot, sell_lot = trade_flow_1m.sell_lot + EXCLUDED.sell_lot, "
     "buy_val = trade_flow_1m.buy_val + EXCLUDED.buy_val, sell_val = trade_flow_1m.sell_val + EXCLUDED.sell_val, "
     "max_val = GREATEST(trade_flow_1m.max_val, EXCLUDED.max_val), px_high = GREATEST(trade_flow_1m.px_high, EXCLUDED.px_high), "
-    "px_low = LEAST(trade_flow_1m.px_low, EXCLUDED.px_low), updated_at = now()"
+    "px_low = LEAST(trade_flow_1m.px_low, EXCLUDED.px_low), "
+    f"px_open = CASE WHEN trade_flow_1m.open_tn IS NULL OR {_OPEN_FIRST} THEN EXCLUDED.px_open ELSE trade_flow_1m.px_open END, "
+    f"open_tn = CASE WHEN trade_flow_1m.open_tn IS NULL OR {_OPEN_FIRST} THEN EXCLUDED.open_tn ELSE trade_flow_1m.open_tn END, "
+    f"px_close = CASE WHEN trade_flow_1m.close_tn IS NULL OR {_CLOSE_LAST} THEN EXCLUDED.px_close ELSE trade_flow_1m.px_close END, "
+    f"close_tn = CASE WHEN trade_flow_1m.close_tn IS NULL OR {_CLOSE_LAST} THEN EXCLUDED.close_tn ELSE trade_flow_1m.close_tn END, "
+    "updated_at = now()"
 )
 
 

@@ -3,7 +3,7 @@
 import hashlib
 import json
 import re
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -65,7 +65,7 @@ def test_route_answers_with_the_series_and_caches_it(client, monkeypatch):  # no
     assert calls == ["BBCA"]                                                                   # the second request came from the cache
 
 
-@pytest.mark.parametrize("url,error", [("/api/chart/candles/B%24CA", "bad_params"), ("/api/chart/candles/BBCA?interval=15m", "bad_params"),
+@pytest.mark.parametrize("url,error", [("/api/chart/candles/B%24CA", "bad_params"), ("/api/chart/candles/BBCA?interval=5m", "bad_params"),
                                        ("/api/chart/candles/TOOLONGTICKER", "bad_params")])
 def test_bad_parameters_are_http_200_with_an_error_not_a_422_or_500(client, url, error):  # noqa: F811
     r = client.get(url)
@@ -273,7 +273,7 @@ def test_chart_js_draws_the_panes_with_one_crosshair_and_keeps_the_fallbacks_hon
     js = (STATIC / "js" / "chart.js").read_text(encoding="utf-8")
     assert "addSeries(LW.HistogramSeries" in js and ", pane);" in js and "setStretchFactor" in js          # panes of one chart: one time axis, one crosshair
     assert 'data-lwc-part=' in js and "classList.toggle(\"lwc-hide\"" in js and 'data-lwc-note=' in js
-    assert 'k: "15M", off: INTRADAY' in js and 'k: "1H", off: INTRADAY' in js and "a failed fetch keeps the chart" in js
+    assert 'k: "15M", off: has ? null : INTRADAY' in js and 'k: "1H", off: has ? null : INTRADAY' in js and "a failed fetch keeps the chart" in js
     assert "innerHTML" not in js and "eval(" not in js and 'charAt(0) !== "/"' in js
 
 
@@ -281,3 +281,78 @@ def test_the_mouse_wheel_scrolls_the_page_not_the_chart_while_drag_pinch_and_axe
     js = (STATIC / "js" / "chart.js").read_text(encoding="utf-8")
     assert "handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false }" in js
     assert "handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true }" in js
+
+
+# ---- phase 2: intraday candles from the minute open/close -------------------------------------------------------------------------------
+
+def _minute_rows():
+    """Two sessions of minute rows with open/close: 09:00..09:29 on 19 Nov and 09:00..09:14 on 20 Nov; price walks up one tick a minute."""
+    rows = []
+    for day, n, base in ((date(2026, 11, 19), 30, 1000.0), (date(2026, 11, 20), 15, 1100.0)):
+        for i in range(n):
+            o = base + i
+            rows.append((day, 540 + i, o, o + 2, o - 1, o + 1, 3, 2))                  # open, high, low, close, buy_lot, sell_lot
+    rows.append((date(2026, 11, 19), 538, 990.0, 991.0, 989.0, 990.0, 1, 1))          # 08:58 pre-open: outside the regular session
+    rows.append((date(2026, 11, 19), 545, None, 1, 1, None, 1, 1))                      # a minute without open/close (an old row): never guessed
+    return rows
+
+
+def test_fifteen_minute_candles_take_the_first_open_the_last_close_the_extremes_and_sum_the_volume_in_shares():
+    out = chartapi.intraday_payload(_minute_rows(), "BBCA", "15m")
+    cs, vs = out["series"]["candles"], out["series"]["volume"]
+    assert out["ok"] and out["adjusted"] is False and out["interval"] == "15m" and len(cs) == 3 == len(vs)      # 2 buckets on the 19th, 1 on the 20th
+    first = cs[0]
+    assert (first["open"], first["close"], first["high"], first["low"]) == (1000.0, 1015.0, 1016.0, 999.0)    # minute 0 open .. minute 14 close (1014+1)
+    assert vs[0]["value"] == 15 * (3 + 2) * 100                                                              # 15 minutes x 5 lots x 100 shares
+    assert vs[0]["up"] is True and cs[2]["open"] == 1100.0
+
+
+def test_intraday_time_is_the_exchange_clock_written_as_utc_so_the_axis_reads_in_exchange_time():
+    out = chartapi.intraday_payload(_minute_rows(), "BBCA", "15m")
+    t0 = out["series"]["candles"][0]["time"]
+    assert t0 == int(datetime(2026, 11, 19, 9, 0, tzinfo=UTC).timestamp())
+    assert out["series"]["candles"][1]["time"] - t0 == 15 * 60
+
+
+def test_hourly_candles_group_by_the_clock_hour_and_the_closing_auction_minute_is_kept():
+    rows = _minute_rows() + [(date(2026, 11, 19), 960, 1050.0, 1051.0, 1049.0, 1050.0, 9, 9)]        # 16:00
+    out = chartapi.intraday_payload(rows, "BBCA", "1h")
+    hours = [datetime.fromtimestamp(c["time"], UTC).strftime("%H:%M") for c in out["series"]["candles"]]
+    assert hours == ["09:00", "16:00", "09:00"]
+
+
+def test_pre_open_minutes_and_minutes_without_open_close_are_left_out_and_nothing_at_all_is_no_data():
+    out = chartapi.intraday_payload(_minute_rows(), "BBCA", "15m")
+    assert all(c["time"] >= int(datetime(2026, 11, 19, 9, 0, tzinfo=UTC).timestamp()) for c in out["series"]["candles"])
+    assert chartapi.intraday_payload([(date(2026, 11, 19), 545, None, 1, 1, None, 1, 1)], "BBCA", "15m")["error"] == "no_data"
+    assert chartapi.intraday_payload([], "BBCA", "1h")["error"] == "no_data"
+
+
+def test_the_daily_payload_says_whether_intraday_exists_and_a_failure_of_that_check_never_costs_the_chart(client, monkeypatch):  # noqa: F811
+    chartapi._CACHE.clear()
+    monkeypatch.setattr(chartapi, "load_daily", lambda t: _rows())
+    monkeypatch.setattr(chartapi, "load_intraday_days", lambda t: (3, date(2026, 11, 19)))
+    assert client.get("/api/chart/candles/BBCA").json()["intraday"] == {"days": 3, "since": "2026-11-19"}
+    chartapi._CACHE.clear()
+    monkeypatch.setattr(chartapi, "load_intraday_days", lambda t: (_ for _ in ()).throw(RuntimeError("old schema")))
+    body = client.get("/api/chart/candles/BBCA").json()
+    assert body["ok"] is True and body["intraday"] == {"days": 0, "since": None}
+
+
+def test_the_intraday_routes_answer_http_200_and_cache(client, monkeypatch):  # noqa: F811
+    chartapi._CACHE.clear()
+    calls = []
+    monkeypatch.setattr(chartapi, "load_intraday", lambda t: calls.append(t) or _minute_rows())
+    r = client.get("/api/chart/candles/BBCA?interval=15m").json()
+    assert r["ok"] and r["interval"] == "15m"
+    client.get("/api/chart/candles/BBCA?interval=15m")
+    assert calls == ["BBCA"]
+    assert client.get("/api/chart/candles/BBCA?interval=1h").json()["interval"] == "1h"
+
+
+def test_chart_js_offers_intraday_only_when_the_daily_answer_says_it_exists_and_reads_the_axis_as_a_clock():
+    js = (STATIC / "js" / "chart.js").read_text(encoding="utf-8")
+    assert 'var IVS = { "15M": "15m", "1H": "1h", "1D": "1d", "1W": "1w" }' in js and "info.days > 0" in js
+    assert "timeVisible: true, secondsVisible: false" in js and 'typeof t === "number"' in js and "toISOString().slice(0, 16)" in js
+    assert 'ctx.builtInterval === ctx.interval' in js                                  # a zoom of one interval is never applied to another
+    assert "b.disabled = intra" in js                                                  # the 1M..All ranges are for daily/weekly bars
