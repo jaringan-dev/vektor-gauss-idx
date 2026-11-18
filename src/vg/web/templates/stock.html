@@ -99,13 +99,15 @@
          {{ term('r_target', 'targets') }} (green) of the risk plan below. Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
          Hover a candle for its numbers (with scripts on, the chart has the buttons 1M to All, zoom and drag, and shows the whole history; the plain picture shows the last 90 sessions).
          Prices are adjusted for splits and bonus issues.</p>
-      {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price') }}
+      {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price',
+         {'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'patterns': '/api/chart/patterns/' ~ ticker}) }}
       {% if v.charts.bpi %}
       <h3 class="subhead">{{ term('bpi', 'Bandar Power Index') }} per day, under the same candles</h3>
       <p class="note">One bar per session, lined up with the candle above it: green above +10 points (a few houses did the buying),
          red below -10 (the selling was the concentrated side), grey between. No bar = no broker table that day.
          Read it as a description: a run of green under a rising price is buying concentration, not a forecast.</p>
-      {{ chart(v.charts.bpi, v.charts.bpi_m) }}
+      <p class="note" data-lwc-note="bpi" hidden>Drawn as the second pane of the price chart above, on the same days.</p>
+      <div data-lwc-part="bpi">{{ chart(v.charts.bpi, v.charts.bpi_m) }}</div>
       {% endif %}
     </div>
     {% endif %}
@@ -114,7 +116,8 @@
       <h2>{{ term('foreign_today', 'Foreign flow') }} per day</h2>
       <p class="note">Bars: net foreign flow each day (green above the zero line = net buying, red below = net selling). The thin line is the running total over the period.
          Hover a bar or the line for the exact amount.</p>
-      {{ chart(v.charts.flow, v.charts.flow_m) }}
+      <p class="note" data-lwc-note="flow" hidden>Drawn as the third pane of the price chart above (bars: net flow per day; thin line: the running total over the days on screen).</p>
+      <div data-lwc-part="flow">{{ chart(v.charts.flow, v.charts.flow_m) }}</div>
     </div>
     {% endif %}
     {% if v.charts.band %}

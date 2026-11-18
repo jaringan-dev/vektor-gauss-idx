@@ -589,10 +589,12 @@ footer { font-size:12.5px; line-height:1.55; }
 .lwc { position:relative; height:340px; width:100%; margin:6px 0 10px; }
 .lwc[hidden] { display:none; }
 .lwc-wrap.lwc-on > .chart-wide, .lwc-wrap.lwc-on > .chart-narrow { display:none; }
+.lwc-hide { display:none; }
 .lwc-tools { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0 0; }
 .lwc-tools .seg { display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; }
 .lwc-tools button { font:inherit; font-size:12px; line-height:1; padding:6px 10px; min-width:36px; min-height:28px; border:0; background:transparent; color:var(--muted); cursor:pointer; }
 .lwc-tools button[aria-pressed="true"] { background:var(--border); color:var(--fg); font-weight:600; }
+.lwc-tools button:disabled { opacity:.45; cursor:not-allowed; }
 .lwc-tools button:focus-visible { outline:2px solid var(--fg); outline-offset:-2px; }
 .lwc-legend { margin:6px 0 0; min-height:1.4em; font-size:12px; line-height:1.4; color:var(--fg); font-variant-numeric:tabular-nums; }
 @media (pointer:coarse) { .lwc-tools button { min-width:44px; min-height:44px; font-size:13px; } }

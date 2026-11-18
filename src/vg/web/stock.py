@@ -545,7 +545,8 @@ def lwc_meta(raw: dict, plan) -> dict:
     label = ""
     if shown:
         d, c, f = shown[-1]
-        label = f"Candlestick chart of {raw.get('ticker', '')} with daily volume, adjusted prices. Last close {float(c) * float(f):,.0f} on {d:%d %b %Y}."
+        label = (f"Candlestick chart of {raw.get('ticker', '')} with daily volume, adjusted prices. Last close {float(c) * float(f):,.0f} on {d:%d %b %Y}. "
+                 "Under the candles, when data exists: Bandar Power Index per day, net foreign flow per day with its running total, and patterns flagged per day.")
     levels = []
     if plan:
         levels = [{"price": float(plan.stop), "label": "Stop", "kind": "stop"}] + [{"price": float(t.price), "label": f"{t.r:g}R", "kind": "target"} for t in plan.targets]
