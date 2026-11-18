@@ -29,7 +29,11 @@
     return { layout: { background: { type: "solid", color: p.panel }, textColor: p.muted, attributionLogo: true },     // the logo = the licence's link
              grid: { vertLines: { color: alpha(p.border, 0.6) }, horzLines: { color: alpha(p.border, 0.6) } },
              rightPriceScale: { borderColor: p.border }, timeScale: { borderColor: p.border },
-             crosshair: { mode: LW.CrosshairMode.Normal } };
+             crosshair: { mode: LW.CrosshairMode.Normal },
+             // The wheel scrolls the PAGE, never the chart: a chart 600 px tall under the cursor must not trap the page (18 Nov, live check).
+             // Zoom/pan stay: range buttons, drag, pinch, and dragging the price or time axis.
+             handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+             handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true } };
   }
   function candleOptions(p) {                                            // hollow = closed above the open, solid = closed below (not colour alone)
     return { upColor: p.panel, borderUpColor: p.pos, wickUpColor: p.pos, downColor: p.neg, borderDownColor: p.neg, wickDownColor: p.neg };

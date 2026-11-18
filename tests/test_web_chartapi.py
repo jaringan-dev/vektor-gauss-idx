@@ -275,3 +275,9 @@ def test_chart_js_draws_the_panes_with_one_crosshair_and_keeps_the_fallbacks_hon
     assert 'data-lwc-part=' in js and "classList.toggle(\"lwc-hide\"" in js and 'data-lwc-note=' in js
     assert 'k: "15M", off: INTRADAY' in js and 'k: "1H", off: INTRADAY' in js and "a failed fetch keeps the chart" in js
     assert "innerHTML" not in js and "eval(" not in js and 'charAt(0) !== "/"' in js
+
+
+def test_the_mouse_wheel_scrolls_the_page_not_the_chart_while_drag_pinch_and_axes_still_zoom():
+    js = (STATIC / "js" / "chart.js").read_text(encoding="utf-8")
+    assert "handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false }" in js
+    assert "handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true }" in js
