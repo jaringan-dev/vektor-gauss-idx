@@ -341,6 +341,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="can the running-trade recorder replace done-details? buy share per stock-day, complete days only (read-only)")
     cf.add_argument("--since", type=date.fromisoformat, default=None, help="first session (default: 30 days back)")
 
+    fcl = sub.add_parser("feed-calls", help="feed REST calls actually sent per day, command and endpoint (read-only; counted since this was deployed)")
+    fcl.add_argument("--days", type=int, default=14, help="how many days back (default 14)")
+
     sub.add_parser("ops-mcp",
                    help="MCP server (stdio) for the chat agent: read-only reports from stored data + a fixed list of actions, each "
                         "confirmed by a one-time code sent to the owner (needs .[ops]; deploy/hermes/)")
@@ -356,6 +359,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.cmd not in ("feed-calls", "serve", "ops-mcp"):
+        from . import feedcalls
+        feedcalls.start(args.cmd)       # counts the feed requests of this run; one summary line + a feed_call_log row at the end
+
+    if args.cmd == "feed-calls":
+        from . import feedcalls
+        print("\n".join(feedcalls.report(args.days)))
+        return 0
 
     if args.cmd == "init-db":
         run_sql_file(_SCHEMA)

@@ -150,6 +150,7 @@ TradeRecorder) harus tetap nonaktif: feed hanya mengizinkan satu koneksi WebSock
 | Feed: riwayat broker saham TIDAK likuid (yang tak pernah diambil K7; > Rp0,1 M per hari, sejak 2023) | `brokerfull.py` (`plan_illiquid`, `backfill_illiquid`) | `broker-illiquid` (dijalankan `deep_backfill.sh` dengan sisa budget K7; berhenti sendiri bila drive host < 10 GB) | `broker_flows_full` (tabel lengkap + arsip mentah). Keputusan user 10 Nov sebelum kuota feed turun ≈ 6 Des: ±260k panggilan. Tidak dibaca engine/sinyal |
 | Feed: inventori broker | `collect.py` | `collect-broker-inventory` | `broker_inventory` |
 | Feed: done details (HAKA/HAKI) | `collect.py` | `collect-done-details` | `done_by_price` |
+| Penghitung panggilan feed | `feedcalls.py` (semua permintaan REST ke feed lewat `feedcalls.get`; percobaan ulang ikut dihitung) | `feed-calls [--days N]` | `feed_call_log` (per hari WIB, perintah, endpoint). Setiap perintah `vg` mencetak satu baris `feed calls: N (M failed) - ...` di akhir (masuk log EOD) dan menambah barisnya. Mulai terhitung sejak deploy; WebSocket recorder dan server web tidak dihitung |
 | Feed: running trade (WebSocket) | `tradeflow.py` | `record-trades` | `trade_flow_1m`, `trade_lots_daily` (hitungan fill ≥ 50 lot per harga/ukuran/sisi untuk proxy iceberg; forward-only sejak 2026-11-07), `trade_tape` (tiap transaksi: ring 60 menit + yang ≥ Rp 500 jt permanen; ditulis tiap 2 dtk, terpisah dari baris menit, kegagalannya tidak menyentuh baris menit) |
 | Recorder vs done-details | `flow_check.py` | `compare-flow` | baca `trade_flow_1m` + `done_by_price`; hanya saham-hari lengkap (≥ 95% volume reguler) yang dinilai; hasilnya juga di Telegram checkpoint |
 | Koreksi harga | `repair.py`, `adjust.py` | `repair-prices`, `compute-adj`, `adj-report` | `adj_factor`, `price_adj` |
@@ -202,7 +203,7 @@ flowchart LR
 | Broker | `broker_flows`, `broker_levels`, `broker_flows_full`, `broker_inventory`, `done_by_price`, `broker_affiliation_groups` |
 | Aliran trade | `trade_flow_1m`, `trade_lots_daily`, `trade_tape` |
 | Sinyal | `signal_components`, `signal_log`, `signal_snapshot`, `signal_flags`, `paper_trades` |
-| Operasional | `run_log`, `raw_artifacts`, `analysis_snapshot`, `user_watchlist` |
+| Operasional | `run_log`, `raw_artifacts`, `analysis_snapshot`, `user_watchlist`, `feed_call_log` |
 
 `raw_artifacts` mencatat sha256 setiap respons mentah yang diarsipkan di `data/artifacts`, supaya baris yang salah parse bisa diparse ulang.
 **Aturan (arahan user 10 Nov 2026): setiap kolektor menyimpan byte mentahnya** (`artifacts.store(..., immutable=True)`; tes

@@ -304,13 +304,12 @@ def _app_tree_fact() -> dict | None:
 
 def _quota_fact() -> dict | None:
     """The feed's daily allowance, from the headers of one cheap call (price of one stock = 1 call). None when no feed is configured."""
-    import httpx
-
+    from . import feedcalls
     from .config import CONFIG
 
     if not CONFIG.feed_base_url or not CONFIG.feed_api_key:
         return None
-    r = httpx.get(CONFIG.feed_base_url + "/api/price/BBCA", headers={"X-API-Key": CONFIG.feed_api_key, "Accept": "application/json"},
+    r = feedcalls.get(CONFIG.feed_base_url + "/api/price/BBCA", headers={"X-API-Key": CONFIG.feed_api_key, "Accept": "application/json"},
                   timeout=CONFIG.http_timeout)
     if r.status_code == 429:
         return {"remaining": 0, "limit": int(r.headers.get("x-ratelimit-limit") or 0) or None}

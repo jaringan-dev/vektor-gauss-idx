@@ -245,6 +245,8 @@ def test_done_details_keeps_every_page_raw_and_they_unpack_to_the_same_ticks(mon
     }
 
     class _Resp:
+        status_code = 200
+
         def __init__(self, body):
             self.content = body
 

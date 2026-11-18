@@ -55,3 +55,14 @@ def _fresh_page_caches(monkeypatch):
         yield
     finally:
         type(monkeypatch).setattr = original
+
+
+@pytest.fixture(autouse=True)
+def _feed_counter_never_flushes_test_calls():
+    """Tests call `vg.__main__.main()` and fake the feed; the call counter (vg.feedcalls) must not carry those fake calls to the
+    atexit flush, which would write them to whatever database the machine's .env points at."""
+    from vg import feedcalls
+
+    yield
+    feedcalls._command = None
+    feedcalls._counts.clear()

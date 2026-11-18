@@ -35,6 +35,7 @@ import httpx
 
 from datetime import date as _date
 
+from .. import feedcalls
 from ..config import CONFIG
 from .base import (
     BrokerFlowRow,
@@ -221,7 +222,7 @@ class VgBrokerSummarySource(BrokerSummarySource):
         # times. 4xx (bad key, quota, ban) is NOT retried: asking harder would only make that worse.
         for wait in (*self._retry_waits, None):
             try:
-                resp = httpx.get(
+                resp = feedcalls.get(
                     url,
                     headers={"accept": "application/json", "X-API-Key": CONFIG.feed_api_key},
                     params=params or None,
@@ -337,7 +338,7 @@ class VgHistoryPriceSource:
         if not CONFIG.feed_base_url or not CONFIG.feed_api_key:
             raise RuntimeError("VG_FEED_BASE_URL / VG_FEED_API_KEY not set — see .env")
         url = CONFIG.feed_base_url + _HISTORY_PATH.format(ticker=ticker.upper())
-        resp = httpx.get(
+        resp = feedcalls.get(
             url,
             headers={"accept": "application/json", "X-API-Key": CONFIG.feed_api_key},
             timeout=CONFIG.http_timeout,
@@ -405,7 +406,7 @@ class VgBrokerInventorySource:
         if not CONFIG.feed_base_url or not CONFIG.feed_api_key:
             raise RuntimeError("VG_FEED_BASE_URL / VG_FEED_API_KEY not set — see .env")
         url = CONFIG.feed_base_url + _ACCUM_PATH.format(ticker=ticker.upper())
-        resp = httpx.get(
+        resp = feedcalls.get(
             url,
             headers={"accept": "application/json", "X-API-Key": CONFIG.feed_api_key},
             timeout=CONFIG.http_timeout,
@@ -489,7 +490,7 @@ class VgDoneDetailsSource:
         params = {"code": ticker.upper(), "page": page, "per_page": _DONE_PER_PAGE}
         if session_date is not None:
             params["date"] = session_date.isoformat()
-        resp = httpx.get(
+        resp = feedcalls.get(
             CONFIG.feed_base_url + _DONE_PATH,
             headers={"accept": "application/json", "X-API-Key": CONFIG.feed_api_key},
             params=params, timeout=CONFIG.http_timeout,

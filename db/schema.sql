@@ -761,3 +761,15 @@ CREATE TABLE IF NOT EXISTS hsc_events (
     PRIMARY KEY (ticker, action, event_at)
 );
 
+
+-- Feed REST calls actually sent, per WIB day, `vg` command and endpoint (src/vg/feedcalls.py). Retries count (the feed counts each request).
+-- Written when a command ends; read by `vg feed-calls`. Measures the quota use that was only estimated before (decision due before 1 Dec 2026).
+CREATE TABLE IF NOT EXISTS feed_call_log (
+    day        DATE NOT NULL,
+    command    TEXT NOT NULL,
+    endpoint   TEXT NOT NULL,
+    calls      INTEGER NOT NULL DEFAULT 0,
+    failed     INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (day, command, endpoint)
+);
