@@ -115,6 +115,7 @@ _RETURNS = """
            x3.close_ff  / (e.vwap * exp(x3.cum  - e.cum)) - 1 AS r3,
            x5.close_ff  / (e.vwap * exp(x5.cum  - e.cum)) - 1 AS r5,
            x10.close_ff / (e.vwap * exp(x10.cum - e.cum)) - 1 AS r10,
+           x20.close_ff / (e.vwap * exp(x20.cum - e.cum)) - 1 AS r20,
            CASE WHEN t0.close > 0 THEN x5.close_ff / (t0.close * exp(x5.cum - t0.cum)) - 1 END AS rc5
     FROM o2_grid t0
     JOIN o2_grid e        ON e.ticker   = t0.ticker AND e.rn   = t0.rn + 1
@@ -122,6 +123,7 @@ _RETURNS = """
     LEFT JOIN o2_grid x3  ON x3.ticker  = t0.ticker AND x3.rn  = t0.rn + 3
     LEFT JOIN o2_grid x5  ON x5.ticker  = t0.ticker AND x5.rn  = t0.rn + 5
     LEFT JOIN o2_grid x10 ON x10.ticker = t0.ticker AND x10.rn = t0.rn + 10
+    LEFT JOIN o2_grid x20 ON x20.ticker = t0.ticker AND x20.rn = t0.rn + 20
     WHERE t0.rn + 10 <= (SELECT max(rn) FROM o2_grid)
 """
 
@@ -167,8 +169,8 @@ def backfill(*, full: bool = False) -> dict:
         cur.execute("TRUNCATE ret2_daily")
         cur.execute(
             f"""
-            INSERT INTO ret2_daily (session_date, ticker, value, r1, r3, r5, r10, rc5)
-            SELECT session_date, ticker, value0, r1, r3, r5, r10, rc5
+            INSERT INTO ret2_daily (session_date, ticker, value, r1, r3, r5, r10, rc5, r20)
+            SELECT session_date, ticker, value0, r1, r3, r5, r10, rc5, r20
             FROM ({_RETURNS} AND t0.volume > 0 AND t0.close > 0) r
             """
         )

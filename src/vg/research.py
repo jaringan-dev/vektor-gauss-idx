@@ -60,6 +60,12 @@ COST_CAP = 0.20
 LIQUID_VALUE_IDR = 5_000_000_000
 ALPHA = 0.05
 SEED = 20261103
+# Return horizons the measuring can use (18 Nov 2026, for the monthly "number of shareholders" test): horizon -> the ret2_daily column.
+# 5 is the original and stays byte-for-byte the same query. Another horizon changes ONLY the source of the stock-day returns (that
+# column), the market benchmark of the raw edge (averaged from ret2_daily), the bootstrap / cluster block (= the horizon, so
+# overlapping windows share a block) and the fold embargo (>= the horizon). The SQL keeps its historical names (`r5`, `ret2_h5`):
+# inside the query they mean "the return over the chosen horizon", and a caller's `source` must supply that return as `ret2_h5`.
+HORIZONS = {5: "r5", 20: "r20"}
 
 
 # ---------------------------------------------------------------------------------------
@@ -393,7 +399,7 @@ def avoid_signal(r: dict) -> bool:
 
 
 def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, block: int = BLOCK, reps: int = REPS,
-            cluster: dict | None = None) -> dict:
+            cluster: dict | None = None, embargo: int = EMBARGO) -> dict:
     """per_tag: {tag: {"n": [...], "raw": [...], "neut": [...], "cost": [...]}} aligned with `days`. Returns {tag: result}."""
     reg = regime_labels(days, index_close)
     out: dict[str, dict] = {}
@@ -409,7 +415,7 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
             "edge_raw": interval(a["raw"], n, block=block, reps=reps),
             "edge_neut": interval(a["neut"], n, block=block, reps=reps),
             "edge_net": interval(net, n, block=block, reps=reps),
-            "folds": fold_edges(days, net, n),
+            "folds": fold_edges(days, net, n, embargo=embargo),
             "regimes": regime_edges(reg, net, n),
         }
         r["p_net"] = r["edge_net"]["p"]
@@ -419,14 +425,14 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
         r["folds_pos"] = (sum(1 for f in valid if f["edge"] > 0) / len(valid)) if valid else None
         # Before costs too: the share of half-years where the matched edge was positive (after costs it is 0% for every pattern
         # so far, which says nothing about whether the pattern itself is stable).
-        valid_neut = [f for f in fold_edges(days, a["neut"], n) if f["edge"] is not None]
+        valid_neut = [f for f in fold_edges(days, a["neut"], n, embargo=embargo) if f["edge"] is not None]
         r["folds_pos_neut"] = (sum(1 for f in valid_neut if f["edge"] > 0) / len(valid_neut)) if valid_neut else None
         r["folds_neg_neut"] = (sum(1 for f in valid_neut if f["edge"] < 0) / len(valid_neut)) if valid_neut else None
         r["p_neg"] = r["edge_neut"]["p_neg"]
         if "fac" in a:                                   # sector + momentum adjusted (13 Nov 2026); absent in hand-built inputs and old data
             r["edge_fac"] = interval(a["fac"], n, block=block, reps=reps)
             r["p_fac"], r["p_neg_fac"] = r["edge_fac"]["p"], r["edge_fac"]["p_neg"]
-            valid_fac = [f for f in fold_edges(days, a["fac"], n) if f["edge"] is not None]
+            valid_fac = [f for f in fold_edges(days, a["fac"], n, embargo=embargo) if f["edge"] is not None]
             r["folds_pos_fac"] = (sum(1 for f in valid_fac if f["edge"] > 0) / len(valid_fac)) if valid_fac else None
             r["folds_neg_fac"] = (sum(1 for f in valid_fac if f["edge"] < 0) / len(valid_fac)) if valid_fac else None
         if "unc" in a:                                   # matched edge WITHOUT clipping extreme returns (13 Nov 2026)
@@ -469,7 +475,7 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
 # market_breadth2; the size x liquidity neutral edge reads every traded stock-day's v2 return from ret2_daily, so a signal and
 # its bucket are measured with one formula. (Before: raw used v1, and the buckets used close-to-close split-only returns, which
 # turned rights issues into -90% "returns".)
-def _statements(source: str | None = None, with_cluster: bool = True) -> tuple[list[str], str, str | None]:
+def _statements(source: str | None = None, with_cluster: bool = True, horizon: int = 5) -> tuple[list[str], str, str | None]:
     """The research query as (setup statements, per-day SELECT, cluster SELECT or None). The setup is a sequence of temp tables
     (dropped at commit), each indexed and analysed. `source`: a subquery with columns session_date, ticker, tag, ret2_h5 (default:
     the tag rows, engine.EVAL_SOURCE). Always a constant from code (pattern_research.SOURCE), never user input.
@@ -481,6 +487,8 @@ def _statements(source: str | None = None, with_cluster: bool = True) -> tuple[l
     The per-day SELECT feeds the block bootstrap; the cluster SELECT feeds the two-way (stock x block-of-days) standard errors."""
     from .engine import EVAL_SOURCE
 
+    if horizon not in HORIZONS:
+        raise ValueError(f"horizon must be one of {sorted(HORIZONS)}, not {horizon!r}")
     src = source or EVAL_SOURCE
     # LEAVE-OUT benchmark (11 Nov 2026): a signal is compared with the stocks of its size x liquidity bucket that do NOT carry the
     # same tag that day. Before, the bucket average included the flagged stocks themselves (on average 55% of FOREIGN-INST's
@@ -592,6 +600,8 @@ SELECT tag, session_date, liq, count(*) AS n,
 FROM r_j
 GROUP BY 1, 2, 3
 """
+    if horizon != 5:
+        stmts = _for_horizon(stmts, HORIZONS[horizon])
     if not with_cluster:
         return stmts, daily, None
     # TWO-WAY CLUSTERING (13 Nov 2026): signals of the same stock on neighbouring days move together, and so do all signals of one
@@ -630,10 +640,35 @@ JOIN (SELECT scope, tag, sum(e_neut * e_neut) AS a2, sum(e_fac * e_fac) AS b2, s
     return stmts, daily, cluster
 
 
-def _sql(source: str | None = None) -> str:
+def _for_horizon(stmts: list[str], col: str) -> list[str]:
+    """The setup statements for a horizon other than 5 days (`col` comes from HORIZONS, never user input). Fails loudly when the
+    text it rewrites is not found, so a later edit of the query cannot silently turn this into a 5-day measurement."""
+    out: list[str] = []
+    seen = {"bk": 0, "j": 0}
+    for st in stmts:
+        if st.startswith("CREATE TEMP TABLE r_bk"):
+            assert "r.r5 IS NOT NULL" in st and "SELECT r.session_date, r.ticker, r.r5," in st
+            st = st.replace("SELECT r.session_date, r.ticker, r.r5,", f"SELECT r.session_date, r.ticker, r.{col},", 1)
+            st = st.replace("WHERE r.r5 IS NOT NULL", f"WHERE r.{col} IS NOT NULL", 1)
+            # the query keeps its historical column names: `r5` here is the return over the chosen horizon
+            st = st.replace(f"r.{col},", f"r.{col} AS r5,", 1)
+            seen["bk"] += 1
+        elif st.startswith("CREATE TEMP TABLE r_j"):
+            assert "JOIN market_breadth2 mb ON mb.session_date = sb.session_date" in st
+            # market_breadth2 only has 1/3/5/10-day averages: take the all-stock average of the chosen horizon from the same rows
+            out += [f"CREATE TEMP TABLE r_mb ON COMMIT DROP AS SELECT session_date, avg({col}) AS ret2_h5_all FROM ret2_daily "
+                    f"WHERE {col} IS NOT NULL GROUP BY 1", "CREATE INDEX ON r_mb (session_date)", "ANALYZE r_mb"]
+            st = st.replace("JOIN market_breadth2 mb ON", "JOIN r_mb mb ON", 1)
+            seen["j"] += 1
+        out.append(st)
+    assert seen == {"bk": 1, "j": 1}, seen
+    return out
+
+
+def _sql(source: str | None = None, horizon: int = 5) -> str:
     """The whole research query as one text (the statements separated by semicolons): what the tests read. `load_series` runs the
     statements one by one."""
-    setup, daily, cluster = _statements(source)
+    setup, daily, cluster = _statements(source, horizon=horizon)
     return ";\n".join([*setup, daily, *([cluster] if cluster else [])])
 
 
@@ -650,7 +685,7 @@ def work_mem() -> str:
     return v if re.fullmatch(r"\d{1,5}(kB|MB|GB)", v) else WORK_MEM_DEFAULT
 
 
-def load_series(source: str | None = None, with_cluster: bool = False, data_since: date | None = None):
+def load_series(source: str | None = None, with_cluster: bool = False, data_since: date | None = None, horizon: int = 5):
     """(calendar, rows, index_close) -- and, with `with_cluster`, a fourth item: {scope: {tag: pieces for the two-way standard errors}}.
     rows: [(tag, day, liquid, n, s_raw, s_neut, cost, s_fac, s_unc)]. `source`: see _sql. The cluster statements are only run on
     request (`run` asks; the broker and pattern studies do not). `data_since` restricts the stock-days used to that date onward: a
@@ -665,8 +700,8 @@ def load_series(source: str | None = None, with_cluster: bool = False, data_sinc
         cur.execute("SELECT session_date FROM market_breadth2 ORDER BY session_date")
         calendar = [r[0] for r in cur.fetchall()]
         params = {"liq": LIQUID_VALUE_IDR, "cap": COST_CAP, "fee": FEE, "kappa": KAPPA, "qty": QTY_IDR, "wlo": WINSOR, "whi": 1 - WINSOR,
-                  "block": BLOCK, "since": data_since or date(1900, 1, 1)}
-        setup, daily, cluster = _statements(source, with_cluster)
+                  "block": block_for(horizon), "since": data_since or date(1900, 1, 1)}
+        setup, daily, cluster = _statements(source, with_cluster, horizon)
         for stmt in setup:                                  # temp tables (dropped when this transaction ends), indexed and analysed
             cur.execute(stmt, params)
         cur.execute(daily, params)
@@ -679,6 +714,16 @@ def load_series(source: str | None = None, with_cluster: bool = False, data_sinc
         cur.execute("SELECT session_date, close FROM index_bars WHERE index_code = 'COMPOSITE' ORDER BY session_date")
         index_close = {d: float(c) for d, c in cur.fetchall() if c}
     return (calendar, rows, index_close, pieces) if with_cluster else (calendar, rows, index_close)
+
+
+def block_for(horizon: int) -> int:
+    """Days per bootstrap / cluster block: the original 5, or the horizon itself when it is longer (overlapping return windows share a block)."""
+    return max(BLOCK, horizon)
+
+
+def embargo_for(horizon: int) -> int:
+    """Trading days purged from the end of each walk-forward fold: the original 10, or the horizon when it is longer."""
+    return max(EMBARGO, horizon)
 
 
 def _cluster_row(r) -> dict:
@@ -712,11 +757,12 @@ def arrays(calendar: list[date], rows: list[tuple], *, scope: str, since: date |
     return days, per
 
 
-def run(forward_since: date | None, *, reps: int = REPS, source: str | None = None, data_since: date | None = None) -> dict:
-    calendar, rows, index_close, pieces = load_series(source, with_cluster=True, data_since=data_since)
+def run(forward_since: date | None, *, reps: int = REPS, source: str | None = None, data_since: date | None = None,
+        horizon: int = 5) -> dict:
+    calendar, rows, index_close, pieces = load_series(source, with_cluster=True, data_since=data_since, horizon=horizon)
     result: dict = {"window": [calendar[0].isoformat(), calendar[-1].isoformat()] if calendar else None,
                     "forward_since": forward_since.isoformat() if forward_since else None,
-                    "params": {"block": BLOCK, "reps": reps, "embargo": EMBARGO, "fold": "half-year", "regime_window": REGIME_WINDOW,
+                    "params": {"horizon": horizon, "block": block_for(horizon), "reps": reps, "embargo": embargo_for(horizon), "fold": "half-year", "regime_window": REGIME_WINDOW,
                                "regime_band": REGIME_BAND, "fee": FEE, "kappa": KAPPA, "qty_idr": QTY_IDR, "alpha": ALPHA,
                                "winsor": WINSOR, "hurdle_net": HURDLE_NET, "min_n": MIN_N, "min_days": MIN_DAYS, "min_eff_blocks": MIN_EFF_BLOCKS, "factors": "sector, 5d price change tercile, 20d relative strength tercile"},
                     "results": {}}
@@ -725,7 +771,8 @@ def run(forward_since: date | None, *, reps: int = REPS, source: str | None = No
             if window == "forward" and since is None:
                 continue
             days, per = arrays(calendar, rows, scope=scope, since=since)
-            res = analyze(days, per, index_close, reps=reps, cluster=pieces.get(scope) if since is None else None)
+            res = analyze(days, per, index_close, reps=reps, cluster=pieces.get(scope) if since is None else None,
+                          block=block_for(horizon), embargo=embargo_for(horizon))
             result["results"].setdefault(scope, {})[window] = res
     return result
 

@@ -500,3 +500,55 @@ def _sparse(rng, active_days, edge, per_day=6, days=700):
     n = [float(per_day) if i < active_days else 0.0 for i in range(days)]
     raw = [per_day * (edge + rng.gauss(0, 0.007)) if i < active_days else 0.0 for i in range(days)]
     return {"n": n, "raw": raw, "neut": list(raw), "cost": [per_day * 0.005 if i < active_days else 0.0 for i in range(days)]}
+
+
+# ---- horizon (18 Nov 2026): 5 days stays the same query; 20 days swaps only the return column, the market benchmark, block and embargo ----
+
+def test_the_default_horizon_is_the_original_five_day_query():
+    sql = rs._sql()
+    assert "r.r5 IS NOT NULL" in sql and "r_mb" not in sql and "r20" not in sql
+    assert "JOIN market_breadth2 mb ON mb.session_date = sb.session_date" in sql
+    assert rs._sql(horizon=5) == sql
+
+
+def test_the_20_day_query_reads_r20_as_the_horizon_return_and_averages_the_benchmark_from_the_same_rows():
+    sql = rs._sql("(SELECT 1)", horizon=20)
+    assert "SELECT r.session_date, r.ticker, r.r20 AS r5," in sql and "WHERE r.r20 IS NOT NULL" in sql
+    assert "r.r5 IS NOT NULL" not in sql
+    assert "CREATE TEMP TABLE r_mb ON COMMIT DROP AS SELECT session_date, avg(r20) AS ret2_h5_all FROM ret2_daily WHERE r20 IS NOT NULL" in sql
+    assert "JOIN r_mb mb ON mb.session_date = sb.session_date" in sql and "JOIN market_breadth2 mb" not in sql
+    assert sql.index("CREATE TEMP TABLE r_mb") < sql.index("CREATE TEMP TABLE r_j")        # the benchmark exists before the join that uses it
+
+
+def test_an_unknown_horizon_is_refused_not_guessed():
+    with pytest.raises(ValueError):
+        rs._statements(horizon=7)
+
+
+def test_the_rewrite_for_another_horizon_fails_loudly_if_the_query_text_changed():
+    with pytest.raises(AssertionError):
+        rs._for_horizon(["CREATE TEMP TABLE r_bk AS SELECT 1", "CREATE TEMP TABLE r_j AS SELECT 1"], "r20")
+    with pytest.raises(AssertionError):
+        rs._for_horizon(["SELECT 1"], "r20")                                              # r_bk and r_j missing: not silently a 5-day run
+
+
+def test_block_and_embargo_follow_the_horizon_but_never_shrink_below_the_originals():
+    assert (rs.block_for(5), rs.embargo_for(5)) == (rs.BLOCK, rs.EMBARGO) == (5, 10)
+    assert (rs.block_for(20), rs.embargo_for(20)) == (20, 20)
+
+
+def test_a_longer_embargo_removes_more_days_from_each_fold():
+    days = _days(400)
+    sums, counts = [0.01] * 400, [5.0] * 400
+    short = rs.fold_edges(days, sums, counts, embargo=10)
+    long_ = rs.fold_edges(days, sums, counts, embargo=20)
+    assert sum(f["n"] for f in long_) < sum(f["n"] for f in short)
+
+
+def test_analyze_passes_the_embargo_to_every_fold_view():
+    rng = random.Random(3)
+    days = _days(400)
+    per = {"X": _tag(rng, 0.01, 0.004, days=400)}
+    a10 = rs.analyze(days, per, {}, reps=50, embargo=10)["X"]
+    a30 = rs.analyze(days, per, {}, reps=50, embargo=30)["X"]
+    assert sum(f["n"] for f in a30["folds"]) < sum(f["n"] for f in a10["folds"])

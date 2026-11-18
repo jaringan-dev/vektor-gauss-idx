@@ -46,4 +46,4 @@ def test_the_sql_uses_only_idx_reference_prices_and_one_formula_for_tags_and_ben
     # Tier-3 fallback bars carry a prev adjusted for LATER corporate actions (FORU 14-Sep: 190.36); they must never be a factor.
     assert "source_tier = 0" in o2._GRID
     # Tag rows and the benchmark are both built from this one _RETURNS query (VWAP of t+1 for every horizon, close-entry variant).
-    assert o2._RETURNS.count("e.vwap") == 4 and "rc5" in o2._RETURNS
+    assert o2._RETURNS.count("e.vwap") == 5 and "rc5" in o2._RETURNS   # r1, r3, r5, r10, r20

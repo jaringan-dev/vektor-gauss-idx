@@ -429,6 +429,9 @@ CREATE TABLE IF NOT EXISTS ret2_daily (
     rc5             NUMERIC,
     PRIMARY KEY (session_date, ticker)
 );
+-- 20-session return, same formula (VWAP of t+1 in, adjusted close at t+20 out); NULL for the last 20 sessions. Added 18 Nov 2026 for
+-- research.py's 20-day horizon (the monthly "number of shareholders" test). `backfill-outcomes2` rebuilds the whole table each run.
+ALTER TABLE ret2_daily ADD COLUMN IF NOT EXISTS r20 NUMERIC;
 
 -- Every tag as FIRST computed (audit 2026-11-07, B13). `compute` re-runs the last ~5 days every night and rewrites the
 -- unresolved signal_log rows with data that arrived later (e.g. a KSEI month published days after the session), so

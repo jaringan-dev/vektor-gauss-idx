@@ -146,9 +146,9 @@ def test_analyze_attaches_the_cluster_intervals_the_unclipped_edge_and_its_own_q
 def test_run_gives_the_cluster_pieces_to_the_full_window_only(monkeypatch):
     seen = []
     days = _days(300)
-    monkeypatch.setattr(rs, "load_series", lambda source=None, with_cluster=False, data_since=None: (days, [], {}, {"all": {"A": "PIECE"}, "liquid": {}}))
+    monkeypatch.setattr(rs, "load_series", lambda source=None, with_cluster=False, data_since=None, horizon=5: (days, [], {}, {"all": {"A": "PIECE"}, "liquid": {}}))
     monkeypatch.setattr(rs, "arrays", lambda cal, rows, scope, since=None: (cal, {}))
-    monkeypatch.setattr(rs, "analyze", lambda d, p, i, reps=0, cluster=None: seen.append(cluster) or {})
+    monkeypatch.setattr(rs, "analyze", lambda d, p, i, reps=0, cluster=None, **kw: seen.append(cluster) or {})
     rs.run(days[100], reps=10)
     assert seen == [{"A": "PIECE"}, None, {}, None]          # all/full has the pieces, all/forward none, liquid/full {}, liquid/forward none
 
@@ -191,3 +191,43 @@ def test_the_data_since_diagnostic_restricts_the_stock_days_and_reaches_the_quer
     seen.clear()
     rs.load_series()
     assert [p["since"] for q, p in seen if isinstance(p, dict)][0] == dt.date(1900, 1, 1)           # no restriction by default
+
+
+def test_run_gives_analyze_the_block_and_embargo_of_the_horizon_and_records_them(monkeypatch):
+    days = _days(300)
+    got = []
+    monkeypatch.setattr(rs, "load_series", lambda source=None, with_cluster=False, data_since=None, horizon=5: (days, [], {}, {}))
+    monkeypatch.setattr(rs, "arrays", lambda cal, rows, scope, since=None: (cal, {}))
+    monkeypatch.setattr(rs, "analyze", lambda d, p, i, reps=0, cluster=None, **kw: got.append(kw) or {})
+    out5 = rs.run(None, reps=10)
+    out20 = rs.run(None, reps=10, horizon=20)
+    assert got[0] == {"block": 5, "embargo": 10} and got[-1] == {"block": 20, "embargo": 20}
+    assert out5["params"]["horizon"] == 5 and out5["params"]["block"] == 5 and out5["params"]["embargo"] == 10
+    assert out20["params"]["horizon"] == 20 and out20["params"]["block"] == 20 and out20["params"]["embargo"] == 20
+
+
+def test_load_series_passes_the_horizon_and_its_block_to_the_query(monkeypatch):
+    seen = {}
+
+    def fake_statements(source, with_cluster, horizon):
+        seen["horizon"] = horizon
+        return [], "DAILY", None
+
+    class Cur:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql, params=None):
+            if sql == "DAILY":
+                seen["params"] = params
+        def fetchall(self): return []
+
+    class Conn:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def cursor(self): return Cur()
+
+    import vg.db
+    monkeypatch.setattr(vg.db, "connect", lambda: Conn())
+    monkeypatch.setattr(rs, "_statements", fake_statements)
+    rs.load_series(horizon=20)
+    assert seen["horizon"] == 20 and seen["params"]["block"] == 20
