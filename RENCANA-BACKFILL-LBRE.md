@@ -45,8 +45,11 @@ return per sinyal yang dijalankan sebelum aturan dibekukan di `CHECKPOINT.md`.
 
 ## 5. Jadwal dan estimasi
 - Beban: sekitar 41 bulan x 850-900 laporan = **±35 ribu PDF** + ±900 permintaan daftar harian.
-- Estimasi awal 1,6 detik per PDF (dari uji manual, belum diukur lewat relay) = ±16 jam. **Laju sebenarnya diukur dari chunk pertama berjalan**; angka di bawah diisi dari pengukuran itu.
-- Karena batas 18:10 pada hari bursa, backfill kemungkinan memakan beberapa hari bursa; akhir pekan (EOD dilewati) bisa berjalan penuh. Relay tambahan dan sesi PC harus hidup selama itu.
+- **Terukur (18 Nov 2026, chunk pertama 2026-11-01..11-18 dengan `--refetch`):** 1064 pengumuman dalam 1687 detik = **1,59 detik per pengumuman** (1035 tersimpan, 29 `no_table` = 2,7%).
+  Laju ini dibatasi CPU VPS untuk membaca PDF (proses memakai ±65% satu inti), bukan jeda 0,3 detik atau jaringan. Estimasi awal 1,6 detik ternyata tepat.
+- Total: 41 bulan x ±900 pengumuman = **±37 ribu** pengumuman (perkiraan; jumlah per bulan belum diketahui) = **±16 jam**.
+- Karena pada hari bursa chunk baru tidak dimulai setelah 18:10 WIB, kapasitas hari pertama (mulai 08:21, sampai ±18:10) = ±22 ribu pengumuman, kira-kira 23 bulan. Sisanya
+  (±7 jam) selesai pada hari bursa berikutnya bila skrip dijalankan lagi pagi hari (relay tambahan dibuka ulang), atau dalam satu akhir pekan. Relay tambahan dan sesi PC harus hidup selama itu.
 
 ## 6. Verifikasi selesai (tanpa membuka return)
 1. `lbre-backfill.log` berakhir dengan `LBRE backfill finished: 41 chunks`, dan `lbre-backfill.done` memuat semua chunk.
