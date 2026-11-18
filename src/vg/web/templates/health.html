@@ -96,6 +96,55 @@
       {% endif %}
     </div>
 
+    {% if lbre or lbre_error %}
+    <div class="panel" id="lbre-backfill">
+      <h2>LBRE backfill (number of shareholders)</h2>
+      {% if lbre %}
+      <p class="note">Reads the monthly registry reports announced since Jul 2023 into <code>free_float_monthly</code>, one announcement month at a time, newest first, slowly (a pause between PDFs, a daily cap, and it stops by itself on an IDX rate limit).
+         Counts come from the database; "finished" months, today's total and the state come from the script's own files{% if not lbre.files %} (not available on this machine){% endif %}. "Working" is inferred from rows fetched lately: nothing here can see the process itself. Rows are committed once per announcement day and most reports come on 2-3 days of a month, so the counts move in steps (a busy day takes about 20 minutes).</p>
+      <section class="grid kpis" aria-label="LBRE backfill progress">
+        <div class="kpi{{ ' wash' if lbre.level != 'ok' else '' }}">
+          <div class="k">State</div>
+          <div class="v {{ 'pos' if lbre.level == 'ok' else ('neg' if lbre.level == 'bad' else '') }}"><span aria-hidden="true">{{ '✓' if lbre.level == 'ok' else ('✖' if lbre.level == 'bad' else '⚠') }}</span> {{ lbre.state|capitalize }}</div>
+          <div class="s">{{ lbre.why }}</div>
+        </div>
+        <div class="kpi">
+          <div class="k">Months finished</div>
+          <div class="v">{{ lbre.months_done }} / {{ lbre.months_total }}</div>
+          <div class="s">{{ lbre.holders_total }} reports with a holder count</div>
+          <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ lbre.months_pct }}" aria-label="Months of the plan that are finished"><i style="width:{{ lbre.months_pct }}%"></i></div>
+        </div>
+        <div class="kpi">
+          <div class="k">Pace, last hour</div>
+          {% if lbre.rate_known %}<div class="v">{{ lbre.hour }}</div><div class="s">reports fetched{% if lbre.last_fetch %}; the last at {{ lbre.last_fetch }}{% endif %}</div>
+          {% else %}<div class="v na">0</div><div class="s">nothing fetched in the last hour{% if lbre.last_fetch %}; the last at {{ lbre.last_fetch }}{% endif %}</div>{% endif %}
+        </div>
+        <div class="kpi">
+          <div class="k">PDFs today (cap {{ lbre.cap }})</div>
+          {% if lbre.today is not none %}<div class="v">{{ lbre.today }}</div><div class="s">counted when a chunk ends</div>
+          <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ lbre.today_pct }}" aria-label="Today's PDFs against the daily cap"><i class="{{ 'over' if lbre.today_pct >= 100 else '' }}" style="width:{{ lbre.today_pct }}%"></i></div>
+          {% else %}<div class="v na">N/A</div><div class="s">needs the script's count file</div>{% endif %}
+        </div>
+      </section>
+      {% if lbre.estimate %}<p class="note"><b>Rough estimate:</b> {{ lbre.estimate }}. A normal month holds about {{ lbre.typical }} reports; the real pace changes with IDX and the CPU, and the cap pauses it for the rest of each day.</p>{% endif %}
+      {% if lbre.last_event %}<p class="note">Last event ({{ lbre.last_event.at }}): <code>{{ lbre.last_event.text }}</code></p>{% endif %}
+      <table class="cards" aria-label="Reports stored per announcement month">
+        <thead><tr><th scope="col" style="text-align:left">Announcement month</th><th scope="col">Reports</th><th scope="col">With holders</th><th scope="col" style="text-align:left">Status</th></tr></thead>
+        <tbody>
+          {% for r in lbre.rows %}
+          <tr><td class="key" style="text-align:left">{{ r.month }}</td>
+            <td data-label="Reports">{{ r.reports }}<span class="meter" style="display:inline-block;width:64px;margin-left:8px;vertical-align:middle" aria-hidden="true"><i style="width:{{ r.pct }}%"></i></span></td>
+            <td data-label="With holders">{{ r.holders }}</td>
+            <td data-label="Status" style="text-align:left" class="{{ r.cls }}">{{ r.status }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="note">{{ lbre_error }}</p>
+      {% endif %}
+    </div>
+    {% endif %}
+
     <div class="panel" id="run-log">
       <h2>Run log</h2>
       {% if runlog %}

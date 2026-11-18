@@ -29,7 +29,7 @@ from ..config import CONFIG
 from ..db import connect
 from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, watchlist as watchlistmod
-from . import balance as balancemod, chartapi, inventory as inventorymod, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
+from . import balance as balancemod, chartapi, inventory as inventorymod, lbreprogress, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from .auth import AuthMiddleware
 from . import status as gate
 from . import pattern as patternmod
@@ -1004,6 +1004,7 @@ def research_page(scope: str = "all", sample: str = "full") -> HTMLResponse:
 
 
 _HEALTH_CACHE = TTLCache(ttl_seconds=60, serve_stale=True)
+_LBRE_CACHE = TTLCache(ttl_seconds=30, serve_stale=True)           # the LBRE backfill panel: a few small reads, never in a visitor's wait
 _RUNLOG_CACHE = TTLCache(ttl_seconds=60, serve_stale=True)      # the run_log read is an unindexed sort: fine once a minute, never in a visitor's wait
 _STOCK_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=400)   # per ticker; the EOD run changes it once a day
 
@@ -1031,7 +1032,8 @@ def _health_view() -> dict:
 @app.get("/health", response_class=HTMLResponse)
 @app.get("/system", response_class=HTMLResponse)
 def system_health(runs: str = "all") -> HTMLResponse:
-    ctx: dict = {"active_page": "health", "error": None, "h": None, "eod": None, "eod_error": None, "runlog": None, "runlog_error": None}
+    ctx: dict = {"active_page": "health", "error": None, "h": None, "eod": None, "eod_error": None, "runlog": None, "runlog_error": None,
+                 "lbre": None, "lbre_error": None}
     try:
         ctx["h"], _wall, _hit = _HEALTH_CACHE.get_or_compute(("health",), _health_view)
     except Exception as exc:  # noqa: BLE001
@@ -1045,6 +1047,11 @@ def system_health(runs: str = "all") -> HTMLResponse:
             ctx["runlog"] = runlog.view(_RUNLOG_CACHE.get_or_compute(("runlog",), runlog.load)[0], runs)
         except Exception as exc:  # noqa: BLE001
             ctx["runlog_error"] = f"{type(exc).__name__}: {exc}"
+        try:                                              # progress of the LBRE backfill (lbreprogress.py): its own panel, its own failure
+            db, files = _LBRE_CACHE.get_or_compute(("lbre",), lbreprogress.load)[0]
+            ctx["lbre"] = lbreprogress.view(db, files, datetime.now(runtrademod.WIB))
+        except Exception as exc:  # noqa: BLE001
+            ctx["lbre_error"] = f"{type(exc).__name__}: {exc}"
     return _render("health.html", ctx)
 
 
