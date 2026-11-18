@@ -37,6 +37,11 @@ _RE_FF = re.compile(r"Jumlah\s+saham\s+Free\s+Float\s+" + _NUM + r"\s+" + _NUM, 
 _RE_LISTED = re.compile(r"Jumlah\s+saham\s+tercatat\s+di\s+Bursa\s+per\s+akhir\s+bulan\s+" + _NUM + r"\s+" + _NUM, re.IGNORECASE)
 _RE_PCT = re.compile(r"%\s*Saham\s+Free\s+Float\s+" + _PCT + r"\s+" + _PCT, re.IGNORECASE)
 _RE_SID = re.compile(r"Pemilik\s+SID\s+Bulan\s+Sebelumnya\s+Bulan\s+Sekarang\s+Perubahan\s+" + _NUM + r"\s+" + _NUM, re.IGNORECASE)
+# Older reports (checked 2023-09, 2024-03, 2025-03) carry the same two-month block under the plain heading "Jumlah Pemegang Saham".
+# It is not known to count the same thing as "Pemilik SID", so the basis is stored with the numbers (see `holders_basis`).
+_RE_HOLDERS_OLD = re.compile(r"Jumlah\s+Pemegang\s+Saham\s+Bulan\s+Sebelumnya\s+Bulan\s+Sekarang\s+Perubahan\s+" + _NUM + r"\s+" + _NUM, re.IGNORECASE)
+BASIS_SID = "pemilik_sid"
+BASIS_HOLDERS = "jumlah_pemegang_saham"
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,11 @@ class LbreFigures:
     prev_listed_shares: float | None
     holders_sid: int | None
     consistent: bool               # stated % agrees with shares / listed within PCT_TOLERANCE
+    # Holder count of the current and the previous month FROM THE SAME REPORT (one definition, so their ratio is a clean change), and
+    # which row it came from. `holders_sid` above stays the SID count of the current month (new template only).
+    holders: int | None = None
+    holders_prev: int | None = None
+    holders_basis: str | None = None       # BASIS_SID | BASIS_HOLDERS | None when the report has neither row
 
 
 def _num(s: str) -> float | None:
@@ -69,8 +79,15 @@ def parse_lbre(text: str) -> LbreFigures | None:
         return None
     sid = _RE_SID.search(t)
     consistent = abs(ffs / lst * 100 - pc) <= PCT_TOLERANCE and ffs <= lst
+    hold, basis = (sid, BASIS_SID) if sid else (_RE_HOLDERS_OLD.search(t), BASIS_HOLDERS)
+    if hold is None:
+        basis = None
+    cur_h = _num(hold.group(2)) if hold else None
+    prev_h = _num(hold.group(1)) if hold else None
     return LbreFigures(ffs, lst, pc, _num(ff.group(1)), _num(listed.group(1)),
-                       int(_num(sid.group(2))) if sid and _num(sid.group(2)) is not None else None, consistent)
+                       int(_num(sid.group(2))) if sid and _num(sid.group(2)) is not None else None, consistent,
+                       int(cur_h) if cur_h is not None else None, int(prev_h) if prev_h is not None else None,
+                       basis if cur_h is not None else None)
 
 
 def report_month(announced: datetime) -> date:
@@ -192,12 +209,13 @@ def collect(start: date, end: date, *, refetch: bool = False) -> dict:
                         """
                         INSERT INTO free_float_monthly (ticker, month_end, free_float_shares, listed_shares, free_float_pct,
                             prev_free_float_shares, prev_listed_shares, holders_sid, consistent, is_correction, no_pengumuman,
-                            announced_at, first_announced_at, pdf_url)
-                        VALUES (%(t)s, %(m)s, %(ff)s, %(ls)s, %(pc)s, %(pff)s, %(pls)s, %(sid)s, %(ok)s, %(corr)s, %(no)s, %(at)s, %(at)s, %(url)s)
+                            announced_at, first_announced_at, pdf_url, holders, holders_prev, holders_basis)
+                        VALUES (%(t)s, %(m)s, %(ff)s, %(ls)s, %(pc)s, %(pff)s, %(pls)s, %(sid)s, %(ok)s, %(corr)s, %(no)s, %(at)s, %(at)s, %(url)s, %(h)s, %(hp)s, %(hb)s)
                         ON CONFLICT (ticker, month_end) DO UPDATE SET
                             free_float_shares = EXCLUDED.free_float_shares, listed_shares = EXCLUDED.listed_shares,
                             free_float_pct = EXCLUDED.free_float_pct, prev_free_float_shares = EXCLUDED.prev_free_float_shares,
                             prev_listed_shares = EXCLUDED.prev_listed_shares, holders_sid = EXCLUDED.holders_sid,
+                            holders = EXCLUDED.holders, holders_prev = EXCLUDED.holders_prev, holders_basis = EXCLUDED.holders_basis,
                             consistent = EXCLUDED.consistent, is_correction = EXCLUDED.is_correction,
                             no_pengumuman = EXCLUDED.no_pengumuman, announced_at = EXCLUDED.announced_at, pdf_url = EXCLUDED.pdf_url,
                             fetched_at = now(),
@@ -207,7 +225,7 @@ def collect(start: date, end: date, *, refetch: bool = False) -> dict:
                         {"t": a["ticker"], "m": month or report_month(a["at"]), "ff": fig.free_float_shares, "ls": fig.listed_shares,
                          "pc": fig.free_float_pct, "pff": fig.prev_free_float_shares, "pls": fig.prev_listed_shares,
                          "sid": fig.holders_sid, "ok": fig.consistent, "corr": a["correction"], "no": a["no"],
-                         "at": a["at"], "url": url},
+                         "at": a["at"], "url": url, "h": fig.holders, "hp": fig.holders_prev, "hb": fig.holders_basis},
                     )
                     # The month was public from its FIRST announcement, whichever version holds the figures.
                     cur.execute(

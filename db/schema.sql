@@ -477,6 +477,13 @@ CREATE TABLE IF NOT EXISTS free_float_monthly (
     PRIMARY KEY (ticker, month_end)
 );
 
+-- Holder count of the month and of the month before, both from the SAME report (one definition, so holders/holders_prev - 1 is a clean change),
+-- and the row they came from: 'pemilik_sid' (new template) or 'jumlah_pemegang_saham' (older reports; same two-month block, not known
+-- to count the same thing, so never compare levels across the two). holders_sid above is the current SID count only.
+ALTER TABLE free_float_monthly ADD COLUMN IF NOT EXISTS holders       INT;
+ALTER TABLE free_float_monthly ADD COLUMN IF NOT EXISTS holders_prev  INT;
+ALTER TABLE free_float_monthly ADD COLUMN IF NOT EXISTS holders_basis TEXT;
+
 -- Data-quality flags on signals whose INPUT was known to be broken at the time (src/vg/flags.py, `vg flag-signals`; rebuilt
 -- whole). signal_log is never changed: evaluations show the edge with and without the flagged rows.
 CREATE TABLE IF NOT EXISTS signal_flags (

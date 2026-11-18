@@ -46,3 +46,54 @@ def test_the_report_month_comes_from_the_text_and_falls_back_to_the_month_before
     assert ff.stated_month("no month here") is None
     assert ff.report_month(datetime(2026, 10, 7, 18, 14, tzinfo=WIB)) == date(2026, 9, 30)
     assert ff.report_month(datetime(2027, 1, 6, 9, 0, tzinfo=WIB)) == date(2026, 12, 31)
+
+
+# Older LBRE template, lines copied from real reports read from IDX on 18 Nov 2026 (the holder block is the same two-month layout under
+# the plain heading "Jumlah Pemegang Saham"; the free-float lines are the same as in the new template).
+_OLD = """Jumlah saham Free Float {ff}
+Jumlah saham tercatat di Bursa per akhir bulan {ls}
+% Saham Free Float {pc}
+Jumlah Pemegang Saham
+Bulan Sebelumnya Bulan Sekarang Perubahan
+{prev} {cur} {chg}
+Penerima Manfaat Akhir dari Kepemilikan Saham"""
+RSGK_2023 = _OLD.format(ff="57.564.060 57.564.060", ls="929.675.000 929.675.000", pc="6,19 6,19", prev="1.128", cur="1.210", chg="82")
+MMIX_2024 = _OLD.format(ff="525.696.868 525.697.319", ls="2.400.090.468 2.400.090.919", pc="21,9 21,9", prev="2.658", cur="2.981", chg="323")
+WIFI_2025 = _OLD.format(ff="1.050.382.298 1.044.303.798", ls="2.359.355.118 2.359.355.118", pc="44,52 44,26", prev="18.233", cur="24.278", chg="6.045")
+
+
+def test_old_template_holders_are_read_with_their_basis_and_do_not_touch_holders_sid():
+    for text, prev, cur in ((RSGK_2023, 1128, 1210), (MMIX_2024, 2658, 2981), (WIFI_2025, 18233, 24278)):
+        f = ff.parse_lbre(text)
+        assert f is not None
+        assert (f.holders_prev, f.holders) == (prev, cur) and f.holders_basis == ff.BASIS_HOLDERS
+        assert f.holders_sid is None                       # holders_sid stays "SID accounts, new template" so the stock page is unchanged
+
+
+def test_new_template_gives_both_months_from_the_same_report_with_the_sid_basis():
+    f = ff.parse_lbre(BBCA)
+    assert (f.holders_prev, f.holders, f.holders_basis) == (767_281, 759_569, ff.BASIS_SID) and f.holders_sid == 759_569
+
+
+def test_a_report_with_no_holder_row_has_no_holders_not_a_guess():
+    text = "\n".join(ln for ln in RSGK_2023.splitlines() if "Pemegang Saham" not in ln and "Bulan Sebelumnya" not in ln
+                      and not ln.startswith("1.128"))
+    f = ff.parse_lbre(text)
+    assert f is not None and f.holders is None and f.holders_prev is None and f.holders_basis is None
+
+
+def test_the_other_pemegang_saham_headings_are_not_mistaken_for_the_holder_row():
+    # The new template also has "Jumlah Pemegang Saham Nasabah Pemilik SID" followed by the block; the old regex must not fire on
+    # other headings such as the beneficial-owner table.
+    text = RSGK_2023.replace("Jumlah Pemegang Saham\nBulan Sebelumnya", "Pemegang Saham < 5%\nBulan Sebelumnya")
+    f = ff.parse_lbre(text)
+    assert f.holders is None and f.holders_basis is None
+
+
+def test_the_schema_has_the_holder_columns_the_collector_writes():
+    from pathlib import Path
+    schema = (Path(__file__).resolve().parents[1] / "db" / "schema.sql").read_text(encoding="utf-8")
+    for col in ("holders", "holders_prev", "holders_basis"):
+        assert f"ALTER TABLE free_float_monthly ADD COLUMN IF NOT EXISTS {col} " in schema
+    src = (Path(__file__).resolve().parents[1] / "src" / "vg" / "freefloat.py").read_text(encoding="utf-8")
+    assert "holders = EXCLUDED.holders" in src and "%(hb)s" in src
