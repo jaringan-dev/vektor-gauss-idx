@@ -86,10 +86,12 @@
     var vs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "", lastValueVisible: false, priceLineVisible: false });
     vs.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
     vs.setData(volumeData(s.volume || [], p));
+    var lines = [];                                                       // kept so a theme change can recolour them
     try {
       (JSON.parse(host.getAttribute("data-levels") || "[]") || []).forEach(function (l) {   // the risk plan's stop and targets, if the page has one
-        cs.createPriceLine({ price: Number(l.price), color: l.kind === "stop" ? p.neg : p.pos, lineWidth: 1, lineStyle: LW.LineStyle.Dashed,
-                             axisLabelVisible: true, title: String(l.label || "") });
+        var stop = l.kind === "stop";
+        lines.push({ stop: stop, line: cs.createPriceLine({ price: Number(l.price), color: stop ? p.neg : p.pos, lineWidth: 1, lineStyle: LW.LineStyle.Dashed,
+                                                             axisLabelVisible: true, title: String(l.label || "") }) });
       });
     } catch (e) { /* a malformed level list only costs the lines */ }
 
@@ -112,7 +114,7 @@
       show({ time: String(param.time), open: c.open, high: c.high, low: c.low, close: c.close }, v ? v.value : null);
     });
 
-    var ctx = { chart: chart, candle: cs, volume: vs, host: host, last: last, range: "6M", kind: "candles", rows: s.volume || [] };
+    var ctx = { chart: chart, candle: cs, volume: vs, host: host, last: last, range: "6M", kind: "candles", rows: s.volume || [], lines: lines };
     addRangeButtons(wrap, host, ctx);
     host.parentNode.insertBefore(legend, host);                           // after the buttons, directly above the chart
     setRange(ctx, "6M", null);
@@ -129,6 +131,7 @@
       c.chart.applyOptions(chartOptions(p));
       c.candle.applyOptions(candleOptions(p));
       c.volume.setData(volumeData(c.rows, p));
+      c.lines.forEach(function (l) { l.line.applyOptions({ color: l.stop ? p.neg : p.pos }); });
     });
   }
 
