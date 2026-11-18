@@ -14,13 +14,17 @@
 #                      what is stored, so a re-run costs one list request per day.
 #   LBRE_PROXY         SOCKS proxy for THIS run only (default socks5h://127.0.0.1:1081)
 #   LBRE_MAX_CHUNKS    stop after this many chunks (default: all); use 1 for the pilot
+#   LBRE_ARTIFACT_DIR  where the raw archive lives (default: CONFIG.artifact_dir); used to check that no announcement DAY was lost
 #   LBRE_RETRY_WAIT    seconds to wait before retrying a chunk with errors (default 60)
 #   LBRE_DRY_RUN=1     print the plan, call nothing
 #   VG_HOME, VG_ENV_FILE as in eod.sh
 #
 # Safety: one run at a time (flock); never starts a chunk that could still be running when the EOD window opens on a trading day
 # (stops at 18:45 WIB minus LBRE_CHUNK_MINUTES) and never while eod.sh holds its lock; stops (does not plough on) when the relay is down
-# or a chunk keeps failing, because `collect` counts per-day errors instead of raising. Re-running resumes: stored announcements are skipped.
+# or a chunk keeps failing, because `collect` counts errors instead of raising. Errors are tolerated only when they are single PDFs: every
+# weekday of the chunk has its announcement list archived (no day lost) and there are at most max(5, 1% of the announcements) of them (18 Nov
+# 2026: one PDF failed the same way on every try, and re-running a whole chunk three times, ~100 min, would have stopped the backfill for it).
+# Re-running resumes: stored announcements are skipped.
 set -u
 
 VG_HOME="${VG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -65,6 +69,18 @@ log() { echo "$(date -Is) $*" | tee -a "$LOG"; }
 hp="${VG_IDX_PROXY#*://}"; hp="${hp%%/*}"; RHOST="${hp%:*}"; RPORT="${hp##*:}"
 relay_up() { timeout 3 bash -c "exec 3<>/dev/tcp/$RHOST/$RPORT" 2>/dev/null; }
 
+ART="${LBRE_ARTIFACT_DIR:-$(python -c 'from vg.config import CONFIG; print(CONFIG.artifact_dir)' 2>/dev/null)}"
+
+# True when every weekday S..E has an archived announcement list: no DAY was lost, so remaining errors can only be single PDFs.
+days_covered() {
+  local d="$1" end="$2"
+  [ -n "$ART" ] || return 1
+  while [ "$(date -d "$d" +%s)" -le "$(date -d "$end" +%s)" ]; do
+    if [ "$(date -d "$d" +%u)" -le 5 ] && ! ls "$ART/idx_lbre/$d"/*.json >/dev/null 2>&1; then return 1; fi
+    d=$(date -d "$d +1 day" +%F)
+  done
+}
+
 # On a trading day the EOD window opens at 19:00 (relay) / 19:15 (EOD): do not start a chunk that could run into it.
 window_ok() {
   vg is-trading-day >/dev/null 2>&1 || return 0                        # weekend / holiday: no EOD tonight
@@ -79,7 +95,7 @@ log "LBRE backfill start: $FROM .. $TO, proxy ${RHOST}:${RPORT}, refetch from $R
 n=0; tot_stored=0; tot_ann=0; tot_nt=0
 while read -r S E MODE; do
   if [ "$MAX_CHUNKS" -gt 0 ] && [ "$n" -ge "$MAX_CHUNKS" ]; then log "LBRE_MAX_CHUNKS=$MAX_CHUNKS reached; stopping"; break; fi
-  if grep -qx "$S $E $MODE ok" "$DONE" 2>/dev/null && [ "$MODE" = skip ]; then continue; fi     # a finished skip-chunk has nothing left
+  if grep -qE "^$S $E $MODE ok" "$DONE" 2>/dev/null && [ "$MODE" = skip ]; then continue; fi     # a finished skip-chunk has nothing left
   flock -n /tmp/vg-eod.lock true || { log "STOP: eod.sh is running (it holds /tmp/vg-eod.lock); re-run later"; exit 3; }
   window_ok || { log "STOP: the EOD window (19:00-22:30 WIB) is near; re-run after it (or on a weekend)"; exit 4; }
   relay_up || { log "STOP: relay ${RHOST}:${RPORT} is DOWN. Open it from the home machine (see RENCANA-BACKFILL-LBRE.md), then re-run; it resumes"; exit 5; }
@@ -91,6 +107,12 @@ while read -r S E MODE; do
     echo "$out" | tail -3 >> "$LOG"
     errs=$(echo "$out" | grep -o "'errors': [0-9]*" | tail -1 | grep -o '[0-9]*$'); errs=${errs:-999}        # no stats line = it crashed
     if [ "$errs" -eq 0 ]; then ok=1; break; fi
+    an_now=$(echo "$out" | grep -o "'announcements': [0-9]*" | tail -1 | grep -o '[0-9]*$'); an_now=${an_now:-0}
+    tol=$(( an_now / 100 )); [ "$tol" -lt 5 ] && tol=5
+    if [ "$errs" -le "$tol" ] && days_covered "$S" "$E"; then
+      log "WARNING chunk $S..$E: $errs single-PDF error(s) of $an_now announcements (tolerated: every weekday's list is archived); not retried"
+      ok=1; break
+    fi
     log "chunk $S..$E try $try: errors=$errs rc=$rc; waiting 60 s, relay check, retry"
     sleep "${LBRE_RETRY_WAIT:-60}"
     relay_up || { log "STOP: relay went DOWN during $S..$E; re-run later"; exit 5; }
@@ -99,7 +121,7 @@ while read -r S E MODE; do
   st=$(echo "$out" | grep -o "'stored': [0-9]*" | tail -1 | grep -o '[0-9]*$'); an=$(echo "$out" | grep -o "'announcements': [0-9]*" | tail -1 | grep -o '[0-9]*$')
   nt=$(echo "$out" | grep -o "'no_table': [0-9]*" | tail -1 | grep -o '[0-9]*$')
   tot_stored=$(( tot_stored + ${st:-0} )); tot_ann=$(( tot_ann + ${an:-0} )); tot_nt=$(( tot_nt + ${nt:-0} )); n=$(( n + 1 ))
-  echo "$S $E $MODE ok" >> "$DONE"
+  echo "$S $E $MODE ok errors=$errs" >> "$DONE"
   log "chunk $S..$E ($MODE) done in $(( SECONDS - t0 ))s: announcements=${an:-?} stored=${st:-?} no_table=${nt:-?}"
 done < <(plan)
 log "LBRE backfill finished: $n chunks, announcements=$tot_ann stored=$tot_stored no_table=$tot_nt. Next: vg research-holders --coverage"

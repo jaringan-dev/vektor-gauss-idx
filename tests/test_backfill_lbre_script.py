@@ -112,3 +112,54 @@ def test_a_missing_stats_line_counts_as_a_failure_not_as_zero_errors(tmp_path, r
     f.write_text("#!/usr/bin/env bash\ncase \"$1\" in is-trading-day) exit 1;; collect-free-float) echo 'Traceback: boom'; exit 1;; esac\n")
     f.chmod(f.stat().st_mode | stat.S_IEXEC)
     assert _run(env).returncode == 6
+
+
+# ---- single-PDF errors are tolerated only when no announcement DAY was lost (18 Nov 2026) ----
+
+def _archive_days(art, first, last, skip=()):
+    """An archived announcement list for every weekday first..last (YYYY-MM-DD), except those in `skip`."""
+    from datetime import date, timedelta
+    d, end = date.fromisoformat(first), date.fromisoformat(last)
+    while d <= end:
+        if d.weekday() < 5 and d.isoformat() not in skip:
+            (art / "idx_lbre" / d.isoformat()).mkdir(parents=True, exist_ok=True)
+            (art / "idx_lbre" / d.isoformat() / "x.json").write_text("{}")
+        d += timedelta(days=1)
+
+
+_ONE_ERR = "{'days': 22, 'announcements': 1288, 'stored': 1262, 'skipped': 0, 'no_table': 26, 'inconsistent': 1, 'errors': 1}"
+
+
+def test_one_pdf_error_with_every_days_list_archived_is_a_warning_not_three_retries_and_a_stop(tmp_path, relay):
+    art = tmp_path / "art"
+    _archive_days(art, "2026-10-01", "2026-10-31")
+    env, bin_dir = _env(tmp_path, LBRE_FROM="2026-10-01", LBRE_TO="2026-10-31", LBRE_ARTIFACT_DIR=str(art),
+                        LBRE_PROXY=f"socks5h://127.0.0.1:{relay}")
+    calls = tmp_path / "calls.txt"
+    _fake_vg(bin_dir, calls, stats=_ONE_ERR)
+    r = _run(env)
+    assert r.returncode == 0, r.stdout
+    assert len(calls.read_text().splitlines()) == 1                      # no retry of the whole chunk
+    assert "WARNING chunk 2026-10-01..2026-10-31: 1 single-PDF error(s) of 1288 announcements" in r.stdout
+    assert "2026-10-01 2026-10-31 refetch ok errors=1" in (tmp_path / "scratch" / "lbre-backfill.done").read_text()
+
+
+def test_the_same_error_with_a_day_missing_still_retries_and_stops(tmp_path, relay):
+    art = tmp_path / "art"
+    _archive_days(art, "2026-10-01", "2026-10-31", skip=("2026-10-14",))     # a day whose list never arrived: data may be lost
+    env, bin_dir = _env(tmp_path, LBRE_FROM="2026-10-01", LBRE_TO="2026-10-31", LBRE_ARTIFACT_DIR=str(art),
+                        LBRE_PROXY=f"socks5h://127.0.0.1:{relay}")
+    calls = tmp_path / "calls.txt"
+    _fake_vg(bin_dir, calls, stats=_ONE_ERR)
+    r = _run(env)
+    assert r.returncode == 6 and len(calls.read_text().splitlines()) == 3 and "WARNING" not in r.stdout
+
+
+def test_many_errors_are_never_tolerated_even_when_every_days_list_is_archived(tmp_path, relay):
+    art = tmp_path / "art"
+    _archive_days(art, "2026-10-01", "2026-10-31")
+    env, bin_dir = _env(tmp_path, LBRE_FROM="2026-10-01", LBRE_TO="2026-10-31", LBRE_ARTIFACT_DIR=str(art),
+                        LBRE_PROXY=f"socks5h://127.0.0.1:{relay}")
+    calls = tmp_path / "calls.txt"
+    _fake_vg(bin_dir, calls, stats=_ONE_ERR.replace("'errors': 1", "'errors': 40"))      # 40 > max(5, 1% of 1288 = 12)
+    assert _run(env).returncode == 6
