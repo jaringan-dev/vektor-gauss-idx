@@ -28,6 +28,12 @@ from datetime import date, datetime, timedelta
 KEYWORD = "Registrasi Pemegang Efek"
 PCT_TOLERANCE = 0.15         # the stated % may differ from shares/listed by rounding only (percentage points)
 REQUEST_DELAY = 0.3          # seconds between PDF downloads (polite; IDX is the same host the EOD uses daily)
+
+
+def rate_limited(exc: BaseException) -> bool:
+    """True when IDX/Cloudflare answered HTTP 429 (too many requests). 18 Nov 2026: a 4.5 h backfill at ~0.6 PDF/s drew 429 on the home IP,
+    which the EOD shares; `collect` used to count it as an ordinary error and went on asking. Now it stops (stats["blocked"])."""
+    return "HTTP 429" in str(exc)
 RAW_SOURCE = "idx_lbre"      # raw archive: the day's announcement list (<day>/...json) and every PDF (idx_lbre_pdf/<ticker>-<no>/...)
 RAW_PDF_SOURCE = "idx_lbre_pdf"
 
@@ -157,27 +163,31 @@ def _pdf_text(blob: bytes) -> str:
         return "\n".join((pg.extract_text() or "") for pg in doc.pages)
 
 
-def collect(start: date, end: date, *, refetch: bool = False) -> dict:
+def collect(start: date, end: date, *, refetch: bool = False, delay: float | None = None) -> dict:
     """Read every LBRE announced between `start` and `end` (inclusive) and store the free-float figures. An announcement
     already stored (same ticker + number) is skipped unless `refetch`. A correction (KOREKSI) replaces the month's figures
-    but keeps the first announcement time, so a session never sees a figure before the month was first published."""
+    but keeps the first announcement time, so a session never sees a figure before the month was first published.
+    `delay` = seconds between PDF downloads (default REQUEST_DELAY). On an HTTP 429 from IDX it stops at once, keeps what is stored,
+    and reports stats["blocked"] = 1: asking harder would only make the block longer (and the EOD shares the IP)."""
     from .db import connect
     from .engine import _log
     from .sources.disclosure import IdxDisclosureSource
 
     src = IdxDisclosureSource(keyword=KEYWORD)
-    stats = {"days": 0, "announcements": 0, "stored": 0, "skipped": 0, "no_table": 0, "inconsistent": 0, "errors": 0}
+    stats = {"days": 0, "announcements": 0, "stored": 0, "skipped": 0, "no_table": 0, "inconsistent": 0, "errors": 0, "blocked": 0}
+    pause = REQUEST_DELAY if delay is None else delay
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT ticker, no_pengumuman FROM free_float_monthly")
         have = {(t, n) for t, n in cur.fetchall()}
         day = start
-        while day <= end:
+        while day <= end and not stats["blocked"]:
             if day.weekday() < 5:
                 stats["days"] += 1
                 try:
                     items = _announcements(src, day, cur)
-                except Exception:  # noqa: BLE001 - one bad day must not stop a backfill; counted and logged
+                except Exception as exc:  # noqa: BLE001 - one bad day must not stop a backfill; counted and logged
                     stats["errors"] += 1
+                    stats["blocked"] += rate_limited(exc)
                     items = []
                 for a in items:
                     stats["announcements"] += 1
@@ -192,15 +202,20 @@ def collect(start: date, end: date, *, refetch: bool = False) -> dict:
                                 stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{a['ticker']}-{a['no']}")[:120]
                                 _archive(cur, RAW_PDF_SOURCE, day, blob, ext="pdf", stem=stem)
                             text = _pdf_text(blob)
-                        except Exception:  # noqa: BLE001 - a truncated/non-PDF attachment: try the next one, count it
+                        except Exception as exc:  # noqa: BLE001 - a truncated/non-PDF attachment: try the next one, count it
                             stats["errors"] += 1
+                            if rate_limited(exc):
+                                stats["blocked"] += 1
+                                break
                             continue
                         finally:
-                            time.sleep(REQUEST_DELAY)
+                            time.sleep(pause)
                         fig = parse_lbre(text)
                         if fig is not None:
                             url, month = u, stated_month(text)
                             break
+                    if stats["blocked"]:
+                        break                       # 429: stop asking; the day's stored rows are committed below
                     if fig is None:
                         stats["no_table"] += 1
                         continue

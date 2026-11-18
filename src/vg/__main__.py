@@ -264,6 +264,8 @@ def build_parser() -> argparse.ArgumentParser:
     ffw.add_argument("--backfill", nargs=2, metavar=("START", "END"), help="announcement days, inclusive")
     ffw.add_argument("--recent", type=int, default=None, metavar="DAYS", help="the last N calendar days (default 10)")
     ffc.add_argument("--refetch", action="store_true", help="re-read announcements already stored")
+    ffc.add_argument("--delay", type=float, default=None, metavar="SECONDS",
+                     help="pause between PDF downloads (default 0.3; the backfill script uses a slower one). An HTTP 429 from IDX stops the run (exit 2)")
 
     st = sub.add_parser("status", help="is the system running? checks + Telegram status message (daily); the dashboard shows the same at /health")
     st.add_argument("--telegram", action="store_true", help="send the report to Telegram (OK reports from evening/backfill are silent)")
@@ -1034,8 +1036,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             end = date.today()
             start = end - _td(days=args.recent or 10)
-        s = _ff.collect(start, end, refetch=args.refetch)
+        s = _ff.collect(start, end, refetch=args.refetch, delay=args.delay)
         print(f"free float {start}..{end}: {s}")
+        if s["blocked"]:
+            return 2                                # IDX answered 429: the caller must not retry
         return 0 if not s["errors"] or s["stored"] else 1
 
     if args.cmd == "audit-data":

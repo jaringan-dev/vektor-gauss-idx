@@ -73,14 +73,14 @@ def test_a_clean_run_stores_progress_and_a_rerun_skips_finished_old_chunks_but_r
     r = _run(env)
     assert r.returncode == 0, r.stdout + r.stderr
     first = calls.read_text().splitlines()
-    assert first == ["collect-free-float --backfill 2026-10-01 2026-10-31 --refetch",
-                     "collect-free-float --backfill 2026-09-01 2026-09-30 --refetch",
-                     "collect-free-float --backfill 2026-08-01 2026-08-31"]
+    assert first == ["collect-free-float --backfill 2026-10-01 2026-10-31 --delay 1.5 --refetch",
+                     "collect-free-float --backfill 2026-09-01 2026-09-30 --delay 1.5 --refetch",
+                     "collect-free-float --backfill 2026-08-01 2026-08-31 --delay 1.5"]
     assert "2026-08-01 2026-08-31 skip ok" in (tmp_path / "scratch" / "lbre-backfill.done").read_text()
     calls.write_text("")
     assert _run(env).returncode == 0
-    assert calls.read_text().splitlines() == ["collect-free-float --backfill 2026-10-01 2026-10-31 --refetch",
-                                              "collect-free-float --backfill 2026-09-01 2026-09-30 --refetch"]
+    assert calls.read_text().splitlines() == ["collect-free-float --backfill 2026-10-01 2026-10-31 --delay 1.5 --refetch",
+                                              "collect-free-float --backfill 2026-09-01 2026-09-30 --delay 1.5 --refetch"]
 
 
 def test_it_stops_when_the_relay_is_down_before_calling_vg(tmp_path):
@@ -163,3 +163,37 @@ def test_many_errors_are_never_tolerated_even_when_every_days_list_is_archived(t
     calls = tmp_path / "calls.txt"
     _fake_vg(bin_dir, calls, stats=_ONE_ERR.replace("'errors': 1", "'errors': 40"))      # 40 > max(5, 1% of 1288 = 12)
     assert _run(env).returncode == 6
+
+
+# ---- pace, the IDX rate limit and the daily cap (18 Nov 2026) ----
+
+def test_the_pace_is_slower_by_default_and_can_be_set(tmp_path, relay):
+    env, bin_dir = _env(tmp_path, LBRE_FROM="2026-10-01", LBRE_TO="2026-10-31", LBRE_PROXY=f"socks5h://127.0.0.1:{relay}", LBRE_DELAY="2.5")
+    calls = tmp_path / "calls.txt"
+    _fake_vg(bin_dir, calls)
+    assert _run(env).returncode == 0
+    assert "--delay 2.5" in calls.read_text()
+    assert "LBRE_DELAY:-1.5" in SCRIPT.read_text()                       # the default is 5x slower than the daily collector's 0.3 s
+
+
+_BLOCKED = "{'days': 3, 'announcements': 40, 'stored': 12, 'skipped': 0, 'no_table': 0, 'inconsistent': 0, 'errors': 1, 'blocked': 1}"
+
+
+def test_an_idx_429_stops_the_run_at_once_with_code_7_and_is_never_retried(tmp_path, relay):
+    env, bin_dir = _env(tmp_path, LBRE_FROM="2026-10-01", LBRE_TO="2026-10-31", LBRE_PROXY=f"socks5h://127.0.0.1:{relay}")
+    calls = tmp_path / "calls.txt"
+    _fake_vg(bin_dir, calls, stats=_BLOCKED)
+    r = _run(env)
+    assert r.returncode == 7 and "HTTP 429" in r.stdout and "NOT retried" in r.stdout
+    assert len(calls.read_text().splitlines()) == 1                      # one call: no 60 s retry, no next chunk
+    assert not (tmp_path / "scratch" / "lbre-backfill.done").exists()    # the interrupted chunk is not marked done
+
+
+def test_the_daily_cap_stops_before_the_next_chunk_and_the_count_is_kept_across_runs(tmp_path, relay):
+    env, bin_dir = _env(tmp_path, LBRE_FROM="2026-08-01", LBRE_TO="2026-10-31", LBRE_PROXY=f"socks5h://127.0.0.1:{relay}", LBRE_DAILY_CAP="15")
+    calls = tmp_path / "calls.txt"
+    _fake_vg(bin_dir, calls)                                             # 10 announcements per chunk
+    r = _run(env)
+    assert r.returncode == 8 and "cap of 15" in r.stdout
+    assert len(calls.read_text().splitlines()) == 2                      # chunk 1 -> 10 < 15, chunk 2 -> 20 >= 15, stop before chunk 3
+    assert _run(env).returncode == 8 and len(calls.read_text().splitlines()) == 2        # the same day: nothing more is sent

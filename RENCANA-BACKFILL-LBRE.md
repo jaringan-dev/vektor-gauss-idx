@@ -68,3 +68,15 @@ Hanya sesudah itu `vg research-holders` boleh dijalankan.
 - Bahwa semua 41 bulan memakai templat yang terbaca parser (diuji pada 32 PDF dari 8 periode, 31 terbaca; sisanya belum dilihat).
 - Perilaku IDX terhadap puluhan ribu permintaan beruntun dari IP rumah.
 - Skrip belum di-commit; jalannya memakai salinan di `~/vg-scratch`.
+
+## 9. Setelah IDX membalas HTTP 429 (18 Nov 2026, sekitar 13:03 WIB)
+- Kejadian: 10 chunk selesai (Apr-Nov 2026), lalu chunk Mar 2026 gagal total: IDX (Cloudflare) membalas 429 untuk IP rumah (juga dipakai EOD). Pemicu yang diduga:
+  ±4,5 jam beruntun pada ±0,6 PDF per detik (batas IDX tidak dipublikasikan). Pada sore yang sama pemblokiran sudah lepas (uji ringan 20:07 WIB lewat relay 1080: 200).
+- Perubahan (kode + skrip, dengan tes): `vg collect-free-float --delay S` (default tetap 0,3 untuk kolektor harian); skrip memakai `LBRE_DELAY` default **1,5 detik** (5x lebih lambat);
+  **HTTP 429 = berhenti seketika** (`collect` melaporkan `blocked`, exit 2; skrip exit 7, tanpa percobaan ulang, chunk tidak ditandai selesai); **batas harian** `LBRE_DAILY_CAP`
+  default 7000 pengumuman per tanggal kalender (exit 8; hitungan di `lbre-backfill.count`); `LBRE_CHUNK_MINUTES` default 50.
+- Estimasi laju baru (BELUM terukur): ±2,8 detik per pengumuman (1,6 dari kerja CPU + 1,2 tambahan jeda) = ±1.300 per jam; 31 chunk x ±900 = ±27 ribu = ±21 jam kerja,
+  yaitu 4 hari dengan batas 7000 per hari. Ukur pada chunk pertama dan koreksi angka ini.
+- Relay: jalur ini butuh relay SOCKS ke IP rumah selama berjam-jam. Relay EOD (Task Windows) hanya 19:00-22:30 hari bursa; di luar itu perlu relay tambahan (PC Ubuntu port 1081)
+  atau jadwal Task Windows diperpanjang (akhir pekan paling aman, tidak ada EOD).
+- Jika 429 kembali: jangan dipaksa. Tunggu minimal sehari, uji SATU permintaan ringan, dan turunkan laju lagi (`LBRE_DELAY=3`, `LBRE_DAILY_CAP=4000`).

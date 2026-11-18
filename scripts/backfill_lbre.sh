@@ -16,9 +16,13 @@
 #   LBRE_MAX_CHUNKS    stop after this many chunks (default: all); use 1 for the pilot
 #   LBRE_ARTIFACT_DIR  where the raw archive lives (default: CONFIG.artifact_dir); used to check that no announcement DAY was lost
 #   LBRE_RETRY_WAIT    seconds to wait before retrying a chunk with errors (default 60)
+#   LBRE_DELAY         seconds between PDF downloads (default 1.5; the daily collector uses 0.3). 18 Nov 2026: 4.5 h at ~0.6 PDF/s drew HTTP 429
+#                      from IDX on the home IP, which the EOD shares
+#   LBRE_DAILY_CAP     announcements (PDFs) per calendar day, summed over runs (default 7000, ~6 h at the default pace); stops with code 8
 #   LBRE_DRY_RUN=1     print the plan, call nothing
 #   VG_HOME, VG_ENV_FILE as in eod.sh
 #
+# HTTP 429 from IDX = STOP at once (code 7), no retry: `collect` stops itself and reports 'blocked'. Do not resume until the block is gone.
 # Safety: one run at a time (flock); never starts a chunk that could still be running when the EOD window opens on a trading day
 # (stops at 18:45 WIB minus LBRE_CHUNK_MINUTES) and never while eod.sh holds its lock; stops (does not plough on) when the relay is down
 # or a chunk keeps failing, because `collect` counts errors instead of raising. Errors are tolerated only when they are single PDFs: every
@@ -33,10 +37,13 @@ FROM="${LBRE_FROM:-2023-07-01}"
 TO="${LBRE_TO:-$(date +%F)}"
 REFETCH_FROM="${LBRE_REFETCH_FROM:-2026-09-25}"
 MAX_CHUNKS="${LBRE_MAX_CHUNKS:-0}"
-CHUNK_MIN="${LBRE_CHUNK_MINUTES:-35}"
+CHUNK_MIN="${LBRE_CHUNK_MINUTES:-50}"          # a chunk is ~900 announcements: ~45 min at the default pace
+DELAY="${LBRE_DELAY:-1.5}"
+DAILY_CAP="${LBRE_DAILY_CAP:-7000}"
 SCRATCH="${LBRE_SCRATCH:-/home/ubuntu/vg-scratch}"
 LOG="$SCRATCH/lbre-backfill.log"
 DONE="$SCRATCH/lbre-backfill.done"
+COUNT="$SCRATCH/lbre-backfill.count"             # "YYYY-MM-DD announcements" per finished chunk, for the daily cap
 
 # The chunk plan: one calendar month of ANNOUNCEMENT days at a time, newest first.
 plan() {
@@ -91,20 +98,28 @@ window_ok() {
   [ $(( now + CHUNK_MIN * 60 )) -le "$cutoff" ] || [ "$now" -ge "$reopen" ]
 }
 
-log "LBRE backfill start: $FROM .. $TO, proxy ${RHOST}:${RPORT}, refetch from $REFETCH_FROM, log $LOG"
+today_count() { awk -v d="$(date +%F)" '$1 == d { n += $2 } END { print n + 0 }' "$COUNT" 2>/dev/null || echo 0; }
+
+log "LBRE backfill start: $FROM .. $TO, delay ${DELAY}s, daily cap $DAILY_CAP, proxy ${RHOST}:${RPORT}, refetch from $REFETCH_FROM, log $LOG"
 n=0; tot_stored=0; tot_ann=0; tot_nt=0
 while read -r S E MODE; do
   if [ "$MAX_CHUNKS" -gt 0 ] && [ "$n" -ge "$MAX_CHUNKS" ]; then log "LBRE_MAX_CHUNKS=$MAX_CHUNKS reached; stopping"; break; fi
   if grep -qE "^$S $E $MODE ok" "$DONE" 2>/dev/null && [ "$MODE" = skip ]; then continue; fi     # a finished skip-chunk has nothing left
   flock -n /tmp/vg-eod.lock true || { log "STOP: eod.sh is running (it holds /tmp/vg-eod.lock); re-run later"; exit 3; }
   window_ok || { log "STOP: the EOD window (19:00-22:30 WIB) is near; re-run after it (or on a weekend)"; exit 4; }
+  [ "$(today_count)" -lt "$DAILY_CAP" ] || { log "STOP: today's cap of $DAILY_CAP announcements is reached ($(today_count)); continue tomorrow (resumes)"; exit 8; }
   relay_up || { log "STOP: relay ${RHOST}:${RPORT} is DOWN. Open it from the home machine (see RENCANA-BACKFILL-LBRE.md), then re-run; it resumes"; exit 5; }
   extra=""; [ "$MODE" = refetch ] && extra="--refetch"
   ok=0
   for try in 1 2 3; do
     t0=$SECONDS
-    out=$(vg collect-free-float --backfill "$S" "$E" $extra 2>&1); rc=$?
+    out=$(vg collect-free-float --backfill "$S" "$E" --delay "$DELAY" $extra 2>&1); rc=$?
     echo "$out" | tail -3 >> "$LOG"
+    blk=$(echo "$out" | grep -o "'blocked': [0-9]*" | tail -1 | grep -o '[0-9]*$')
+    if [ "${blk:-0}" -gt 0 ] || [ "$rc" -eq 2 ]; then
+      log "STOP: IDX answered HTTP 429 (rate limit) in chunk $S..$E; NOT retried. Stored rows stay. Wait (hours, or a day) before running again"
+      exit 7
+    fi
     errs=$(echo "$out" | grep -o "'errors': [0-9]*" | tail -1 | grep -o '[0-9]*$'); errs=${errs:-999}        # no stats line = it crashed
     if [ "$errs" -eq 0 ]; then ok=1; break; fi
     an_now=$(echo "$out" | grep -o "'announcements': [0-9]*" | tail -1 | grep -o '[0-9]*$'); an_now=${an_now:-0}
@@ -122,6 +137,7 @@ while read -r S E MODE; do
   nt=$(echo "$out" | grep -o "'no_table': [0-9]*" | tail -1 | grep -o '[0-9]*$')
   tot_stored=$(( tot_stored + ${st:-0} )); tot_ann=$(( tot_ann + ${an:-0} )); tot_nt=$(( tot_nt + ${nt:-0} )); n=$(( n + 1 ))
   echo "$S $E $MODE ok errors=$errs" >> "$DONE"
+  echo "$(date +%F) ${an:-0}" >> "$COUNT"
   log "chunk $S..$E ($MODE) done in $(( SECONDS - t0 ))s: announcements=${an:-?} stored=${st:-?} no_table=${nt:-?}"
 done < <(plan)
 log "LBRE backfill finished: $n chunks, announcements=$tot_ann stored=$tot_stored no_table=$tot_nt. Next: vg research-holders --coverage"
