@@ -302,3 +302,15 @@ def test_home_retail_boxes_carry_both_views_and_the_switch_starts_hidden_so_the_
 def test_the_home_script_switches_both_retail_boxes_and_survives_blocked_storage():
     js = Path("src/vg/web/static/js/home.js").read_text(encoding="utf-8")
     assert 'data-rf-box' in js and 'data-rf-set' in js and "try { localStorage" in js and "catch (e) {}" in js
+
+
+def test_the_rp_percent_switch_has_a_44px_tap_target_on_touch_screens():
+    css = Path("src/vg/web/static/css/home.css").read_text(encoding="utf-8")
+    assert re.search(r"@media \(pointer:coarse\)\s*\{\s*\.rf-toggle button \{[^}]*min-width:44px;[^}]*min-height:44px", css)
+
+
+def test_the_light_theme_has_no_pure_white_surfaces():
+    """18 Nov 2026: the owner found the light theme too bright; panels and the side bar were #ffffff over a #f4f6fb page."""
+    base = Path("src/vg/web/static/css/base.css").read_text(encoding="utf-8")
+    light = re.search(r":root \{(.*?)\}", base, re.DOTALL).group(1)
+    assert not re.search(r"--(?:panel|side|bg):\s*#fff(?:fff)?\b", light) and "rgba(255,255,255" not in light

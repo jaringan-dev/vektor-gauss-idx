@@ -112,3 +112,7 @@
 .rf-toggle button { font:inherit; font-size:11px; line-height:1; padding:4px 8px; min-width:28px; min-height:24px; border:0; background:transparent; color:var(--muted); cursor:pointer; }
 .rf-toggle button[aria-pressed="true"] { background:var(--glass-edge); color:var(--fg); font-weight:600; }
 .rf-toggle button:focus-visible { outline:2px solid var(--fg); outline-offset:-2px; }
+/* Touch screens: the switch gets a full-size tap target (WCAG 2.5.8 asks at least 24px; 44px is the comfortable size). */
+@media (pointer:coarse) {
+  .rf-toggle button { min-width:44px; min-height:44px; font-size:13px; }
+}

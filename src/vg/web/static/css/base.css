@@ -11,16 +11,16 @@
   --font-head:"Space Grotesk","DM Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   --font-mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,"Liberation Mono",monospace;
   --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px; --s-6:32px;      /* spacing scale: gaps, padding and margins pick from this */
-  --bg:#f4f6fb; --panel:#ffffff; --fg:#0f172a; --muted:#55607a; --border:#dde3f0;
+  --bg:#e6e9f0; --panel:#f3f5f9; --fg:#0f172a; --muted:#55607a; --border:#d0d6e4;   /* softer than pure white: 18 Nov 2026, the owner found the light theme too bright */
   --ready-bg:#dcfce7; --ready-fg:#166534;
   --fail-bg:#fee2e2; --fail-fg:#991b1b;
   --prob-bg:#eef1f8; --prob-fg:#55607a;
   --warn-bg:#fef3c7; --warn-fg:#92400e;
-  --pos:#15803d; --neg:#b91c1c; --side:#ffffff; --link:#0b5ed7;
+  --pos:#15803d; --neg:#b91c1c; --side:#f3f5f9; --link:#0b5ed7;
   --pos-ink:#0a5526; --neg-ink:#8c1414;     /* text on the green/red heat tints: 4.5:1 or better at the strongest tint (plain --pos is 3.1:1 there) */
   --wash-bg:#ffedd5; --wash-fg:#9a3412;
   --accent:#39ff14; --accent-fg:#0a0e27; --accent-text:#0a7a28; --accent-soft:rgba(10,122,40,.10);
-  --glass:rgba(255,255,255,.86); --glass-edge:rgba(15,23,42,.10); --navbg:rgba(255,255,255,.84);
+  --glass:rgba(243,245,249,.9); --glass-edge:rgba(15,23,42,.12); --navbg:rgba(243,245,249,.88);
   --shadow:0 1px 2px rgba(15,23,42,.05), 0 8px 24px rgba(15,23,42,.06); --r:16px; --r-sm:12px;
   --heat:34%;
   --grad:linear-gradient(135deg,#0a58ca,#0a7a28);
