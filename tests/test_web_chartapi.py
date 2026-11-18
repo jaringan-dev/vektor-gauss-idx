@@ -238,11 +238,14 @@ def test_every_kind_has_a_route_that_answers_http_200_and_caches(client, monkeyp
     assert calls == ["BBCA"]
 
 
-def test_unknown_kinds_and_non_daily_intervals_for_the_panes_are_bad_params(client):  # noqa: F811
+def test_unknown_kinds_and_non_daily_intervals_for_the_panes_are_bad_params(client, monkeypatch):  # noqa: F811
+    chartapi._CACHE.clear()
+    monkeypatch.setattr(chartapi, "load_daily", lambda t: _rows())                                # never the real database (the VPS has one)
     for url in ("/api/chart/nope/BBCA", "/api/chart/bpi/BBCA?interval=1w", "/api/chart/flow/BBCA?interval=15m"):
         r = client.get(url)
         assert r.status_code == 200 and r.json()["error"] == "bad_params"
-    assert client.get("/api/chart/candles/BBCA?interval=1w").json()["error"] != "bad_params"
+    weekly = client.get("/api/chart/candles/BBCA?interval=1w").json()
+    assert weekly["ok"] is True and weekly["interval"] == "1w"
 
 
 def test_a_failing_pane_query_is_unavailable_with_http_200(client, monkeypatch):  # noqa: F811
