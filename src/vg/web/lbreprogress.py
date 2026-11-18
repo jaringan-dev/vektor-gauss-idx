@@ -28,6 +28,7 @@ ACTIVE_MINUTES = 30                 # rows fetched within this many minutes = wo
                                     # most reports are announced on 2-3 days of the month (up to ~370), so a busy day takes ~20 minutes before its rows appear
 RECENT_LOG_MINUTES = 90             # a log event this recent also counts as "working" (a chunk takes ~1 h between two log lines)
 TAIL_BYTES = 200_000
+MIN_PACE = 300                      # reports an hour below which no estimate is made: a run that has just restarted (or was stopped) would give a silly figure
 TYPICAL_REPORTS = 880               # reports in a normal month, used only until months have finished to measure it from
 _DONE = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d{4}-\d{2}-\d{2}) (?:skip|refetch) ok\b")
 _COUNT = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d+)\s*$")
@@ -85,6 +86,8 @@ def stop_reason(text: str) -> tuple[str, str]:
     t = text.removeprefix("STOP:").strip()
     if "cap of" in t:
         return "paused for today: the daily cap was reached, it continues when the script is started again tomorrow", "warn"
+    if "streak" in t:
+        return "stopped by IDX: a streak of failed downloads (it refused or the session went bad). Wait, probe with one request, then start the script again", "bad"
     if "429" in t:
         return "stopped by IDX: HTTP 429 (rate limit). Do not restart at once; wait, then probe with one request", "bad"
     if "relay" in t:
@@ -158,10 +161,10 @@ def view(db: dict | None, files: dict | None, now: datetime) -> dict | None:
     remaining = sum(max(0, typical - by_month.get(m, (0, 0))[0]) for m in target if m not in done) if have_files else None
     hour = int(db.get("hour") or 0)
     est = None
-    if remaining is not None and remaining > 0 and hour >= 100:
+    if remaining is not None and remaining > 0 and hour >= MIN_PACE and state == "working":
         est = (f"about {remaining:,} reports to go: ~{remaining / hour:.0f} h of running at this pace, "
                f"~{max(1, math.ceil(remaining / DAILY_CAP))} day(s) with the {DAILY_CAP:,} a day cap")
-    today_n = parse_count(files["count"], now.date()) if have_files and files.get("count") else None
+    today_n = parse_count(files["count"], now.date()) if have_files and files.get("count") else (0 if have_files else None)       # the count file appears when a chunk ends
     return {
         "level": level, "state": state, "why": why, "last_event": (
             {"at": last["at"].strftime("%d %b %H:%M"), "text": last["text"][:220], "kind": last["kind"]} if last else None),

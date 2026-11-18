@@ -121,7 +121,7 @@
         </div>
         <div class="kpi">
           <div class="k">PDFs today (cap {{ lbre.cap }})</div>
-          {% if lbre.today is not none %}<div class="v">{{ lbre.today }}</div><div class="s">counted when a chunk ends</div>
+          {% if lbre.today is not none %}<div class="v">{{ lbre.today }}</div><div class="s">counted when a chunk ends (a chunk takes about an hour)</div>
           <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ lbre.today_pct }}" aria-label="Today's PDFs against the daily cap"><i class="{{ 'over' if lbre.today_pct >= 100 else '' }}" style="width:{{ lbre.today_pct }}%"></i></div>
           {% else %}<div class="v na">N/A</div><div class="s">needs the script's count file</div>{% endif %}
         </div>

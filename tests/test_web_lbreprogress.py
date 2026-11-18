@@ -46,6 +46,7 @@ def test_the_log_is_read_into_typed_events_and_stop_reasons_are_plain():
     assert kinds == ["start", "chunk", "warning", "stop"]
     assert lp.stop_reason("STOP: today's cap of 7000 announcements is reached (7012); continue tomorrow")[1] == "warn"
     assert "HTTP 429" in lp.stop_reason("STOP: IDX answered HTTP 429 (rate limit) in chunk x")[0] and lp.stop_reason("STOP: IDX answered HTTP 429")[1] == "bad"
+    assert "streak of failed downloads" in lp.stop_reason("STOP: IDX answered HTTP 429 (rate limit) or refused a streak of downloads in chunk x")[0]
     assert lp.stop_reason("STOP: chunk a..b still has errors after 3 tries")[1] == "bad" and lp.stop_reason("STOP: relay 127.0.0.1:1081 is DOWN")[1] == "warn"
     assert lp.stop_reason("STOP: eod.sh is running (it holds the lock)")[1] == "warn" and lp.stop_reason("STOP: something new")[0].startswith("stopped: something new")
 
@@ -144,3 +145,12 @@ def test_health_has_no_backfill_panel_when_there_is_nothing_to_show(health, monk
     webapp._LBRE_CACHE.clear()
     monkeypatch.setattr(lp, "load", lambda: (None, None))
     assert 'id="lbre-backfill"' not in health.get("/health").text
+
+
+def test_no_estimate_when_the_last_hour_was_slow_or_the_run_is_not_working_and_a_missing_count_file_means_zero_today():
+    slow = lp.view(_db(hour=130), {"done": DONE, "count": None, "log": LOG_START}, NOW)
+    assert slow["estimate"] is None and slow["state"] == "working" and slow["today"] == "0" and slow["today_pct"] == 0          # restarted just now: no silly 221 h
+    assert lp.view(_db(hour=lp.MIN_PACE), {"done": DONE, "count": None, "log": LOG_START}, NOW)["estimate"]                   # at the limit it is made
+    stopped = LOG_START + "2026-11-19T02:57:00+07:00 STOP: relay 127.0.0.1:1081 is DOWN. Open it\n"
+    assert lp.view(_db(hour=900), {"done": DONE, "count": None, "log": stopped}, NOW)["estimate"] is None                     # nothing is running
+    assert lp.view(_db(hour=900), None, NOW)["today"] is None                                                                 # without the script's files it is unknown
