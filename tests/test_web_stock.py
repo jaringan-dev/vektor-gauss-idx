@@ -37,6 +37,17 @@ def _raw(atr=120, tags=("BROKER2-ASING-AKUM",)):
     }
 
 
+def _with_zones(raw, n=400):
+    """A stock whose every 5/10-session window had low 2% under and high 2% over the close (hand-checkable zones)."""
+    D = Decimal
+    days = [LATEST - timedelta(days=i) for i in range(n)][::-1]
+    raw["zone_bars"] = [(d, D(5000), D(5100), D(4900), D(5000), D(1)) for d in days]
+    raw["zone_days"] = [(d, D(5_000_000_000), D(1_000_000), D(0), D(0), D(1)) for d in days[-10:]]
+    raw["zone_ladder"] = [(d, "AA", D(990), D(1), D(4950)) for d in days[-10:]]
+    raw["bpi5"] = D("0.12")
+    return raw
+
+
 TRACK = {"BROKER2-ASING-AKUM": {"code": "failing", "label": "FAIL — no edge", "n": 1105, "small_n": False,
                                 "edge_h5": {"t": "+0.15%", "c": "pos"}, "edge_after_cost": {"t": "-1.55%", "c": "neg"}}}
 
@@ -75,18 +86,25 @@ def test_tags_today_join_the_forward_test_verdict_and_unknown_tags_survive():
     assert [h["date"] for h in v["history"]] == ["2026-11-03", "2026-10-31"]
 
 
-def test_risk_plan_and_lot_size_come_from_atr_and_the_chosen_capital():
-    v = stockmod.build_view(_raw(atr=120), TRACK, balance=100_000_000, risk_pct=0.01)
-    r = v["risk"]
-    assert r["stop"] == "4,600" and r["risk_pct"] == "5.0%" and r["tick"] == 10
-    assert [t["price"] for t in r["targets"]] == ["5,075", "5,325", "5,550"]
-    assert r["lots"]["lots"] == 37 and r["lots"]["shares"] == "3,700"
-    assert stockmod.build_view(_raw(atr=120), TRACK)["risk"]["lots"] is None      # no capital typed yet
+def test_price_zones_and_lot_size_come_from_the_stocks_own_history_and_the_chosen_capital():
+    v = stockmod.build_view(_with_zones(_raw()), TRACK, balance=100_000_000, risk_pct=0.01)
+    z = v["zones"]
+    assert z["ref"] == "5,000" and not z["thin"]
+    h10 = [h for h in z["horizons"] if h and h["h"] == 10][0]
+    assert [x["price"] for x in h10["lows"]] == ["4,900", "4,900"] and [x["price"] for x in h10["highs"]] == ["5,100", "5,100"]
+    assert [x["touched"] for x in h10["lows"]] == ["10%", "20%"] and [x["touched"] for x in h10["highs"]] == ["50%", "25%"]
+    assert z["cost"][1]["price"] == "4,950" and z["vwap"][1]["price"] == "5,000"
+    assert z["band"]["lo"] == "4,950" and z["band"]["hi"] == "5,000" and z["band"]["where"] == "inside"
+    assert z["bpi5"] == "+12.0%"
+    assert z["lots"]["lots"] == 77 and z["lots"]["stop"] == "4,900"              # 1% of 100 M / (100 + 0.3% x 9,900) per share
+    assert stockmod.build_view(_with_zones(_raw()), TRACK)["zones"]["lots"] is None      # no capital typed yet
 
 
-def test_missing_atr_means_no_risk_plan_instead_of_a_made_up_one():
-    v = stockmod.build_view(_raw(atr=None), TRACK, balance=1e8)
-    assert v["risk"] is None and v["has_atr"] is False
+def test_a_thin_or_missing_history_means_no_zones_instead_of_made_up_ones():
+    assert stockmod.build_view(_raw(), TRACK, balance=1e8)["zones"] is None                # no history rows at all
+    thin = _with_zones(_raw(), n=60)
+    z = stockmod.build_view(thin, TRACK, balance=1e8)["zones"]
+    assert z["thin"] is True and z["lots"] is None and z["levels"] == []
 
 
 def test_narrative_handles_sparse_input():
@@ -119,11 +137,11 @@ def client(monkeypatch):
 
 
 def test_stock_page_renders_the_explanations_the_plan_calls_for(client, monkeypatch):
-    monkeypatch.setattr(stockmod, "load", lambda t: _raw() if t == "BBCA" else None)
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_raw()) if t == "BBCA" else None)
     r = client.get("/stock/bbca?capital=100&risk_pct=1")
     assert r.status_code == 200
-    for needle in ("What happened to BBCA?", "Bank Central Asia", "classed as Accumulation", "Risk plan",
-                   "mechanical, not a forecast", "4,600", "37 lots", "certain bounds", "Pattern history",
+    for needle in ("What happened to BBCA?", "Bank Central Asia", "classed as Accumulation", "Price zones",
+                   "Not tested", "history, not a forecast", "4,900", "77 lots", "certain bounds", "Pattern history",
                    'href="/pattern/BROKER2-ASING-AKUM"', "Not investment advice"):
         assert needle in r.text, needle
     assert "buy now" not in r.text.lower()
@@ -147,7 +165,7 @@ def test_stock_page_database_failure_is_an_error_panel(client, monkeypatch):
 
 
 def test_risk_pct_is_clamped(client, monkeypatch):
-    monkeypatch.setattr(stockmod, "load", lambda t: _raw())
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_raw()))
     assert 'value="5.0"' in client.get("/stock/BBCA?capital=100&risk_pct=99").text
     assert 'value="0.1"' in client.get("/stock/BBCA?capital=100&risk_pct=0").text
 
@@ -236,7 +254,7 @@ def test_risk_test_page_without_a_saved_snapshot_says_how_to_create_it(client, m
 def test_stock_page_shows_the_evidence_next_to_the_levels(client, monkeypatch):
     import datetime as dt
 
-    monkeypatch.setattr(stockmod, "load", lambda t: _raw())
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_raw()))
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (_snapshot(), dt.datetime(2026, 11, 3, 9, 0)))
     r = client.get("/stock/BBCA")
     assert "Has a rule like this paid off?" in r.text and "See the full test" in r.text
@@ -254,9 +272,10 @@ def _with_charts(raw, n=30):
     return raw
 
 
-def test_view_builds_the_three_charts_and_draws_the_risk_levels_on_the_price_chart():
-    v = stockmod.build_view(_with_charts(_raw(atr=120)), TRACK)
-    assert v["charts"]["price"].startswith("<svg") and "Stop 4,600" in v["charts"]["price"]
+def test_view_builds_the_three_charts_and_draws_the_price_zone_levels_on_the_price_chart():
+    v = stockmod.build_view(_with_zones(_with_charts(_raw())), TRACK)
+    assert v["charts"]["price"].startswith("<svg") and "Low 10%" in v["charts"]["price"] and "High 50%" in v["charts"]["price"]
+    assert [lv["kind"] for lv in v["lwc"]["price_levels"]] == ["stop", "stop", "target", "target"]
     assert v["charts"]["flow"].startswith("<svg") and v["charts"]["band"].startswith("<svg")
 
 
@@ -375,29 +394,16 @@ def test_wide_analysis_tables_become_cards_on_a_phone_and_keep_a_sticky_first_co
     assert "table.sticky th:first-child" in t and "table.cards.sticky th:first-child" in t
 
 
-def test_risk_plan_defaults_come_from_env_the_same_settings_the_digest_uses(client, monkeypatch):
-    monkeypatch.setattr(stockmod, "load", lambda t: _raw(atr=120))
+def test_price_zone_defaults_come_from_env_the_same_settings_the_digest_uses(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_raw()))
     cfg = webapp.CONFIG
-    monkeypatch.setattr(cfg, "atr_sl_mult", 3.0, raising=False)
-    monkeypatch.setattr(cfg, "target_r", 2.5, raising=False)
     monkeypatch.setattr(cfg, "fee_pct", 0.005, raising=False)
     monkeypatch.setattr(cfg, "account_balance", 50_000_000.0, raising=False)
     monkeypatch.setattr(cfg, "risk_pct", 0.02, raising=False)
     t = inline_assets(client.get("/stock/BBCA").text)
-    assert "(3 × ATR)" in t and ">2.5R<" not in t and "2.5R" in t and "0.5% round-trip fee" in t
+    assert "0.5% round-trip fee" in t
     assert 'name="capital"' in t and 'value="50.0"' in t and 'value="2.0"' in t
     assert "lots" in t                                                      # a lot count appears without typing anything
-
-
-def test_snapshot_note_appears_when_the_tested_stop_differs_from_the_configured_one(client, monkeypatch):
-    import datetime as dt
-
-    monkeypatch.setattr(stockmod, "load", lambda t: _raw())
-    monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (_snapshot(), dt.datetime(2026, 11, 3, 9, 0)))
-    monkeypatch.setattr(webapp.CONFIG, "atr_sl_mult", 3.0, raising=False)
-    assert "The test used a 2 × ATR stop; your setting differs." in inline_assets(client.get("/stock/BBCA").text)
-    monkeypatch.setattr(webapp.CONFIG, "atr_sl_mult", 2.0, raising=False)
-    assert "your setting differs" not in inline_assets(client.get("/stock/BBCA").text)
 
 
 # ---- "Is the edge real?" (K10-K13) -----------------------------------------------------------------
@@ -720,4 +726,4 @@ def test_stock_page_says_why_a_stock_is_not_on_either_list_and_survives_a_failur
 
     monkeypatch.setattr(webapp.retailflowmod, "load_one", boom)
     t = client.get("/stock/BBCA").text
-    assert "Retail flow</h2><p class=\"note\">Could not be read (RuntimeError)" in t and "Risk plan" in t
+    assert "Retail flow</h2><p class=\"note\">Could not be read (RuntimeError)" in t and "Price zones" in t

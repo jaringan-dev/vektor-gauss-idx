@@ -1,7 +1,7 @@
 """Per-stock detail page data (RENCANA-ROMBAK-UI-v3 §3.2).
 
 `load()` is the only DB-touching part (a handful of small indexed reads, all by ticker); `build_view()` is pure — it
-turns the raw rows into what the template shows (formatted cells, plain-language summary, the mechanical risk plan),
+turns the raw rows into what the template shows (formatted cells, plain-language summary, the price zones),
 so it is unit-tested without a database. Read-only; no new methodology: every number already exists in the tables.
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 
-from .. import broker_bounds, risk
+from .. import broker_bounds, risk, zones
 from ..disclosure_rules import non_market_reason
 from ..engine import BPI_HIGH, WASH_OVERLAP_MIN
 from ..engine.scoring import SCORING_COLUMNS
@@ -84,6 +84,25 @@ def load(ticker: str) -> dict | None:
             "WHERE b.ticker = %s AND b.close > 0 AND b.high > 0 AND b.low > 0 ORDER BY b.session_date DESC LIMIT %s",
             (ticker, CHART_SESSIONS))
         chart_bars = cur.fetchall()[::-1]
+        cur.execute(                                     # the stock's own past paths for the price zones (vg.zones): raw rows, adjusted by the split factor
+            "SELECT b.session_date, b.open, b.high, b.low, b.close, COALESCE(a.split_factor, 1) "
+            "FROM price_bars b LEFT JOIN price_adj a USING (session_date, ticker) "
+            "WHERE b.ticker = %s AND b.close > 0 AND b.high > 0 AND b.low > 0 ORDER BY b.session_date DESC LIMIT %s",
+            (ticker, zones.LOOKBACK + max(zones.HORIZONS) + 1))
+        zone_bars = cur.fetchall()[::-1]
+        cur.execute(
+            "SELECT b.session_date, b.value, b.volume, b.nonreg_value, b.nonreg_volume, COALESCE(a.split_factor, 1) "
+            "FROM price_bars b LEFT JOIN price_adj a USING (session_date, ticker) WHERE b.ticker = %s "
+            "ORDER BY b.session_date DESC LIMIT %s", (ticker, max(zones.COST_SESSIONS)))
+        zone_days = cur.fetchall()[::-1]
+        zone_ladder = []
+        if zone_days:                                    # the gross BUY ladder (top 25) of the same sessions, with each broker's average price
+            cur.execute(
+                "SELECT session_date, broker_code, val, vol, avg_price FROM broker_levels "
+                "WHERE ticker = %s AND side = 'B' AND session_date >= %s", (ticker, zone_days[0][0]))
+            zone_ladder = cur.fetchall()
+        cur.execute("SELECT bpi5 FROM signal_components WHERE ticker = %s AND session_date = %s", (ticker, latest))
+        bpi_row = cur.fetchone()
         bpi_levels, bpi_values = [], []
         if chart_bars:                                   # the daily BPI under the candles: same ladders, same formula as everywhere
             cur.execute("SELECT session_date, side, broker_code, val FROM broker_levels WHERE ticker = %s AND session_date >= %s",
@@ -148,7 +167,8 @@ def load(ticker: str) -> dict | None:
             "ORDER BY ex_date DESC LIMIT 5", (ticker,))
         corp = cur.fetchall()
         bmap_day, bmap_rows = brokermap.load(cur, ticker)      # the complete broker table (broker_flows_full), newest session
-    return {"chart_bars": chart_bars, "chart_flow": chart_flow, "chart_brokers": chart_brokers,
+    return {"zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
+            "chart_bars": chart_bars, "chart_flow": chart_flow, "chart_brokers": chart_brokers,
             "bpi_levels": bpi_levels, "bpi_values": bpi_values, "research": research_verdicts(flagged_today),
             "bmap_day": bmap_day, "bmap_rows": bmap_rows,
             "ticker": ticker, "meta": meta, "bars": bars, "comps": comps, "tags": tags, "levels": levels,
@@ -538,23 +558,20 @@ def group_summary(g: dict | None) -> list[dict]:
     return out
 
 
-def lwc_meta(raw: dict, plan) -> dict:
+def lwc_meta(raw: dict, levels: list | None = None) -> dict:
     """What the interactive price chart (chartapi.py + static/js/chart.js) needs from the page: the text a screen reader gets for the canvas
-    and the risk plan's stop/target prices to draw as lines. Same bars and plan as the SVG next to it."""
+    and the price-zone levels (past lows / highs, see vg.zones) to draw as lines. Same bars and levels as the SVG next to it."""
     shown = [(d, c, f) for d, _o, h, low, c, _v, f in raw.get("chart_bars", []) if h and low and c]
     label = ""
     if shown:
         d, c, f = shown[-1]
         label = (f"Candlestick chart of {raw.get('ticker', '')} with daily volume, adjusted prices. Last close {float(c) * float(f):,.0f} on {d:%d %b %Y}. "
                  "Under the candles, when data exists: Bandar Power Index per day, net foreign flow per day with its running total, and patterns flagged per day.")
-    levels = []
-    if plan:
-        levels = [{"price": float(plan.stop), "label": "Stop", "kind": "stop"}] + [{"price": float(t.price), "label": f"{t.r:g}R", "kind": "target"} for t in plan.targets]
-    return {"price_label": label, "price_levels": levels}
+    return {"price_label": label, "price_levels": [dict(lv, price=float(lv["price"])) for lv in (levels or [])]}
 
 
-def _build_charts(raw: dict, plan, g: dict | None = None) -> dict:
-    """SVG strings (or None when there is not enough data). Split/bonus-adjusted prices; risk levels drawn only if a plan exists."""
+def _build_charts(raw: dict, levels: list | None, g: dict | None = None) -> dict:
+    """SVG strings (or None when there is not enough data). Split/bonus-adjusted prices; price-zone levels drawn only if there are any."""
     bars = []
     for d, o, h, l, c, v, f in raw.get("chart_bars", []):
         f = float(f)
@@ -563,9 +580,7 @@ def _build_charts(raw: dict, plan, g: dict | None = None) -> dict:
     counts: dict[date, int] = {}
     for sd, _tag, _r5, _rv in raw["tags"]:
         counts[sd] = counts.get(sd, 0) + 1
-    levels = []
-    if plan:
-        levels = [{"price": plan.stop, "label": "Stop", "kind": "stop"}] +                  [{"price": t.price, "label": f"{t.r:g}R", "kind": "target"} for t in plan.targets]
+    levels = list(levels or [])
     flow = raw.get("chart_flow", [])
     days = [r[0] for r in flow]
     lo = [(_f(r[2]) / _f(r[4])) if (r[2] is not None and r[4]) else None for r in flow]
@@ -600,9 +615,55 @@ def _pct_of(a, b):
     return (a / b - 1) if (a is not None and b) else None
 
 
+def _level_view(lv) -> dict:
+    return {"touched": f"{lv.touched * 100:.0f}%", "price": fmt.price(lv.price), "pct": fmt.pct(lv.pct, 1)}
+
+
+def zones_view(raw: dict, balance: float | None, risk_pct: float, fee: float) -> dict | None:
+    """The 'Price zones' panel: what this stock's own past 5- and 10-session paths did (vg.zones), the regular-board VWAP and the
+    cost of the biggest buyers, and where the latest close sits. None when the stock has no usable history at all. Descriptive only:
+    nothing here is a forecast, and none of it has been tested as a trading rule."""
+    rows = zones.bars_from(raw.get("zone_bars") or [])
+    if not rows:
+        return None
+    ref = rows[-1][1].c
+    per = []
+    for h in zones.HORIZONS:
+        z = zones.zones_for(rows, h, ref)
+        per.append(None if z is None else {
+            "h": h, "n": f"{z.n:,}", "independent": f"{z.independent:,.0f}", "first": z.first.isoformat(), "last": z.last.isoformat(),
+            "lows": [_level_view(x) for x in z.lows], "highs": [_level_view(x) for x in z.highs]})
+    days = raw.get("zone_days") or []
+    factors = {d[0]: d[5] for d in days}
+    ladder = raw.get("zone_ladder") or []
+    cost = {n: zones.broker_cost(ladder, factors, n) for n in zones.COST_SESSIONS}
+    vwap = {n: zones.regular_vwap(days, n) for n in zones.COST_SESSIONS}
+    band = zones.entry_zone(cost[10] or cost[5], vwap[10] or vwap[5], ref)
+    levels = []
+    z10 = zones.zones_for(rows, 10, ref)
+    if z10:
+        levels = ([{"price": lv.price, "label": f"Low {lv.touched * 100:.0f}%", "kind": "stop"} for lv in z10.lows]
+                  + [{"price": lv.price, "label": f"High {lv.touched * 100:.0f}%", "kind": "target"} for lv in z10.highs])
+    lots = None
+    if z10 and balance:
+        lp = risk.lot_size(balance, risk_pct, ref, z10.lows[0].price, fee=fee)
+        if lp is not None:
+            lots = {"lots": lp.lots, "shares": f"{lp.shares:,}", "value": f"{lp.position_value:,.0f}",
+                    "max_loss": f"{lp.max_loss:,.0f}", "capped": lp.capped_by_balance, "stop": fmt.price(z10.lows[0].price)}
+    bpi = raw.get("bpi5")
+    return {
+        "ref": fmt.price(ref), "horizons": per, "thin": all(x is None for x in per), "min_windows": zones.MIN_WINDOWS,
+        "lookback": zones.LOOKBACK, "levels": levels, "lots": lots, "fee": f"{fee * 100:.1f}%",
+        "cost": [{"n": n, "price": fmt.price(cost[n]) if cost[n] else None} for n in zones.COST_SESSIONS],
+        "vwap": [{"n": n, "price": fmt.price(vwap[n]) if vwap[n] else None} for n in zones.COST_SESSIONS],
+        "band": None if band is None else {
+            "lo": fmt.price(band["lo"]), "hi": fmt.price(band["hi"]), "where": band["where"], "gap": fmt.pct_plain(abs(band["gap"]), 1)},
+        "bpi5": None if bpi is None else f"{float(bpi) * 100:+.1f}%",
+    }
+
+
 def build_view(raw: dict, track: dict | None = None, *, balance: float | None = None,
-               risk_pct: float = 0.01, fee: float = risk.DEFAULT_FEE, stop_mult: float = risk.STOP_ATR_MULT,
-               r_multiples: tuple[float, ...] = risk.R_MULTIPLES) -> dict:
+               risk_pct: float = 0.01, fee: float = risk.DEFAULT_FEE) -> dict:
     """Template context for one stock. `track` maps tag -> forward-test row ({status, n, edge_h5, edge_after_cost})."""
     track = track or {}
     t = raw["ticker"]
@@ -624,8 +685,6 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
 
     summary_in = {"ticker": t, "close": close, "chg": chg, "n_tags": len(tags_today), "n_passed": n_passed}
     comp_view = None
-    plan = None
-    lots = None
     if comp:
         (_sd, nff_d0, nff_w1, quad, cons, atr, cr3, bkr_net, lo, hi, ksei_tr, chg5) = comp
         nff_d0, nff_w1, atr, bkr_net, lo, hi = (_f(x) for x in (nff_d0, nff_w1, atr, bkr_net, lo, hi))
@@ -643,9 +702,6 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
                        if lo is not None and hi is not None and day_value else None),
             "bkr_net_old": fmt.idr(bkr_net),
         }
-        plan = risk.build_plan(close, atr, k=stop_mult, r_multiples=r_multiples)
-        if plan and balance:
-            lots = risk.lot_size(balance, risk_pct, plan.ref, plan.stop, fee=fee)
 
     recent = []
     comps_by_day = {c[0]: c for c in raw["comps"]}
@@ -668,20 +724,10 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
 
     own = [_ownership_row(o) for o in raw["ownership"]]
 
-    risk_view = None
-    if plan:
-        risk_view = {
-            "ref": fmt.price(plan.ref), "atr": f"{plan.atr:,.1f}", "stop": fmt.price(plan.stop),
-            "risk_pct": fmt.pct_plain(plan.risk_pct, 1), "risk_per_share": fmt.price(plan.risk_per_share),
-            "targets": [{"r": f"{x.r:g}R", "price": fmt.price(x.price), "gain": fmt.pct(x.gain_pct, 1)} for x in plan.targets],
-            "warnings": list(plan.warnings), "tick": risk.tick_size(plan.ref), "k": f"{stop_mult:g}", "fee": f"{fee * 100:.1f}%",
-            "lots": None if lots is None else {
-                "lots": lots.lots, "shares": f"{lots.shares:,}", "value": f"{lots.position_value:,.0f}",
-                "max_loss": f"{lots.max_loss:,.0f}", "capped": lots.capped_by_balance},
-        }
+    zv = zones_view(raw, balance, risk_pct, fee)
 
     groups = group_series(raw)
-    charts_view = _build_charts(raw, plan, groups)
+    charts_view = _build_charts(raw, zv["levels"] if zv else None, groups)
     reading = broker_reading(raw, tags_today)
     h5 = edge.HORIZONS.index(5)
     edge_h5 = {t: edge.row_view(t, d)["cells"][h5] for t, d in (raw.get("edge") or {}).items()}
@@ -690,7 +736,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "bmap": bm, "bmap_day": raw["bmap_day"].isoformat() if raw.get("bmap_day") else None,
         "bmap_stale": bool(raw.get("bmap_day") and raw["bmap_day"] != raw["latest"]),
         "exec": broker_summary(reading, tags_today, raw.get("research"), edge_h5, plain_tag), "evidence": reading["evidence"],
-        "charts": charts_view, "lwc": lwc_meta(raw, plan), "group_hidden": groups["hidden"] if groups else 0,
+        "charts": charts_view, "lwc": lwc_meta(raw, zv["levels"] if zv else None), "group_hidden": groups["hidden"] if groups else 0,
         "band_summary": range_summary([(_f(r[2]), _f(r[3])) for r in raw.get("chart_flow") or []]),
         "group_summary": group_summary(groups),
         "ticker": t, "name": name, "sector": sector, "latest": raw["latest"].isoformat(),
@@ -698,7 +744,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "summary": stock_summary(summary_in), "recent": recent, "history": history, "buyers": buyers,
         "sellers": sellers, "levels_day": raw["levels_day"].isoformat() if raw["levels_day"] else None,
         "ownership": own, "corp": [{"date": c[0].isoformat(), "type": fmt.corp_type_word(c[1]), "ratio": corp_detail(c[1], c[2], c[3]) or "—"} for c in raw["corp"]],
-        "risk": risk_view, "has_atr": plan is not None,
+        "zones": zv,
         "scoring": scoring_view(raw.get("scoring"), raw["latest"], tags_today, raw.get("scoring_live") or frozenset()),
         "matrix": overlap_matrix(raw["levels"], raw["levels_day"]),
         "edge": edge_card(raw.get("edge"), tags_today_view),

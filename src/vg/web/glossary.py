@@ -40,7 +40,7 @@ GROUPS = (
     ("concepts", "Core concepts"),
     ("report", "Track record (forward test)"),
     ("data", "Data health"),
-    ("risk", "Risk plan"),
+    ("risk", "Price zones and risk"),
     ("research", "Is the edge real?"),
 )
 
@@ -184,6 +184,18 @@ _T = [
     Term("partial", "Partial", "The day's data is 50–90% of normal: some of it is missing.", "data"),
     Term("gap", "Gap", "The day's data is under 50% of normal: most of it is missing, so calculations for that day cannot be trusted.", "data"),
     # ---- risk plan -----------------------------------------------------------------------------------------------
+    Term("excursion", "Worst dip and best run", "For each past day, how far the price went down (worst dip) and up (best run) from that day's close during the "
+         "next 5 or 10 sessions, whatever happened in between. The page lists the levels the price reached in a given share of those windows.", "risk",
+         how="Lowest low and highest high of the next 5 or 10 bars divided by the close, minus 1; the level is the share-quantile of these numbers for this stock only, "
+             "over its last 750 sessions, applied to the latest close and rounded to the IDX tick.",
+         caveat="A description of this stock's past, not a forecast. Windows overlap, so independent windows are about the count divided by the horizon. "
+                "Not tested as a trading rule."),
+    Term("broker_cost", "Biggest buyers' average price", "The value-weighted average price paid by the five largest gross buyers each day, over the last 5 or 10 sessions.",
+         "risk", how="Sum of their bought value divided by the shares they bought (split-adjusted), from the stored top-25 buyer ladders.",
+         caveat="Only the top 25 buyers per day are stored, so it is a lower bound of what everyone paid; negotiated trades can distort a day."),
+    Term("reg_vwap", "Regular-board VWAP", "The average price of the day's trades weighted by size, over the last 5 or 10 sessions, with negotiated trades taken out.",
+         "risk", how="(traded value - negotiated value) / (traded shares - negotiated shares), split-adjusted.",
+         caveat="Empty when too few of the sessions have regular-board numbers."),
     Term("atr", "ATR (average daily range)", "How far the price typically moves in a day, averaged over 14 days. More volatile stocks have a larger ATR.",
          "risk", how="14-day average of the true range: the largest of (high − low) and the gap from yesterday's close.",
          caveat="Empty when a split or reverse split distorts the recent range."),

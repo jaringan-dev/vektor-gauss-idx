@@ -1209,9 +1209,7 @@ def stock_detail(ticker: str, capital: float | None = None, risk_pct: float | No
         except Exception as exc:  # noqa: BLE001
             ctx["rfo"], ctx["rfo_error"] = None, type(exc).__name__
         balance = capital * 1_000_000 if capital and capital > 0 else None
-        targets = tuple(sorted({*risk.R_MULTIPLES, CONFIG.target_r}))       # 1R-3R plus the digest's own target
-        ctx["v"] = stockmod.build_view(raw, _track_by_tag(), balance=balance, risk_pct=rp / 100, fee=CONFIG.fee_pct,
-                                       stop_mult=CONFIG.atr_sl_mult, r_multiples=targets)
+        ctx["v"] = stockmod.build_view(raw, _track_by_tag(), balance=balance, risk_pct=rp / 100, fee=CONFIG.fee_pct)
         ctx["rule_test"] = _rule_test_for([t["code"] for t in ctx["v"]["tags_today"]])
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"

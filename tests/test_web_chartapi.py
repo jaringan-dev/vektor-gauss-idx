@@ -17,7 +17,7 @@ from vg.web import chartapi  # noqa: E402
 from vg.web import stock as stockmod  # noqa: E402
 
 from ._assets import inline_assets  # noqa: E402
-from .test_web_stock import TRACK, _raw, _with_charts, client  # noqa: E402, F401
+from .test_web_stock import TRACK, _raw, _with_charts, _with_zones, client  # noqa: E402, F401
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "vg" / "web" / "static"
 D1, D2, D3 = date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 18)
@@ -95,7 +95,7 @@ def test_an_unknown_ticker_with_no_rows_is_no_data(client, monkeypatch):  # noqa
 
 def test_stock_page_keeps_the_svg_and_adds_the_interactive_container(client, monkeypatch):  # noqa: F811
     webapp._STOCK_CACHE.clear()
-    monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()))
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_with_charts(_raw())))
     t = client.get("/stock/BBCA").text
     assert 'class="lwc-wrap" data-lwc-wrap' in t and 'data-lwc="candles"' in t and 'data-src="/api/chart/candles/BBCA"' in t
     wrap = t.split('data-lwc-wrap>')[1].split('data-lwc="candles"')[0]
@@ -103,7 +103,7 @@ def test_stock_page_keeps_the_svg_and_adds_the_interactive_container(client, mon
     box = re.search(r'<div class="lwc"[^>]*>', t).group(0)
     assert 'role="img"' in box and re.search(r'aria-label="Candlestick chart of BBCA[^"]+Last close', box) and " hidden" in box
     levels = json.loads(re.search(r"data-levels='([^']*)'", box).group(1))
-    assert 'data-title="Price"' in box and levels[0] == {"price": 4600.0, "label": "Stop", "kind": "stop"} and levels[1]["kind"] == "target"
+    assert 'data-title="Price"' in box and levels[0] == {"price": 4900.0, "label": "Low 10%", "kind": "stop"} and levels[2]["kind"] == "target"
     assert "Price, last 90 sessions" in t                                                           # the no-JS heading is unchanged
 
 
@@ -129,12 +129,12 @@ def test_a_stock_page_without_chart_data_has_no_interactive_container(client, mo
     assert 'data-lwc="candles"' not in client.get("/stock/BBCA").text
 
 
-def test_view_meta_carries_the_screen_reader_text_and_the_risk_levels():
-    v = stockmod.build_view(_with_charts(_raw(atr=120)), TRACK)
+def test_view_meta_carries_the_screen_reader_text_and_the_price_zone_levels():
+    v = stockmod.build_view(_with_zones(_with_charts(_raw())), TRACK)
     assert v["lwc"]["price_label"].startswith("Candlestick chart of BBCA") and "adjusted prices" in v["lwc"]["price_label"]
-    assert v["lwc"]["price_levels"][0] == {"price": 4600.0, "label": "Stop", "kind": "stop"}
+    assert v["lwc"]["price_levels"][0] == {"price": 4900.0, "label": "Low 10%", "kind": "stop"}
     assert json.dumps(v["lwc"])                                                                # plain JSON types only (Jinja tojson needs it)
-    assert stockmod.build_view(_raw(atr=None), TRACK)["lwc"]["price_levels"] == []                  # no ATR, no risk plan, no lines
+    assert stockmod.build_view(_raw(), TRACK)["lwc"]["price_levels"] == []                  # no price history, no zones, no lines
 
 
 # ---- the vendored library and the script ----------------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 (function () {
   var toc = document.getElementById("toc"); if (!toc) return;
   var LABELS = { "price": "Price", "flow": "Foreign flow", "broker-days": "Broker days", "groups": "By group", "bounds": "Bounds",
-                 "broker-scoring": "Scoring", "historical-edge": "Edge history", "patterns": "Patterns", "risk": "Risk plan",
+                 "broker-scoring": "Scoring", "historical-edge": "Edge history", "patterns": "Patterns", "risk": "Price zones",
                  "recent": "Last 10", "brokers": "Top brokers", "ownership": "Ownership", "filings": "Filings", "corp": "Corp. actions" };
   var secs = [].filter.call(document.querySelectorAll("main .panel[id]"), function (s) { return LABELS[s.id]; });
   if (secs.length < 3) return;

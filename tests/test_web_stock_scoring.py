@@ -172,7 +172,7 @@ def test_page_before_the_migration_explains_and_still_answers_200(client, monkey
         r = _page(client, monkeypatch, scoring)
         assert r.status_code == 200 and "Cannot read the data" not in r.text
         assert "Broker scoring" in r.text and "not in the database yet" in r.text
-        assert "What happened to BBCA?" in r.text and "Risk plan" in r.text          # the rest of the page is intact
+        assert "What happened to BBCA?" in r.text and "Price zones" in r.text          # the rest of the page is intact
 
 
 def test_page_for_a_stock_without_scored_sessions(client, monkeypatch):

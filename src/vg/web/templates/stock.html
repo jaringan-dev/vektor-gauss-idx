@@ -95,8 +95,8 @@
     {% if v.charts.price %}
     <div class="panel" id="price">
       <h2>Price, last 90 sessions</h2>
-      <p class="note">Candles: hollow = closed above the open, solid = closed below. Dashed lines are the {{ term('mech_stop', 'stop level') }} (red) and the
-         {{ term('r_target', 'targets') }} (green) of the risk plan below. Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
+      <p class="note">Candles: hollow = closed above the open, solid = closed below. Dashed lines are the past 10-session {{ term('excursion', 'lows') }} (red) and
+         {{ term('excursion', 'highs') }} (green) of the price zones below, labelled with the share of past windows that reached them. Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
          Hover a candle for its numbers (with scripts on, the chart has the buttons 1M to All, zoom and drag, and shows the whole history; the plain picture shows the last 90 sessions).
          Prices are adjusted for splits and bonus issues.</p>
       {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price',
@@ -333,18 +333,31 @@
     </div>
 
     <div class="panel" id="risk">
-      <h2>Risk plan <span class="badge probation">mechanical, not a forecast</span></h2>
-      {% if v.risk %}
-      <p class="note">A volatility-based way to size risk, using the latest close as the {{ term('ref_price', 'reference price') }} and the {{ term('atr', 'ATR') }}.
-         It does not say whether to trade this stock, and price can gap through any stop level. Auto-rejection limits are not modelled.</p>
-      <div class="grid kpis">
-        <div class="kpi"><div class="k">{{ term('ref_price', 'Reference price') }}</div><div class="v">{{ v.risk.ref }}</div><div class="s">ATR(14) {{ v.risk.atr }} · tick {{ v.risk.tick }}</div></div>
-        <div class="kpi"><div class="k">{{ term('mech_stop', 'Stop level') }} ({{ v.risk.k }} × ATR)</div><div class="v neg">{{ v.risk.stop }}</div><div class="s">{{ v.risk.risk_pct }} below · Rp{{ v.risk.risk_per_share }} per share</div></div>
-        {% for t in v.risk.targets %}
-        <div class="kpi"><div class="k">{{ term('r_target', 'Target') }} {{ t.r }}</div><div class="v pos">{{ t.price }}</div><div class="s">{{ t.gain }} from the reference</div></div>
-        {% endfor %}
+      <h2>Price zones <span class="badge probation">Not tested</span> <span class="badge probation">history, not a forecast</span></h2>
+      {% if v.zones and not v.zones.thin %}
+      <p class="note">What this stock's own last {{ v.zones.lookback }} sessions did over the next 5 and 10 sessions after each close, measured from that close
+         ({{ term('excursion', 'worst dip and best run') }}), against the latest close of <b>{{ v.zones.ref }}</b>. A level marked 10% is one the price
+         reached in 10% of those past windows. Windows overlap, so the number of independent windows is about the count divided by the horizon.
+         It is a description of the past, not a prediction, and price can gap through any level. Auto-rejection limits are not modelled.</p>
+      <table aria-label="Price levels this stock reached in past 5- and 10-session windows">
+        <thead><tr><th>Horizon</th><th>Windows (independent)</th><th>Lows reached in</th><th>Highs reached in</th></tr></thead>
+        <tbody>
+        {% for z in v.zones.horizons %}{% if z %}
+        <tr><td>{{ z.h }} sessions</td><td>{{ z.n }} ({{ z.independent }})<br><span class="note">{{ z.first }} to {{ z.last }}</span></td>
+          <td>{% for l in z.lows %}<span class="neg">{{ l.price }}</span> <span class="note">({{ l.pct }}, {{ l.touched }} of windows)</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+          <td>{% for l in z.highs %}<span class="pos">{{ l.price }}</span> <span class="note">({{ l.pct }}, {{ l.touched }} of windows)</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>
+        {% else %}<tr><td colspan="4" class="note">Fewer than {{ v.zones.min_windows }} past windows for one of the horizons: not enough history to report.</td></tr>{% endif %}{% endfor %}
+        </tbody></table>
+      <div class="grid kpis" style="margin-top:10px">
+        {% for c in v.zones.cost %}<div class="kpi"><div class="k">{{ term('broker_cost', 'Biggest buyers\' average price') }} ({{ c.n }} sessions)</div><div class="v">{{ c.price or '—' }}</div></div>{% endfor %}
+        {% for c in v.zones.vwap %}<div class="kpi"><div class="k">{{ term('reg_vwap', 'Regular-board VWAP') }} ({{ c.n }} sessions)</div><div class="v">{{ c.price or '—' }}</div></div>{% endfor %}
       </div>
-      {% for w in v.risk.warnings %}<p class="wide-note"><b>Note:</b> {{ w }}</p>{% endfor %}
+      {% if v.zones.band %}
+      <p style="margin-top:10px">Reference band between the two (10 sessions where available): <b>{{ v.zones.band.lo }} to {{ v.zones.band.hi }}</b>.
+         The latest close is {% if v.zones.band.where == 'inside' %}inside it{% else %}{{ v.zones.band.gap }} {{ v.zones.band.where }} it{% endif %}.
+         The average price comes from the top 25 gross buyers only, so it is a lower bound of what everyone paid.</p>
+      {% endif %}
+      {% if v.zones.bpi5 %}<p class="note">{{ term('bpi', 'BPI') }} today: {{ v.zones.bpi5 }}. Shown as context only: the pre-registered 5-session BPI test found no edge, so it moves no level.</p>{% endif %}
       <form method="get" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:end">
         <label>Capital for trading (Rp million)<br>
           <input class="filter" style="max-width:200px" name="capital" type="number" min="1" step="any" inputmode="decimal" value="{{ capital if capital else '' }}" placeholder="e.g. 100">
@@ -354,23 +367,26 @@
         </label>
         <button type="submit" class="menu-btn">Calculate {{ term('position_size', 'position size') }}</button>
       </form>
-      {% if v.risk.lots %}
-      <p style="margin-top:10px">With the capital and risk above: <b>{{ v.risk.lots.lots }} lots</b> ({{ v.risk.lots.shares }} shares, about Rp{{ v.risk.lots.value }}).
-         If the stop level is hit exactly, the loss is about <b>Rp{{ v.risk.lots.max_loss }}</b> including a {{ v.risk.fee }} round-trip fee.
-         {% if v.risk.lots.capped %}The size was capped by what your capital can buy.{% endif %}</p>
+      {% if v.zones.lots %}
+      <p style="margin-top:10px">With the capital and risk above, measured to the deepest 10-session low level ({{ v.zones.lots.stop }}): <b>{{ v.zones.lots.lots }} lots</b>
+         ({{ v.zones.lots.shares }} shares, about Rp{{ v.zones.lots.value }}). If the price closed exactly at that level, the loss would be about
+         <b>Rp{{ v.zones.lots.max_loss }}</b> including a {{ v.zones.fee }} round-trip fee.
+         {% if v.zones.lots.capped %}The size was capped by what your capital can buy.{% endif %}</p>
       {% endif %}
       {% if rule_test %}
       <div class="wide-note" style="margin-top:12px">
-        <b>Has a rule like this paid off?</b> Replaying it on {{ '{:,}'.format(rule_test.n) }} past stock-days ({{ rule_test.window[0] }} to {{ rule_test.window[1] }}):
-        {% if rule_test.differs %}<i>(The test used a {{ rule_test.tested_k }} × ATR stop; your setting differs.)</i> {% endif %}with a 2R target, <b>{{ rule_test.base.stop }}</b> of trades hit the stop, <b>{{ rule_test.base.target }}</b> reached the target, and the average trade ended at
+        <b>Has a rule like this paid off?</b> The earlier fixed rule (stop 2 × ATR, 2R target), replayed on {{ '{:,}'.format(rule_test.n) }} past stock-days ({{ rule_test.window[0] }} to {{ rule_test.window[1] }}):
+        <b>{{ rule_test.base.stop }}</b> of trades hit the stop, <b>{{ rule_test.base.target }}</b> reached the target, and the average trade ended at
         <b class="{{ rule_test.base.net.c }}">{{ rule_test.base.net.t }}</b> after the {{ rule_test.cost }} trading cost
         (just holding {{ rule_test.horizon }} days: <b class="{{ rule_test.hold.c }}">{{ rule_test.hold.t }}</b>).
         {% for m in rule_test.mine %}<br>On {{ tag_chip(m.tag) }} signals ({{ '{:,}'.format(m.n) }}): <b class="{{ m.res.net.c }}">{{ m.res.net.t }}</b> average.{% endfor %}
-        <a href="/risk-test">See the full test →</a>
+        The zones above have not been through a test like this. <a href="/risk-test">See the full test →</a>
       </div>
       {% endif %}
+      {% elif v.zones %}
+      <p class="note">No price zones: fewer than {{ v.zones.min_windows }} past 5- or 10-session windows for this stock, so a percentile would be noise.</p>
       {% else %}
-      <p class="note">No risk plan: the ATR is not available for this stock on the latest session (for example after a split), or the stop would fall at or below zero.</p>
+      <p class="note">No price zones: this stock has no usable price history.</p>
       {% endif %}
     </div>
 
