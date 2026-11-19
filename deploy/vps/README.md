@@ -9,7 +9,7 @@ IDX requests a day (price, index, disclosure, halts, HSC) go out through the hom
 |---|---|
 | `vg-web.service` | the dashboard (`scripts/serve.sh`) on 127.0.0.1:8787; refuses to start without a `VG_WEB_PASSWORD` of 12+ characters |
 | `Caddyfile` | HTTPS for vektorgauss.biz.id -> 127.0.0.1:8787 (Let's Encrypt, HSTS) |
-| `crontab` | production schedule (EOD 19:15, status 08:00, recorder 08:55 Mon-Fri, K7 00:10), `CRON_TZ=Asia/Jakarta` |
+| `crontab` | production schedule (EOD 18:45, status 08:00, recorder 08:55 Mon-Fri, K7 00:10), `CRON_TZ=Asia/Jakarta` |
 | `crontab.shadow` | rehearsal schedule: `VG_EOD_MODE=shadow eod.sh` 19:25 into `vektorgauss_shadow` |
 
 Scripts (run from the PC unless noted)

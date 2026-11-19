@@ -11,7 +11,7 @@ kurung). Kalau ragu: berhenti, jelaskan, dan tanya pemilik.
 - `/health` dan status Telegram memberi peringatan "App folder" bila folder app punya perubahan yang tidak ada di git.
 
 ## 2. Deploy
-- Hanya dengan izin pemilik untuk deploy itu, dan di luar jendela EOD **19:15** sampai sekitar 21:30 WIB pada hari bursa.
+- Hanya dengan izin pemilik untuk deploy itu, dan di luar jendela EOD **18:45** sampai sekitar 21:30 WIB pada hari bursa.
 - Urutan: `git status` di VPS harus bersih (kalau tidak: berhenti dan laporkan) → backup `~/vg-src-before-<nama>` →
   `git merge --ff-only origin/main` → `python -m py_compile` + `pytest` → `sudo systemctl restart vg-web` hanya bila kode web
   berubah → cek `/healthz` dan halaman yang berubah.

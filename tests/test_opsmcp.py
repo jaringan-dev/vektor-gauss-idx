@@ -190,9 +190,9 @@ def test_feed_and_eod_actions_are_refused_while_the_eod_runs_even_after_the_code
     assert ran == []
 
 
-def test_the_eod_window_is_1915_to_2130_jakarta_time():
+def test_the_eod_window_is_1845_to_2130_jakarta_time():
     at = lambda h, m: datetime(2026, 11, 16, h, m, tzinfo=opsmcp.WIB)
-    assert [opsmcp.in_eod_window(at(*t)) for t in ((19, 14), (19, 15), (21, 29), (21, 30))] == [False, True, True, False]
+    assert [opsmcp.in_eod_window(at(*t)) for t in ((18, 44), (18, 45), (21, 29), (21, 30))] == [False, True, True, False]
 
 
 def test_the_lock_check_sees_a_held_lock_and_never_creates_the_file(tmp_path):

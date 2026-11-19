@@ -78,6 +78,6 @@ def test_the_app_folder_fact_reads_git_status_and_ignores_known_server_files(tmp
 
 def test_agents_md_states_the_rules_that_were_broken():
     text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
-    for needle in ("Never edit files in `~/vektor-gauss`", "git merge --ff-only", "19:15", "broker-illiquid", "at the same time",
+    for needle in ("Never edit files in `~/vektor-gauss`", "git merge --ff-only", "18:45", "broker-illiquid", "at the same time",
                    "pytest", "plain", "Not tested", "/home/ubuntu/vg-scratch"):
         assert needle in text, needle

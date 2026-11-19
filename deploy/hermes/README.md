@@ -21,7 +21,7 @@ Telegram (bot project) -> Hermes gateway (user Linux `hermes`)
 
 ## Pemasangan
 
-Kerjakan di luar jendela EOD (19:15-21:30 WIB).
+Kerjakan di luar jendela EOD (18:45-21:30 WIB).
 
 1. Aplikasi (user `ubuntu`): deploy kode, lalu `.venv/bin/pip install -e ".[web,ops]"`.
 2. Role baca-saja: jalankan ulang `scripts/provision_vps.sh` (membuat `vg_ro`, kata sandi di `~/.vg_ro_dbpass`), lalu tambahkan ke

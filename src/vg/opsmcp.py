@@ -43,7 +43,7 @@ CODE_TTL = 300                   # seconds a confirmation code lives
 CODE_TRIES = 3                   # wrong codes before the request is dropped
 REQUEST_GAP = 20                 # seconds between two code requests (a looping model must not flood the chat)
 EOD_LOCK = Path("/tmp/vg-eod.lock")
-EOD_WINDOW = (dtime(19, 15), dtime(21, 30))
+EOD_WINDOW = (dtime(18, 45), dtime(21, 30))
 SQL_ROWS = 200
 SQL_TIMEOUT_MS = 15000
 LOGS = {"eod": "eod.log", "status": "status.log", "weekly": "weekly.log", "deep_backfill": "deep_backfill.log"}
@@ -161,7 +161,7 @@ def _not_during_eod() -> str | None:
 
 def _not_in_window() -> str | None:
     if in_eod_window():
-        return "Ditolak pada jendela EOD 19:15-21:30 WIB; coba lagi setelah itu."
+        return "Ditolak pada jendela EOD 18:45-21:30 WIB; coba lagi setelah itu."
     return _not_during_eod()
 
 
@@ -302,7 +302,7 @@ def sistem() -> str:
 
     now = datetime.now(WIB)
     lines = [f"waktu: {now:%Y-%m-%d %H:%M} WIB ({'hari bursa' if now.weekday() < 5 and now.date() not in tradeflow.non_trading_days() else 'bukan hari bursa'})",
-             f"EOD sedang berjalan: {'ya' if eod_running() else 'tidak'}; jendela EOD (19:15-21:30): {'ya' if in_eod_window(now) else 'tidak'}"]
+             f"EOD sedang berjalan: {'ya' if eod_running() else 'tidak'}; jendela EOD (18:45-21:30): {'ya' if in_eod_window(now) else 'tidak'}"]
     try:
         mem = dict(ln.split(":", 1) for ln in Path("/proc/meminfo").read_text().splitlines() if ":" in ln)
         gb = lambda k: int(mem[k].split()[0]) / 1_048_576
