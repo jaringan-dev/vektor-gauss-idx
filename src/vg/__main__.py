@@ -346,6 +346,12 @@ def build_parser() -> argparse.ArgumentParser:
     rtr.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
     rtr.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (shown on /retail-flow)")
 
+    rsm = sub.add_parser("research-smc",
+                         help="does foreign flow add information over SMC-style price patterns? (rules frozen in PRAREGISTRASI-UJI-SMC-DRAF.md); stored rows only")
+    rsm.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
+    rsm.add_argument("--sensitivity", action="store_true", help="also run the frozen sensitivity variants (window, gap, flow bucket); slower")
+    rsm.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (smc_flow_research_v1)")
+
     cf = sub.add_parser("compare-flow",
                         help="can the running-trade recorder replace done-details? buy share per stock-day, complete days only (read-only)")
     cf.add_argument("--since", type=date.fromisoformat, default=None, help="first session (default: 30 days back)")
@@ -1207,6 +1213,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.save:
             _rr.save_snapshot(result)
             print(f"saved to analysis_snapshot ({_rr.SNAPSHOT_NAME}; dashboard: /retail-flow)")
+        return 0
+
+    if args.cmd == "research-smc":
+        from . import smc_research as _sm
+
+        result = _sm.run(reps=args.reps, sensitivity=args.sensitivity)
+        print(_sm.format_text(result))
+        if args.save:
+            _sm.save_snapshot(result)
+            print(f"saved to analysis_snapshot ({_sm.SNAPSHOT_NAME})")
         return 0
 
     if args.cmd == "research":
