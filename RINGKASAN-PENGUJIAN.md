@@ -1,4 +1,4 @@
-# Ringkasan pengujian (rujukan tunggal), per 19 Nov 2026
+# Ringkasan pengujian (rujukan tunggal), per 20 Nov 2026
 
 Berkas ini hanya **merangkum dan menunjuk**. Rujukan lengkap, angka asli, dan keterbatasan ada di berkas ANALISIS dan PRAREGISTRASI yang disebut di tiap baris.
 Angka bagian A dibaca ulang dari berkas ANALISIS asalnya; bagian B dikutip dari catatan dan commit lama dan **tidak dihitung ulang** di sini.
@@ -28,6 +28,7 @@ Satu hasil negatif hanya berarti **formula yang dibekukan itu** tidak lolos, buk
 | Analisis pihak ketiga (Stockbit, Namora Quant, skripsi UGM, validasi) | Catatan deskriptif | `ANALISIS-STOCKBIT.md`, `ANALISIS-NAMORA-QUANT.md`, `ANALISIS-SKRIPSI-UGM-SENTIMEN.md`, `ANALISIS-VALIDASI.md` |
 | Inferensi edge dan riset harian | Dasar label pola di situs | `src/vg/edge_inference.py`, `src/vg/research.py`, snapshot `edge_inference_v1`, `research_v1` |
 | Jumlah pemegang saham (uji) | **Beku 20 Nov 2026** (aturan di `CHECKPOINT.md`, bagian 2026-11-20; draf `ee4be3a`). Belum dijalankan: menunggu backfill LBRE selesai (16 dari 41 bulan per 20 Nov) dan laporan coverage | `PRAREGISTRASI-PEMEGANG-SAHAM-DRAF.md`, `src/vg/holders_research.py` |
+| Tanda akumulasi di saham uptrend (>= 2 tanda vs 0 tanda; 5 dan 20 sesi, Holm) — dihitung 20 Nov 2026, berbeda dari baris lain di bagian ini | **Tidak didukung.** 5 sesi: D -0,24% [-0,77%, +0,30%] pengembangan, -0,46% di luar sampel. 20 sesi: D -1,05% [-2,93%, +0,75%] dan -0,83%. Kedua lengan net negatif; semua sekunder dan sensitivitas tidak lolos | `PRAREGISTRASI-UJI-AKUMULASI-UPTREND-DRAF.md` (`1a5d8a8`), `src/vg/uptrend_research.py`, `ANALISIS-AKUMULASI-UPTREND.md`, snapshot `uptrend_edge_research_v1` (kode `26b457a`) |
 
 ## C. Sedang berjalan atau terjadwal
 
