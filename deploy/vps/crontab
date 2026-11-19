@@ -19,6 +19,12 @@ VG_HOME=/home/ubuntu/vektor-gauss
 # 00:10 K7 deep broker backfill (after the feed's quota reset), time-limited by the script itself
 10 0 * * *    /bin/bash $VG_HOME/scripts/deep_backfill.sh >> /home/ubuntu/deep_backfill.log 2>&1
 
+# --- Forward test of the foreign-houses entry area at 20 sessions (PRAREGISTRASI-UJI-ASING-20HARI-DRAF.md): interim reports (NOT decisions), 22:00 on the
+# last day of Feb, May, Aug and Nov 2027. Dated lines repeat yearly in cron, so scripts/foreign20_report.sh itself only runs in 2027. Reads stored rows only.
+0 22 28 2 *   /bin/bash $VG_HOME/scripts/foreign20_report.sh >> /home/ubuntu/foreign20_report.log 2>&1
+0 22 31 5 *   /bin/bash $VG_HOME/scripts/foreign20_report.sh >> /home/ubuntu/foreign20_report.log 2>&1
+0 22 31 8 *   /bin/bash $VG_HOME/scripts/foreign20_report.sh >> /home/ubuntu/foreign20_report.log 2>&1
+0 22 30 11 *  /bin/bash $VG_HOME/scripts/foreign20_report.sh >> /home/ubuntu/foreign20_report.log 2>&1
 # --- Agenda reminders to Telegram (AGENDA-VPS.md). Dated lines: cron repeats them yearly, so ignore next year's / delete after the date. ---
 0 9 14 11 *   /bin/bash $VG_HOME/scripts/remind.sh "Sabtu: simpan salinan backup.key di luar PC dan VPS, putar key arjum, hapus vektorgauss.pem dari OneDrive Desktop (butir 5, 6, 10)" >> /home/ubuntu/remind.log 2>&1
 5 8 16 11 *   /bin/bash $VG_HOME/scripts/remind.sh "Senin: backup mingguan jatuh tempo hari ini. Cek hasil backup dan uji restore, pantau memori setelah beban berat hari Minggu (butir 7, 9)" >> /home/ubuntu/remind.log 2>&1
