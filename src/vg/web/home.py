@@ -42,7 +42,7 @@ SORTS = {"ticker": ("ticker", "asc"), "price": ("price_raw", "desc"), "change": 
          "bpi5d": ("bpi5d_raw", "desc"), "evidence": ("evidence_raw", "desc"), "overlap": ("overlap_raw", "desc"),
          "aggr": ("aggr_raw", "desc"), "signals": ("n_tags", "desc")}
 # The quick pills, in the order they are drawn. `acc` stays a valid address (the Total-accumulation card links to it) but has no pill.
-VIEWS = (("acc", "Accumulation"), ("agree", "Most agreement"), ("warn", "Warnings"), ("surge", "Volume surge"),
+VIEWS = (("acc", "Accumulation"), ("agree", "Tanda akumulasi sepakat"), ("warn", "Warnings"), ("surge", "Volume surge"),
          ("net", "Broker net buy"), ("top", "Top Accumulation"), ("haka", "Haka Dominant"), ("wash", "Wash Alert"))
 PILL_VIEWS = ("agree", "warn", "top", "haka", "wash")
 HAKA_DOMINANT = 0.55      # buyers lifted the offer on at least 55% of the volume whose aggressor is known
@@ -211,12 +211,12 @@ def eod_card(raw: dict, scored_today: bool) -> dict:
 
 # The four boxes above the table, in the order drawn (one per KPI tile above them): key, title, what the line under a ticker shows.
 # The two retail-flow boxes after them come from retailflow.py (`v["retail"]`), not from these rows.
-CLUSTERS = (("agree", "Most agreement"), ("warn", "Warnings"), ("surge", "Volume surge"), ("net", "Broker net buy"))
+CLUSTERS = (("agree", "Tanda akumulasi sepakat"), ("warn", "Warnings"), ("surge", "Volume surge"), ("net", "Broker net buy"))
 
 
 def clusters(rows: list[dict], n: int = CLUSTER_MAX) -> dict:
     """The four short lists above the table, each the top `n` of a filter the table can show in full (?view=<key>).
-    Most agreement: more agreeing signs first, then the stronger five-session BPI. Warnings: the strongest five-session SELLING
+    Tanda akumulasi sepakat: more agreeing signs first, then the stronger five-session BPI. Warnings: the strongest five-session SELLING
     first, then by traded value. Volume surge: the biggest multiple of the usual value first. Broker net buy: the biggest net as a
     share of the stock's traded value first."""
     picks = {
@@ -352,7 +352,7 @@ def sort_link(p: dict, key: str) -> dict:
 PILL_TITLES = {
     "All": "Every stock with a pattern or a score; clears the filters.",
     "Liquid Only": "Stocks that traded more than Rp5 billion on the day (about 200).",
-    "Most agreement": "At least 3 accumulation signs agree and nothing warns against them. Not a tested signal.",
+    "Tanda akumulasi sepakat": "At least 3 accumulation signs agree and nothing warns against them. Not a tested signal.",
     "Warnings": "Wash, a crossing day, or selling concentrated over 5 sessions: read the broker numbers with care.",
     "Top Accumulation": "Stocks with an accumulation pattern and no negative BPI; stocks without a score come last.",
     "Haka Dominant": "Buyers lifted the offer on at least 55% of the volume whose aggressor is known (needs order-flow data).",
