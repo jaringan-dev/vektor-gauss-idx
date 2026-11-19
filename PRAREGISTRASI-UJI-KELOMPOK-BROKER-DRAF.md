@@ -1,0 +1,43 @@
+# Pra-registrasi (DRAF): apakah harga terhadap biaya modal kelompok broker (asing, institusi lokal, retail) menandai area harga masuk yang lebih baik?
+
+Tanggal draf: 19 Nov 2026. Status: **draf; aturan menjadi beku oleh commit yang memuat berkas ini** (dengan izin pemilik). Return fitur kelompok baru dihitung sesudahnya, dan hash commit pembeku dicatat di hasil (`ANALISIS-KELOMPOK-BROKER.md`). Uji ini retrospektif: bukan dasar sinyal. Indikator area di grafik halaman saham hanya muncul bila syarat "layak ditampilkan" di bawah terpenuhi; selain itu halaman tetap menulis catatan di bawah grafik (sudah ada sejak `662dca9`).
+Istilah di situs (disetujui pemilik, selaras `AGENTS.md` bagian 5): "area harga acuan masuk" (pita biaya kelompok), "level target historis", "level stop historis"; tidak memakai "beli aman" atau kata saran lain.
+
+## Latar dan batas pertanyaan
+- Uji zona (`ANALISIS-ZONA-EDGE.md`, aturan beku `f029b5a`) menemukan bahwa pita biaya lima pembeli terbesar (semua kelompok digabung) dan VWAP tidak menandai masuk yang lebih baik (D = -0,46% pada pengembangan), dan bahwa stop/target dari riwayat harga saham tidak menambah apa pun dibanding hold (S1). Uji ini bertanya apakah **memisahkan pembeli menurut kelompok** mengubah gambarannya: foreign (asing), retail, dan lokal lain (institusi lokal dan rumah broker lain).
+- **Bertahap, sengaja.** Uji ini hanya menguji **area masuk** (pita biaya per kelompok). Area target dan stop dari data kelompok baru **dirancang dan diuji di pra-registrasi terpisah, hanya jika ada kelompok yang lolos di sini**: tanpa area masuk yang terbukti, target dan stop tidak punya titik acuan, dan uji sebelumnya sudah menunjukkan bahwa exit mekanis tidak menolong sendirian. Jika tidak ada kelompok yang lolos, halaman tidak menggambar apa pun dan hanya memuat catatan di bawah grafik.
+
+## Yang sudah dilihat sebelum pembekuan (diungkap)
+- Hasil uji zona (di atas), kalibrasi zona, uji BPI 8 Nov (kuintil atas tidak lebih baik dari bawah), uji SMC x aliran asing (`ANALISIS-SMC-FLOW.md`: tidak didukung), uji retail flow 17 Nov (klaim kontrarian tidak didukung). **Tidak ada return dari fitur kelompok di bawah yang sudah dihitung.**
+- Hitungan jumlah saja (SELECT di VPS, 19 Nov 2026): hari-saham likuid (definisi di bawah) 2023-01-02..2026-11-18: 177.069 (127.337 pengembangan, 49.732 di luar sampel); 170.800 (96%) punya tangga pembeli kotor (`broker_levels`, sisi B) pada hari itu. Tabel broker **lengkap** (`broker_flows_full`) untuk saham likuid baru ada di 2026 (7.478 dari 49.732 hari-saham likuid 2026) dan hampir tidak ada di 2023-2025 (0, 5 dan 1 hari-saham di 2023, 2024, 2025: tabel itu pada periode tersebut memuat saham yang kurang likuid). Karena itu uji memakai **tangga top 25 per sisi**, bukan tabel lengkap, dan ukuran kelompok adalah **batas bawah** (lihat keterbatasan).
+
+## Definisi (beku)
+Semua dari tabel tersimpan (`price_bars`, `price_adj`, `broker_levels`, `tickers`, `corp_actions`, `index_bars`, `market_breadth2`); tanpa panggilan feed.
+- **Harga, populasi, return, kontrol, periode, statistik**: sama dengan `PRAREGISTRASI-UJI-SMC-DRAF.md` (beku di `4ee08ba`): OHLC x `split_factor`; kejadian yang jendelanya `[t-20, t+H]` memuat ex_date `rights` atau `share_count_change` dikeluarkan; populasi harian = rata-rata nilai transaksi 20 sesi sebelumnya >= Rp5 miliar (`research.LIQUID_VALUE_IDR`); return dan pembanding mengikuti `research.load_series` (selisih terhadap pembanding sel ukuran x likuiditas pada hari yang sama, leave-out tag sendiri, bersih biaya, winsorisasi 1/99, kontrol sektor + perubahan harga 5 hari + kekuatan 20 hari vs IHSG), horizon 5 sesi (utama) dan 20 (sekunder); pengembangan 2023-01-02..2025-12-31, di luar sampel 2026-01-02.. (dengan embargo `research.EMBARGO`). **Dicek saat menulis kode**: bila konvensi entri berbeda dari "VWAP sesi setelah sinyal", dokumen ini diperbarui **sebelum** pembekuan.
+- **Kelompok** (konstanta dari sumbernya, tidak ditulis ulang): **F** = kode di `FOREIGN_BROKERS`; **R** = kode di `RETAIL_BROKERS`; **L** = semua kode broker lain ("institusi lokal dan lainnya"). Pengelompokan menurut **rumah broker**, bukan nasabah akhir; "institusi" adalah perkiraan.
+- **Pada hari t, untuk kelompok G, dari 10 sesi sampai t** (>= 5 sesi bertangga; tanpa itu kelompok tak punya nilai hari itu):
+  - `B_G` = jumlah nilai beli kotor broker kelompok G yang ada di tangga pembeli (top 25) pada sesi-sesi itu.
+  - `cost_G` = `B_G` dibagi jumlah saham yang mereka beli (nilai / (harga rata-rata x `split_factor`)): harga rata-rata beli tertimbang nilai, disesuaikan split.
+  - `share_G` = `B_G` dibagi jumlah nilai transaksi total (`price_bars.value`) 10 sesi.
+- **Kelompok "pembeli utama"**: `share_G` termasuk tersil tertinggi (tersil 3) di antara populasi harian pada hari t. (Tersil, bukan ambang angka, agar tidak ada angka yang bisa disetel.)
+- **Area masuk per kelompok**: tag `G-AT` = G pembeli utama **dan** `close_t <= cost_G` (di dalam atau di bawah pita biaya G); tag `G-ABOVE` = G pembeli utama **dan** `close_t > cost_G`.
+
+## Hipotesis primer (tiga, satu per kelompok, koreksi Holm pada alfa keluarga 0,05)
+**H-G (G = F, R, L)**: pada kejadian "G pembeli utama", horizon 5 sesi, **D_G = (selisih return bersih rata-rata `G-AT`) - (selisih return bersih rata-rata `G-ABOVE`) > 0**, setelah kontrol dan biaya di atas.
+- Interval 95% D_G lewat bootstrap blok berpasangan per hari (`smc_research.paired_diff` / `research.block_bootstrap`), galat terklaster saham x waktu (`research.two_way`) dilaporkan per lengan.
+- **Area masuk kelompok G didukung (retrospektif)** bila: batas bawah interval D_G pada pengembangan > 0, **dan** D_G di luar sampel > 0 dengan p satu sisi di bawah ambang Holm (urutkan ketiga p satu sisi; ambang 0,05/3, 0,05/2, 0,05/1), **dan** blok efektif tiap lengan >= `MIN_EFF_BLOCKS` di kedua periode. **Tidak didukung** bila interval pengembangan memuat 0. Selain itu: **sebagian**.
+- **Layak ditampilkan sebagai indikator di grafik** hanya bila, tambahan di atas, batas bawah interval selisih bersih lengan `G-AT` (terhadap pembanding) > `HURDLE_NET` (0,5%) pada pengembangan **dan** titik estimasinya > 0 di luar sampel. Bila tidak, area tidak digambar dan catatan di bawah grafik menyebut hasil uji (tanggal, D, kelompok).
+
+## Uji sekunder (eksploratif, tanpa lulus/gagal; q-value BH, ambang `Q_MAX`)
+- S1: H-G pada horizon 20.
+- S2: lengan "pembeli utama" saja dibanding semua saham (apakah kelompok yang membeli banyak sudah membawa selisih, tanpa pita).
+- S3: sisi cermin (kelompok G penjual utama berdasar tangga sisi S, close di atas atau di bawah biaya jual rata-rata), D_G' dengan tanda dibalik.
+- S4: H-G dibatasi ke saham yang tangga pembelinya lengkap >= 8 dari 10 sesi.
+- S5: replikasi H-G pada **2026 saja** dengan tabel broker lengkap (`broker_flows_full`) untuk saham likuid yang tersedia; dilaporkan apa adanya, kemungkinan "too little data".
+- Sensitivitas (dilaporkan, bukan dipilih): jendela 5 dan 20 sesi; kuintil teratas ganti tersil; 3 dan 10 broker teratas sebagai ganti semua broker di tangga untuk `cost_G`. Tidak ada varian yang menggantikan definisi beku.
+
+## Keterbatasan (dinyatakan sebelum hasil)
+Tangga hanya top 25 per sisi: `B_G` dan `share_G` adalah batas bawah dan bisa bias ke kelompok yang cenderung masuk top 25 (rumah besar); kelompok "L" gabungan sangat beragam; pengelompokan menurut rumah broker, bukan nasabah (retail dan institusi bercampur di rumah yang sama); hari crossing mendistorsi (`day_value` termasuk papan nego); bias penyintas; rights dikeluarkan bukan disesuaikan; sektor = klasifikasi sekarang; riwayat hanya sejak 2023 (satu rezim utama); tiga hipotesis dan sekitar lima sekunder: koreksi Holm dan BH mengurangi tetapi tidak menghapus risiko temuan palsu; hasil retrospektif dan bukan saran. Hasil negatif tidak membuktikan bahwa tidak ada formula lain, hanya bahwa formula beku ini tidak lolos.
+
+## Proses
+1. Commit berkas ini (dengan izin pemilik) = pembekuan. 2. Kode `group_research.py` + test (data sintetis, tanpa look-ahead, hand-checkable), tanpa mengubah aturan di atas; ikut pola `smc_research.py` (tag lewat SQL, `diff_report`). 3. Satu run penuh `--reps 2000 --save`, simpan JSON keluaran (snapshot `group_edge_research_v1`). 4. Tulis hasil apa adanya (termasuk negatif) di `ANALISIS-KELOMPOK-BROKER.md` dengan hash commit pembeku. 5. Halaman saham membaca snapshot: garis area per kelompok hanya digambar bila syarat "layak ditampilkan" terpenuhi (mekanisme gating yang sama dengan `zones_research.evidence`), jika tidak catatan di bawah grafik. 6. Area target dan stop: pra-registrasi terpisah, hanya bila ada kelompok yang lolos.
