@@ -719,6 +719,17 @@ CREATE INDEX IF NOT EXISTS idx_trade_tape_ticker ON trade_tape (ticker, id);
 
 -- Research only (`vg research-patterns`, src/vg/pattern_research.py): every stock-day on which a home-screen badge (web/patterns.py)
 -- WOULD have been drawn, over the whole price history. Rebuilt whole on every run; nothing reads it for signals. Labels are P-*, not tags.
+-- Tag rows of the uptrend x accumulation-signs test (`vg research-uptrend`), rebuilt on every run. One row per variant, horizon (the
+-- rights exclusion depends on it), day, stock and tag.
+CREATE UNLOGGED TABLE IF NOT EXISTS uptrend_events (
+    variant      TEXT NOT NULL,
+    h            SMALLINT NOT NULL,
+    session_date DATE NOT NULL,
+    ticker       TEXT NOT NULL,
+    tag          TEXT NOT NULL,
+    PRIMARY KEY (variant, h, session_date, ticker, tag)
+);
+
 CREATE UNLOGGED TABLE IF NOT EXISTS pattern_events (
     session_date DATE NOT NULL,
     ticker       TEXT NOT NULL,

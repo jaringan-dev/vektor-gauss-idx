@@ -242,6 +242,15 @@ def build_parser() -> argparse.ArgumentParser:
     gr.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (group_edge_research_v1)")
     gr.add_argument("--json", action="store_true", help="print the full result as JSON after the text")
 
+    ur = sub.add_parser("research-uptrend", help="pre-registered test: among stocks in an uptrend, do the screener's accumulation signs add anything? "
+                                                 "(rules frozen in PRAREGISTRASI-UJI-AKUMULASI-UPTREND-DRAF.md; stored rows only, no feed call)")
+    ur.add_argument("--counts", action="store_true", help="only rebuild the tag rows and print the rows per arm (reads no return)")
+    ur.add_argument("--no-rebuild", action="store_true", help="measure the tag rows already in uptrend_events")
+    ur.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
+    ur.add_argument("--sensitivity", action="store_true", help="also report the pre-registered sensitivity variants")
+    ur.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (uptrend_edge_research_v1)")
+    ur.add_argument("--json", action="store_true", help="print the full result as JSON after the text")
+
     zr = sub.add_parser("research-zones", help="pre-registered test of the price zones: does the cost band separate outcomes, do the trades pay? (rules frozen in PRAREGISTRASI-UJI-ZONA-DRAF.md)")
     zr.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
     zr.add_argument("--max-tickers", type=int, default=None, help="only the first N stocks by ticker (a quick look, NOT the frozen test)")
@@ -1027,6 +1036,23 @@ def main(argv: list[str] | None = None) -> int:
         if args.save:
             group_research.save_snapshot(res)
             print("saved: analysis_snapshot group_edge_research_v1")
+        return 0
+
+    if args.cmd == "research-uptrend":
+        import json as _json
+
+        from . import uptrend_research as _ur
+
+        if args.counts:
+            print(_ur.format_counts(_ur.build()))
+            return 0
+        res = _ur.run(args.reps, sensitivity=args.sensitivity, rebuild=not args.no_rebuild)
+        print(_ur.format_text(res))
+        if args.json:
+            print(_json.dumps(res, default=str))
+        if args.save:
+            _ur.save_snapshot(res)
+            print(f"saved: analysis_snapshot {_ur.SNAPSHOT_NAME}")
         return 0
 
     if args.cmd == "research-zones":
