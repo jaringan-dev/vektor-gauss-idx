@@ -40,5 +40,25 @@ Tanggal: 19 Nov 2026. Status: catatan bacaan, **bukan** hasil uji dan bukan dasa
 - Ide yang mungkin berguna kelak, **belum dikerjakan dan belum diuji**: frekuensi hari volume abnormal per tahun dengan ambang tertulis; skor Z''/Springate dari data fundamental (keduanya hanya deskriptif).
 - Petunjuk literatur (belum dibaca): Rasyid et al. 2025 (random forest, fitur fundamental/teknikal/bandarmologi), dikutip artikel ini.
 
+## Hasil uji pada data VG (19 Nov 2026)
+Aturan dibekukan sebelum hubungan skor-volatilitas dihitung: `PRAREGISTRASI-UJI-ARTIKEL-UBS-DRAF.md`, commit `8c06eb5`. Data: `price_bars`/`price_adj`/`tickers` (ekspor 1.203.620 baris, 2020-2025, sha256 `8f84d15c...`), nol panggilan feed, hanya `SELECT`. Skrip Python murni di scratchpad sesi (bukan repo); keluaran identik pada dua kali jalan (seed tetap). Uji-diri OLS/klaster/bootstrap pada data sintetik lulus; EMTK 2021 dicocokkan dengan SQL independen (13 hari VA dari 247 = 5,2632%; volatilitas 53,9482; sama persis).
+Skor = % hari dengan volume > 5x median 20 sesi sebelumnya atau |return| > 3 simpangan baku 20 sesi sebelumnya (definisi saya; artikel tidak mendefinisikannya). Populasi U = 2.451 saham-tahun, 743 saham, yang lolos filter likuiditas.
+
+**Hipotesis primer (skor tahun t -> volatilitas t+1, dengan kontrol): TIDAK DIDUKUNG menurut aturan beku.**
+- Pengembangan (t = 2020-2023, n = 1.509, 591 saham): b = 0,238 (galat terklaster 0,140), p = 0,089, bootstrap 95% [-0,043; 0,525] memuat 0.
+- Di luar sampel (t = 2024, n = 390): b = 0,681, p satu sisi = 0,0036, bootstrap [0,187; 1,196]. Positif, tetapi satu tahun saja dan tidak mengubah vonis pengembangan.
+- Sensitivitas (pengembangan): semua p antara 0,06 dan 0,79; q BH >= 0,19, tidak ada yang bermakna. Di luar sampel semua varian berbasis volume positif (p < 0,01), varian hanya-harga-ekstrem tidak (p = 0,72).
+
+**Uji sekunder (deskriptif)**
+- T1 replikasi 17 emiten artikel (N = 68, tahun sama): b = 0,881, R2 = 0,053, r = 0,23 (artikel: 2,643; 0,200; 0,447). Galat baku biasa p = 0,058; terklaster per saham p = 0,139. Kekuatan hubungan artikel tidak terpulihkan dengan definisi ini (definisi skor artikel tidak diketahui, jadi ini bukan bukti kesalahan hitung artikel).
+- T2 sirkularitas (U, tahun sama): korelasi skor-volatilitas 0,50; tanpa hari harga ekstrem 0,37 (rasio 0,74): tidak mekanis menurut aturan 50%. Hanya-volume 0,51, hanya-harga-ekstrem 0,23. Hubungan sezaman terutama dibawa oleh lonjakan volume. (Pada 17 emiten: hanya-volume 0,20, hanya-harga 0,43; sampel kecil.)
+- T3 dalam-saham (efek tetap): U kemiringan 1,31, p terklaster 5,7e-17, p permutasi 0,0005 (tahun dengan lebih banyak hari anomali berbeda volatilitasnya pada tahun yang sama). 17 emiten: 0,63, p 0,33, permutasi 0,28.
+- T5 sektor: korelasi sezaman 0,41-0,66 di semua sektor; **Teknologi terendah (0,33)**, bukan lebih tinggi. H-P pada Teknologi saja: n = 62, 30 saham, b = -0,28, p = 0,70, interval [-1,85; 0,96] (terlalu kecil untuk menyimpulkan).
+
+**Arti:** di data kita, hari-hari volume atau harga anomali memang berjalan bersama volatilitas pada tahun yang sama, di semua sektor dan bukan khas Teknologi; itu bukan bukti manipulasi dan bukan bukti bahwa skor memprediksi volatilitas tahun berikutnya (setelah volatilitas tahun ini dikendalikan, tidak lolos di pengembangan, positif hanya pada 2024). Tidak ada return, biaya, atau uji ke depan yang diuji: **bukan sinyal**, tetap **Not tested**.
+**Keterbatasan:** bias penyintas (saham delisting tidak ada di VG), sektor = klasifikasi sekarang, rights issue tidak disesuaikan, definisi VA/HE dan ambang 5x/3 sigma adalah asumsi saya (sensitivitas dilaporkan), "valid" untuk tahun t+1 hanya mensyaratkan >= 150 return (tidak ada filter likuiditas tahun itu; penafsiran atas teks aturan), uji-uji sekunder tidak dikoreksi untuk banyak uji.
+
+**Temuan sumber (Langkah 0):** halaman Naim dkk. 2021 tidak memuat definisi volume abnormal/harga ekstrem/volatilitas (metode di PDF, tidak diunduh); halaman Rasyid 2025 dan DOAJ Wijaya 2024 diblokir (403), isinya tidak terverifikasi. DOI `10.15575/jim.v4i2.30422` di artikel terbukti milik artikel kehutanan Sukmayana 2023 (halaman dibuka), jadi salah untuk Wijaya; DOI Wijaya yang benar menurut hasil pencarian (belum dibuka): `10.24123/mabis.v23i2.808`.
+
 ## Belum diketahui
-Definisi operasional VA/HE dan volatilitas, daftar 17 emiten, acuan "kebangkrutan sebenarnya", penyesuaian split pada data harga.
+Definisi operasional VA/HE pada artikel (volatilitas kemungkinan simpangan baku return harian dianualkan: marginalnya cocok pada 17 emiten, termasuk minimum 0,0), acuan "kebangkrutan sebenarnya", dan penyesuaian split pada data harga artikel.
