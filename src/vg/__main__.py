@@ -231,6 +231,13 @@ def build_parser() -> argparse.ArgumentParser:
     ow.add_argument("ticker")
     ow.add_argument("--months", type=int, default=12)
 
+    zr = sub.add_parser("research-zones", help="pre-registered test of the price zones: does the cost band separate outcomes, do the trades pay? (rules frozen in PRAREGISTRASI-UJI-ZONA-DRAF.md)")
+    zr.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
+    zr.add_argument("--max-tickers", type=int, default=None, help="only the first N stocks by ticker (a quick look, NOT the frozen test)")
+    zr.add_argument("--sensitivity", action="store_true", help="also report the pre-registered sensitivity variants")
+    zr.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (zones_edge_research_v1) and print the JSON path-free summary")
+    zr.add_argument("--json", action="store_true", help="print the full result as JSON after the text")
+
     zc = sub.add_parser("zones-check", help="walk-forward calibration of the stock page's price zones (read-only, no feed calls)")
     zc.add_argument("--horizon", type=int, nargs="+", default=None, help="sessions (default: 5 and 10)")
     zc.add_argument("--max-tickers", type=int, default=None, help="only the first N stocks by ticker (a quick look)")
@@ -979,6 +986,20 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {r['month'].isoformat():<10}{_p(r['foreign_pct']):>10}"
                   f"{_p(r['inst_pct']):>10}{_p(r['indiv_pct']):>11}"
                   f"{_p(r['scripless_pct']):>11}{hc:>10}")
+        return 0
+
+    if args.cmd == "research-zones":
+        import json as _json
+
+        from . import zones_research
+
+        res = zones_research.run(args.reps, sensitivity=args.sensitivity, max_tickers=args.max_tickers)
+        print(zones_research.format_text(res))
+        if args.json:
+            print(_json.dumps(res, default=str))
+        if args.save:
+            zones_research.save_snapshot(res)
+            print("saved: analysis_snapshot zones_edge_research_v1")
         return 0
 
     if args.cmd == "zones-check":
