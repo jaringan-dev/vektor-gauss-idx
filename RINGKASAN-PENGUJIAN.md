@@ -27,7 +27,7 @@ Satu hasil negatif hanya berarti **formula yang dibekukan itu** tidak lolos, buk
 | Klaim artikel bandarmologi UBS | Sebagian angkanya tidak bisa direproduksi | `PRAREGISTRASI-UJI-ARTIKEL-UBS-DRAF.md` (`8c06eb5`), `ANALISIS-ARTIKEL-BANDARMOLOGY-UBS.md` |
 | Analisis pihak ketiga (Stockbit, Namora Quant, skripsi UGM, validasi) | Catatan deskriptif | `ANALISIS-STOCKBIT.md`, `ANALISIS-NAMORA-QUANT.md`, `ANALISIS-SKRIPSI-UGM-SENTIMEN.md`, `ANALISIS-VALIDASI.md` |
 | Inferensi edge dan riset harian | Dasar label pola di situs | `src/vg/edge_inference.py`, `src/vg/research.py`, snapshot `edge_inference_v1`, `research_v1` |
-| Jumlah pemegang saham (uji) | Draf; berkas drafnya belum dilacak git | `PRAREGISTRASI-PEMEGANG-SAHAM-DRAF.md`, `src/vg/holders_research.py` |
+| Jumlah pemegang saham (uji) | Draf, belum dibekukan (berkas draf di-commit `ee4be3a`); backfill LBRE belum selesai | `PRAREGISTRASI-PEMEGANG-SAHAM-DRAF.md`, `src/vg/holders_research.py` |
 
 ## C. Sedang berjalan atau terjadwal
 

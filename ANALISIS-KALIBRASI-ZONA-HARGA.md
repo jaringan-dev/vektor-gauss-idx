@@ -37,7 +37,7 @@ liquid   10      low       20%     22.8%  [ 20.0%,  25.8%]       22382   1482  c
 Percobaan awal pada 60 saham pertama (300 replikasi) memberi pola yang sama dengan interval lebih lebar.
 
 ## Bacaan
-- Level tersentuh sedikit LEBIH sering daripada yang tertulis, di semua sel, baik low maupun high; selisih terbesar sekitar 2,3 poin persen.
+- Level tersentuh sedikit LEBIH sering daripada yang tertulis, di semua sel, baik low maupun high; selisih terbesar sekitar 2,3 poin persen pada semua saham dan 2,8 poin pada saham likuid 10 hari (low 10% -> 12,8%, low 20% -> 22,8%; koreksi 19 Nov, angka tabel tidak berubah).
   Contoh: "low 10%" ternyata tersentuh sekitar 12% (semua saham, 5 hari: 11,8%; 10 hari: 12,3%), jadi stop di level itu kena sekitar 1,2 kali lebih sering dari 10%.
 - 11 dari 16 sel ditandai "MORE often than stated" karena sampel besar (22 ribu sampai 227 ribu jendela) membuat interval sempit. Yang masuk interval ("calibrated")
   hanya 5, semuanya horizon 10 hari: semua saham 2 dari 4 (high 50%, low 20%), saham likuid 3 dari 4 (semua kecuali low 10%). Horizon 5 hari: 0 dari 8.
