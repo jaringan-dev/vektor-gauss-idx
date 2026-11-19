@@ -305,9 +305,12 @@ def test_the_page_says_under_the_chart_why_no_area_is_drawn(client, monkeypatch)
     groups = {"known": True, "passed": False, "groups": [], "tested_on": "2026-11-19", "commit": "8139ff3",
               "detail": {"F": {"entry_area": "partial", "d_dev": "+0.66%"}, "R": {"entry_area": "not supported", "d_dev": "-1.36%"},
                          "L": {"entry_area": "not supported", "d_dev": "-0.83%"}}}
-    monkeypatch.setattr(webapp, "_zone_evidence", lambda: {**FAILED, "groups": groups})
+    forward = {"since": "2026-11-20", "commit": "b3be7c0", "needed_blocks": 30, "known": True, "eff_blocks": 4.5, "passed": False}
+    monkeypatch.setattr(webapp, "_zone_evidence", lambda: {**FAILED, "groups": groups, "forward": forward})
     t = inline_assets(client.get("/stock/BBCA").text)
     assert "of broker groups were tested on 2026-11-19" in t and "none passed" in t and "8139ff3" in t
+    assert "forward test of the foreign-houses version at 20 sessions has run since 2026-11-20" in t and "b3be7c0" in t and "(4.5 so far)" in t
+    assert "no verdict before 30 effective blocks" in t
     assert "foreign houses: partial (+0.66% in development)" in t and "domestic retail houses: not supported (-1.36% in development)" in t
     assert "have not been tested yet" not in t
     monkeypatch.setattr(webapp, "_zone_evidence", lambda: PASSED)

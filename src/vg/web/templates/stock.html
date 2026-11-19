@@ -111,6 +111,8 @@
         (rules frozen in {{ v.zone_note.groups.commit }}) and {% if v.zone_note.groups.passed %}some passed{% else %}none passed{% endif %}:
         {% for g, name in [('F', 'foreign houses'), ('R', 'domestic retail houses'), ('L', 'local institutions & others')] %}{% set x = v.zone_note.groups.detail.get(g) %}{% if x %}{{ name }}: {{ x.entry_area }} ({{ x.d_dev }} in development){% if not loop.last %}; {% else %}.{% endif %}{% endif %}{% endfor %}
         {% else %}Versions built on broker groups (foreign, local institutions, retail) have not been tested yet.{% endif %}
+        {% if v.zone_note.forward %}A forward test of the foreign-houses version at 20 sessions has run since {{ v.zone_note.forward.since }} (rules frozen in {{ v.zone_note.forward.commit }});
+        it gives no verdict before {{ v.zone_note.forward.needed_blocks }} effective blocks{% if v.zone_note.forward.known and v.zone_note.forward.eff_blocks is not none %} ({{ v.zone_note.forward.eff_blocks }} so far){% endif %}, so nothing is drawn meanwhile.{% endif %}
         The past price paths stay in the Price zones panel below as a description, marked Not tested.</p>
       {% endif %}
       {% if v.charts.bpi %}

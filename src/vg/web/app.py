@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import engine, group_research, research, retail_research, risk, risk_eval, zones_research
+from .. import engine, foreign20_research, group_research, research, retail_research, risk, risk_eval, zones_research
 from .. import status as sysstatus
 from ..config import CONFIG
 from ..db import connect
@@ -944,6 +944,11 @@ def _zone_evidence() -> dict:
         ev["groups"] = group_research.evidence(*gsnap)
     except Exception:  # noqa: BLE001
         ev["groups"] = {"known": False, "passed": False, "groups": []}
+    try:
+        fsnap, _wall, _hit = _ZONE_CACHE.get_or_compute(("foreign20",), lambda: foreign20_research.load_snapshot() or (None, None))
+        ev["forward"] = foreign20_research.evidence(*fsnap)
+    except Exception:  # noqa: BLE001
+        ev["forward"] = foreign20_research.evidence(None)
     return ev
 
 

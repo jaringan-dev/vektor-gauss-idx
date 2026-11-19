@@ -231,6 +231,11 @@ def build_parser() -> argparse.ArgumentParser:
     ow.add_argument("ticker")
     ow.add_argument("--months", type=int, default=12)
 
+    f20 = sub.add_parser("research-foreign20", help="forward test of the foreign-houses entry area at 20 sessions (signal days from 2026-11-20; rules frozen in PRAREGISTRASI-UJI-ASING-20HARI-DRAF.md)")
+    f20.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
+    f20.add_argument("--save", action="store_true", help="store the report in analysis_snapshot (foreign20_forward_v1)")
+    f20.add_argument("--json", action="store_true", help="print the full result as JSON after the text")
+
     gr = sub.add_parser("research-groups", help="pre-registered test of broker-group entry areas: price vs the cost basis of the main buyer group (rules frozen in PRAREGISTRASI-UJI-KELOMPOK-BROKER-DRAF.md)")
     gr.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
     gr.add_argument("--sensitivity", action="store_true", help="also report the pre-registered sensitivity variants")
@@ -992,6 +997,20 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {r['month'].isoformat():<10}{_p(r['foreign_pct']):>10}"
                   f"{_p(r['inst_pct']):>10}{_p(r['indiv_pct']):>11}"
                   f"{_p(r['scripless_pct']):>11}{hc:>10}")
+        return 0
+
+    if args.cmd == "research-foreign20":
+        import json as _json
+
+        from . import foreign20_research
+
+        res = foreign20_research.run(args.reps)
+        print(foreign20_research.format_text(res))
+        if args.json:
+            print(_json.dumps(res, default=str))
+        if args.save:
+            foreign20_research.save_snapshot(res)
+            print("saved: analysis_snapshot foreign20_forward_v1")
         return 0
 
     if args.cmd == "research-groups":
