@@ -367,7 +367,7 @@ def build(variants: dict[str, Variant] | None = None) -> dict:
         cf = conn.cursor(name="up_flows")
         cf.itersize = 100_000
         cf.execute("SELECT ticker, session_date, broker_code, sum(net_val) FROM broker_flows WHERE session_date BETWEEN %s AND %s "
-                   "GROUP BY 1, 2, 3 ORDER BY 1 COLLATE \"C\", 2", (LOOKBACK_FROM, DATA_UNTIL))
+                   "GROUP BY 1, 2, 3 ORDER BY ticker COLLATE \"C\", session_date", (LOOKBACK_FROM, DATA_UNTIL))
         full = any(v.full for v in variants.values())
         sl, sf = _Stream(_grouped(cl)), _Stream(_grouped(cf))
         sx = None

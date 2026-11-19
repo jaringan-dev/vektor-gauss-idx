@@ -220,3 +220,10 @@ def test_the_cli_command_exists():
 
     with pytest.raises(SystemExit):
         cli.main(["research-uptrend", "--help"])
+
+
+def test_the_streams_are_ordered_by_ticker_in_byte_order_without_positional_collate():
+    import inspect
+
+    src = inspect.getsource(ur.build)
+    assert src.count('COLLATE \\"C\\"') == 4 and "ORDER BY 1 COLLATE" not in src      # Postgres refuses COLLATE on a column number
