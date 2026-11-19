@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import engine, research, retail_research, risk, risk_eval
+from .. import engine, research, retail_research, risk, risk_eval, zones_research
 from .. import status as sysstatus
 from ..config import CONFIG
 from ..db import connect
@@ -927,6 +927,19 @@ def _risk_snapshot():
     return payload, computed
 
 
+_ZONE_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
+
+
+def _zone_evidence() -> dict:
+    """Does a saved pre-registered test allow zone lines on the stock chart? Never raises: no snapshot or a DB error means "not passed"."""
+    try:
+        snap, _wall, _hit = _ZONE_CACHE.get_or_compute(("zones",), lambda: zones_research.load_snapshot() or (None, None))
+    except Exception:  # noqa: BLE001 — table missing / DB down: nothing is drawn and the page says no test has passed
+        return {"known": False, "passed": False}
+    payload, computed = snap
+    return zones_research.evidence(payload, computed)
+
+
 def _rule_cells(r: dict) -> dict:
     return {"stop": fmt.pct_plain(r["stop_pct"], 0), "target": fmt.pct_plain(r["target_pct"], 0),
             "time": fmt.pct_plain(r["time_pct"], 0), "net": fmt.cell(r["net"]), "win": fmt.pct_plain(r["win"], 0)}
@@ -1209,7 +1222,7 @@ def stock_detail(ticker: str, capital: float | None = None, risk_pct: float | No
         except Exception as exc:  # noqa: BLE001
             ctx["rfo"], ctx["rfo_error"] = None, type(exc).__name__
         balance = capital * 1_000_000 if capital and capital > 0 else None
-        ctx["v"] = stockmod.build_view(raw, _track_by_tag(), balance=balance, risk_pct=rp / 100, fee=CONFIG.fee_pct)
+        ctx["v"] = stockmod.build_view(raw, _track_by_tag(), balance=balance, risk_pct=rp / 100, fee=CONFIG.fee_pct, zone_evidence=_zone_evidence())
         ctx["rule_test"] = _rule_test_for([t["code"] for t in ctx["v"]["tags_today"]])
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"

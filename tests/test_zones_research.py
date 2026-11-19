@@ -156,6 +156,18 @@ def test_no_gap_is_not_supported_and_a_gap_with_a_losing_in_arm_is_not_worth_dis
     assert v["band_separates_outcomes"] == "supported" and v["worth_discussing_as_rule"] is False   # the band separates, the rule still loses money
 
 
+def test_evidence_lets_the_lines_through_only_for_a_supported_and_worthwhile_result():
+    days, per = _per_for_verdict(0.02, -0.01)
+    good = zr.evidence(zr.build_report(days, per, reps=200), None)
+    assert good["passed"] is True and good["known"] is True and good["commit"] == zr.RULES_COMMIT
+    days, per = _per_for_verdict(-0.005, -0.02)                           # the band separates, but the in-band arm still loses money
+    assert zr.evidence(zr.build_report(days, per, reps=200), None)["passed"] is False
+    days, per = _per_for_verdict(-0.02, -0.01)                            # in-band WORSE than above: the frozen result of 19 Nov looks like this
+    bad = zr.evidence(zr.build_report(days, per, reps=200), date(2026, 11, 19))
+    assert bad["passed"] is False and bad["tested_on"] == "2026-11-19" and bad["d_dev"].startswith("-") and bad["in_dev"].startswith("-")
+    assert zr.evidence(None) == {"known": False, "passed": False}
+
+
 def test_the_text_report_carries_the_frozen_rules_and_the_caveat():
     days, per = _per_for_verdict(0.01, 0.0)
     txt = zr.format_text(zr.build_report(days, per, reps=100))

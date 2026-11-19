@@ -95,12 +95,20 @@
     {% if v.charts.price %}
     <div class="panel" id="price">
       <h2>Price, last 90 sessions</h2>
-      <p class="note">Candles: hollow = closed above the open, solid = closed below. Dashed lines are the past 10-session {{ term('excursion', 'lows') }} (red) and
-         {{ term('excursion', 'highs') }} (green) of the price zones below, labelled with the share of past windows that reached them. Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
+      <p class="note">Candles: hollow = closed above the open, solid = closed below. {% if v.zone_note.drawn %}Dashed lines are the past 10-session {{ term('excursion', 'lows') }} (red) and
+         {{ term('excursion', 'highs') }} (green) of the price zones below, labelled with the share of past windows that reached them. {% endif %}Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
          Hover a candle for its numbers (with scripts on, the chart has the buttons 1M to All, zoom and drag, and shows the whole history; the plain picture shows the last 90 sessions).
          Prices are adjusted for splits and bonus issues.</p>
       {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price',
          {'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'patterns': '/api/chart/patterns/' ~ ticker}) }}
+      {% if not v.zone_note.drawn %}
+      <p class="wide-note" id="zone-note"><b>No entry, target or stop area is drawn on this chart.</b>
+        {% if v.zone_note.known %}The price-zone rule (entry under the biggest buyers' average price and the regular VWAP, stop and target from the stock's own past paths)
+        was tested on {{ v.zone_note.tested_on }} (rules frozen in {{ v.zone_note.commit }}): trades under that band did {{ v.zone_note.d_dev }} against trades above it
+        in the development years, and the average trade was {{ v.zone_note.in_dev }} after costs, so it did not pass. {% else %}No test of such an area has passed yet. {% endif %}
+        It is left off rather than forced. Versions built on broker groups (foreign, local institutions, retail) have not been tested yet.
+        The past price paths stay in the Price zones panel below as a description, marked Not tested.</p>
+      {% endif %}
       {% if v.charts.bpi %}
       <h3 class="subhead">{{ term('bpi', 'Bandar Power Index') }} per day, under the same candles</h3>
       <p class="note">One bar per session, lined up with the candle above it: green above +10 points (a few houses did the buying),

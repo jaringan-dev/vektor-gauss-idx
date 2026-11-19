@@ -619,7 +619,7 @@ def _level_view(lv) -> dict:
     return {"touched": f"{lv.touched * 100:.0f}%", "price": fmt.price(lv.price), "pct": fmt.pct(lv.pct, 1)}
 
 
-def zones_view(raw: dict, balance: float | None, risk_pct: float, fee: float) -> dict | None:
+def zones_view(raw: dict, balance: float | None, risk_pct: float, fee: float, evidence: dict | None = None) -> dict | None:
     """The 'Price zones' panel: what this stock's own past 5- and 10-session paths did (vg.zones), the regular-board VWAP and the
     cost of the biggest buyers, and where the latest close sits. None when the stock has no usable history at all. Descriptive only:
     nothing here is a forecast, and none of it has been tested as a trading rule."""
@@ -641,7 +641,7 @@ def zones_view(raw: dict, balance: float | None, risk_pct: float, fee: float) ->
     band = zones.entry_zone(cost[10] or cost[5], vwap[10] or vwap[5], ref)
     levels = []
     z10 = zones.zones_for(rows, 10, ref)
-    if z10:
+    if z10 and evidence and evidence.get("passed"):            # lines on the chart ONLY when the saved pre-registered test passed (see ANALISIS-ZONA-EDGE.md)
         levels = ([{"price": lv.price, "label": f"Low {lv.touched * 100:.0f}%", "kind": "stop"} for lv in z10.lows]
                   + [{"price": lv.price, "label": f"High {lv.touched * 100:.0f}%", "kind": "target"} for lv in z10.highs])
     lots = None
@@ -663,7 +663,7 @@ def zones_view(raw: dict, balance: float | None, risk_pct: float, fee: float) ->
 
 
 def build_view(raw: dict, track: dict | None = None, *, balance: float | None = None,
-               risk_pct: float = 0.01, fee: float = risk.DEFAULT_FEE) -> dict:
+               risk_pct: float = 0.01, fee: float = risk.DEFAULT_FEE, zone_evidence: dict | None = None) -> dict:
     """Template context for one stock. `track` maps tag -> forward-test row ({status, n, edge_h5, edge_after_cost})."""
     track = track or {}
     t = raw["ticker"]
@@ -724,7 +724,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
 
     own = [_ownership_row(o) for o in raw["ownership"]]
 
-    zv = zones_view(raw, balance, risk_pct, fee)
+    zv = zones_view(raw, balance, risk_pct, fee, zone_evidence)
 
     groups = group_series(raw)
     charts_view = _build_charts(raw, zv["levels"] if zv else None, groups)
@@ -744,7 +744,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "summary": stock_summary(summary_in), "recent": recent, "history": history, "buyers": buyers,
         "sellers": sellers, "levels_day": raw["levels_day"].isoformat() if raw["levels_day"] else None,
         "ownership": own, "corp": [{"date": c[0].isoformat(), "type": fmt.corp_type_word(c[1]), "ratio": corp_detail(c[1], c[2], c[3]) or "—"} for c in raw["corp"]],
-        "zones": zv,
+        "zones": zv, "zone_note": {**(zone_evidence or {"known": False, "passed": False}), "drawn": bool(zv and zv["levels"])},
         "scoring": scoring_view(raw.get("scoring"), raw["latest"], tags_today, raw.get("scoring_live") or frozenset()),
         "matrix": overlap_matrix(raw["levels"], raw["levels_day"]),
         "edge": edge_card(raw.get("edge"), tags_today_view),

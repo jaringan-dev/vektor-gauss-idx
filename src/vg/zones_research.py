@@ -293,6 +293,32 @@ def save_snapshot(payload: dict) -> None:
             (SNAPSHOT_NAME, json.dumps(payload, default=str)))
 
 
+def load_snapshot() -> tuple[dict, object] | None:
+    """(payload, computed_at) or None when `vg research-zones --save` has never been run."""
+    from .db import connect
+
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT payload, computed_at FROM analysis_snapshot WHERE name = %s", (SNAPSHOT_NAME,))
+        row = cur.fetchone()
+    return (row[0], row[1]) if row else None
+
+
+def evidence(payload: dict | None, computed=None) -> dict:
+    """What the stock page needs to decide whether a zone indicator may be drawn: only a saved test whose frozen decision rule says the
+    cost band separates outcomes ("supported") AND the in-band arm is worth discussing as a rule lets the lines onto the chart.
+    No snapshot, or any other verdict: nothing is drawn and the page says why, with the date and numbers of the last test."""
+    if not payload:
+        return {"known": False, "passed": False}
+    v = (payload.get("primary") or {}).get("verdict") or {}
+    rep = (payload.get("primary") or {}).get("report") or {}
+    d_dev = ((rep.get("dev") or {}).get("d") or {}).get("point")
+    d_in = ((rep.get("dev") or {}).get("a") or {}).get("point")
+    when = computed.date().isoformat() if hasattr(computed, "date") else (str(computed)[:10] if computed else None)
+    return {"known": True, "passed": v.get("band_separates_outcomes") == "supported" and v.get("worth_discussing_as_rule") is True,
+            "verdict": v.get("band_separates_outcomes"), "tested_on": when, "commit": (payload.get("rules") or {}).get("commit"),
+            "d_dev": None if d_dev is None else f"{d_dev * 100:+.2f}%", "in_dev": None if d_in is None else f"{d_in * 100:+.2f}%"}
+
+
 def format_text(result: dict) -> str:
     """Pure. The result as plain text; only numbers that are in `result`."""
     _iv, _pct = smc_research._iv, smc_research._pct      # noqa: SLF001 - the same number formats as the SMC report

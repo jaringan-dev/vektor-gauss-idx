@@ -272,11 +272,39 @@ def _with_charts(raw, n=30):
     return raw
 
 
+PASSED = {"known": True, "passed": True, "verdict": "supported", "tested_on": "2026-11-19", "commit": "f029b5a", "d_dev": "+0.60%", "in_dev": "+1.10%"}
+FAILED = {"known": True, "passed": False, "verdict": "not supported", "tested_on": "2026-11-19", "commit": "f029b5a", "d_dev": "-0.46%", "in_dev": "-1.96%"}
+
+
 def test_view_builds_the_three_charts_and_draws_the_price_zone_levels_on_the_price_chart():
-    v = stockmod.build_view(_with_zones(_with_charts(_raw())), TRACK)
+    v = stockmod.build_view(_with_zones(_with_charts(_raw())), TRACK, zone_evidence=PASSED)
     assert v["charts"]["price"].startswith("<svg") and "Low 10%" in v["charts"]["price"] and "High 50%" in v["charts"]["price"]
     assert [lv["kind"] for lv in v["lwc"]["price_levels"]] == ["stop", "stop", "target", "target"]
     assert v["charts"]["flow"].startswith("<svg") and v["charts"]["band"].startswith("<svg")
+
+
+def test_no_zone_lines_are_drawn_unless_a_saved_test_passed():
+    base = _with_zones(_with_charts(_raw()))
+    for ev in (None, FAILED, {"known": False, "passed": False}):
+        v = stockmod.build_view(base, TRACK, zone_evidence=ev)
+        assert v["lwc"]["price_levels"] == [] and "Low 10%" not in v["charts"]["price"] and v["zone_note"]["drawn"] is False
+        assert v["zones"]["horizons"][1] is not None                       # the descriptive table is still built
+    assert stockmod.build_view(base, TRACK, zone_evidence=PASSED)["zone_note"]["drawn"] is True
+
+
+def test_the_page_says_under_the_chart_why_no_area_is_drawn(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_with_charts(_raw())))
+    monkeypatch.setattr(webapp, "_zone_evidence", lambda: FAILED)
+    raw_html = client.get("/stock/BBCA").text
+    t = inline_assets(raw_html)
+    assert 'id="zone-note"' in t and "No entry, target or stop area is drawn" in t and "-0.46%" in t and "2026-11-19" in t and "f029b5a" in t
+    assert "Dashed lines are the past 10-session" not in t and "data-levels='" not in raw_html        # no lines handed to the interactive chart either
+    monkeypatch.setattr(webapp, "_zone_evidence", lambda: {"known": False, "passed": False})
+    t = inline_assets(client.get("/stock/BBCA").text)
+    assert "No test of such an area has passed yet" in t and "broker groups (foreign, local institutions, retail)" in t
+    monkeypatch.setattr(webapp, "_zone_evidence", lambda: PASSED)
+    t = inline_assets(client.get("/stock/BBCA").text)
+    assert 'id="zone-note"' not in t and "Dashed lines are the past 10-session" in t
 
 
 def test_view_without_chart_data_has_no_charts_instead_of_empty_frames():
