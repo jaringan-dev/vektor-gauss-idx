@@ -231,6 +231,11 @@ def build_parser() -> argparse.ArgumentParser:
     ow.add_argument("ticker")
     ow.add_argument("--months", type=int, default=12)
 
+    zc = sub.add_parser("zones-check", help="walk-forward calibration of the stock page's price zones (read-only, no feed calls)")
+    zc.add_argument("--horizon", type=int, nargs="+", default=None, help="sessions (default: 5 and 10)")
+    zc.add_argument("--max-tickers", type=int, default=None, help="only the first N stocks by ticker (a quick look)")
+    zc.add_argument("--reps", type=int, default=2000, help="bootstrap replicates for the intervals")
+
     rv = sub.add_parser("risk-eval", help="backtest the mechanical stop/target rule per pattern (retrospective)")
     rv.add_argument("--since", type=date.fromisoformat, default=None, help="first signal day (default: all signal_log history)")
     rv.add_argument("--scope", choices=("all", "liquid"), default="all", help="liquid = signals on stocks trading > Rp5B that day")
@@ -974,6 +979,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {r['month'].isoformat():<10}{_p(r['foreign_pct']):>10}"
                   f"{_p(r['inst_pct']):>10}{_p(r['indiv_pct']):>11}"
                   f"{_p(r['scripless_pct']):>11}{hc:>10}")
+        return 0
+
+    if args.cmd == "zones-check":
+        from . import zones, zones_check
+
+        print(zones_check.format_text(zones_check.run(tuple(args.horizon or zones.HORIZONS), args.max_tickers, args.reps)))
         return 0
 
     if args.cmd == "risk-eval":
