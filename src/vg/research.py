@@ -150,6 +150,12 @@ def effective_blocks(counts: list[float], block: int = BLOCK) -> float:
     return sum(1 for c in counts if c > 0) / block
 
 
+def signal_blocks(counts: list[float], block: int = BLOCK) -> int:
+    """Distinct consecutive `block`-day blocks of the calendar (counted from its first day) that hold at least one signal (20 Nov 2026,
+    for monthly signals that bunch on a few days: days / block overstates how many separate periods they cover less than this does)."""
+    return len({i // block for i, c in enumerate(counts) if c > 0})
+
+
 Z95 = 1.959964
 
 
@@ -411,6 +417,7 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
         total_n = sum(n)
         r = {
             "n": int(total_n), "days": sum(1 for x in n if x > 0), "eff_blocks": round(effective_blocks(n, block), 1),
+            "signal_blocks": signal_blocks(n, block),
             "mean_cost": sum(a["cost"]) / total_n,
             "edge_raw": interval(a["raw"], n, block=block, reps=reps),
             "edge_neut": interval(a["neut"], n, block=block, reps=reps),

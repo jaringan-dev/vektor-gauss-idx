@@ -78,13 +78,27 @@ def test_run_refuses_until_the_preregistration_is_frozen(monkeypatch):
         hr.run()
 
 
-def test_run_measures_both_horizons_once_frozen(monkeypatch):
+def test_run_measures_both_horizons_once_frozen_on_in_sample_flag_days_only(monkeypatch):
     calls = []
     monkeypatch.setattr(hr, "PREREGISTRATION_FROZEN", "test-freeze")
     monkeypatch.setattr(research, "run", lambda since, **k: calls.append((since, k["horizon"], k["source"])) or {"results": {}})
-    out = hr.run(reps=10)
-    assert [c[1] for c in calls] == [5, 20] and calls[0][2] == hr.source(5) and calls[1][2] == hr.source(20)
+    with pytest.raises(RuntimeError, match="backfill"):
+        hr.run(reps=10)                                                                 # frozen, but the backfill is not confirmed
+    assert calls == []
+    out = hr.run(backfill_complete=True, reps=10)
+    assert [c[1] for c in calls] == [5, 20] and all(c[0] is None for c in calls)            # no forward window in the in-sample run
+    assert calls[0][2] == hr.source(5, until=hr.IN_SAMPLE_UNTIL) and calls[1][2] == hr.source(20, until=hr.IN_SAMPLE_UNTIL)
+    assert "g.session_date <= DATE '2026-11-20'" in calls[1][2]
     assert out["frozen"] == "test-freeze" and set(out["horizons"]) == {5, 20} and out["q_pass"] == hr.Q_PASS
+
+
+def test_the_freeze_is_recorded():
+    from datetime import date
+
+    assert hr.PREREGISTRATION_FROZEN and "2026-11-20" in hr.PREREGISTRATION_FROZEN
+    assert hr.IN_SAMPLE_UNTIL == date(2026, 11, 20) and hr.FORWARD_SINCE == date(2026, 11, 23)     # Mon after the Fri freeze
+    assert hr.MIN_BLOCKS_H20 == 25
+    assert "g.session_date <=" not in hr.source(5)                                                     # no cut unless asked
 
 
 def test_the_cli_refuses_the_measuring_before_the_freeze_but_not_the_coverage_option(monkeypatch):
@@ -95,6 +109,25 @@ def test_the_cli_refuses_the_measuring_before_the_freeze_but_not_the_coverage_op
         cli.main(["research-holders"])
     monkeypatch.setattr(hr, "coverage", lambda: {"reports_total": 1})
     assert cli.main(["research-holders", "--coverage"]) == 0
+    monkeypatch.setattr(hr, "PREREGISTRATION_FROZEN", "test-freeze")
+    monkeypatch.setattr(research, "run", lambda *a, **k: pytest.fail("research.run must not be reached without --backfill-complete"))
+    with pytest.raises(RuntimeError, match="backfill"):
+        cli.main(["research-holders"])
+
+
+def test_horizon_20_needs_25_blocks_with_a_signal():
+    good = {"strength": "Candidate: x", "q_net": 0.01}
+    assert hr.passes({**good, "signal_blocks": 25}, 20) and hr.data_verdict({**good, "signal_blocks": 25}, 20) is None
+    assert not hr.passes({**good, "signal_blocks": 24}, 20) and hr.data_verdict({**good, "signal_blocks": 24}, 20) == "too little data"
+    assert not hr.passes(good, 20)                                                     # missing count = too little data
+    assert hr.passes(good, 5) and hr.data_verdict(good, 5) is None                     # horizon 5 keeps research's own floor
+
+
+def test_signal_blocks_counts_distinct_calendar_blocks():
+    assert research.signal_blocks([0] * 40, 20) == 0
+    assert research.signal_blocks([1, 1, 1] + [0] * 37, 20) == 1                       # three days in one block = one block
+    assert research.signal_blocks([1] + [0] * 19 + [0] * 19 + [1], 20) == 2            # day 0 and day 39
+    assert research.signal_blocks([0] * 19 + [1, 1], 20) == 2                          # days 19 and 20 straddle a boundary
 
 
 def test_the_pass_rule_needs_a_candidate_verdict_and_the_stricter_q():

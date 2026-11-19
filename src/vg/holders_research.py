@@ -24,7 +24,13 @@ action, merge of registers or change of definition) are left out of every group;
 
 The measuring is `research.py` unchanged, at horizons 5 and 20 sessions (`research.run(horizon=...)`): size x liquidity leave-out
 benchmark, sector + momentum controls, per-signal costs, block bootstrap, two-way clustering, half-year folds, BH q-values. Passing needs
-q_net below Q_PASS (0.05: the 0.10 line split over the two horizons) on top of research.strength().
+q_net below Q_PASS (0.05: the 0.10 line split over the two horizons, owner's decision 20 Nov 2026) on top of research.strength(). At
+horizon 20 a pass also needs at least MIN_BLOCKS_H20 (25) distinct 20-session blocks that contain a signal (owner's decision 20 Nov
+2026): research's MIN_DAYS (150 signal days) is only ~7.5 blocks of 20, and LBRE flags bunch on 10-20 sessions a month. Fewer = "too
+little data", never a pass.
+
+In-sample data = reports whose flag day is on or before IN_SAMPLE_UNTIL (the freeze date). `run` may only be used after the LBRE
+backfill is finished (or its failed months are written down) and `coverage` has been reported (CHECKPOINT.md, 20 Nov 2026).
 
 PROCESS GUARD: `run` refuses until `PREREGISTRATION_FROZEN` is set (by the commit that freezes the rules in CHECKPOINT.md). `coverage`
 reads no returns (it counts reports and flags) and may be used any time. Stored rows only, no feed call.
@@ -49,9 +55,13 @@ REF_DAYS = 90              # calendar days of earlier flag days that make the re
 MIN_REF = 100              # reports the reference needs (else no flag that day)
 PRICE_WINDOW = 20          # sessions of price change, measured to the close BEFORE the flag day
 
-# Set to the commit/date of the freeze in CHECKPOINT.md. While None, `run` refuses (the data has not been opened).
-PREREGISTRATION_FROZEN: str | None = None
-FORWARD_SINCE: date | None = None      # set with the freeze: the first flag day after it (the in-sample period is everything before)
+MIN_BLOCKS_H20 = 25         # horizon 20: distinct 20-session blocks with a signal a pass needs (owner's decision 20 Nov 2026)
+
+# The freeze (CHECKPOINT.md, 2026-11-20; the freezing commit is the one that set this line: `git log -S PREREGISTRATION_FROZEN`).
+# While None, `run` refuses.
+PREREGISTRATION_FROZEN: str | None = "CHECKPOINT.md 2026-11-20"
+IN_SAMPLE_UNTIL = date(2026, 11, 20)   # in-sample = flag days on or before the freeze date
+FORWARD_SINCE = date(2026, 11, 23)     # forward test = flag days from the first session after the freeze (reports announced later)
 
 _LIQ = research.LIQUID_VALUE_IDR
 
@@ -127,16 +137,18 @@ SELECT (SELECT count(*) FROM free_float_monthly) AS reports_total,
 """
 
 
-def source(horizon: int) -> str:
+def source(horizon: int, until: date | None = None) -> str:
     """The rows research.py reads instead of the tag rows: (session_date, ticker, tag, ret2_h5). The return is the stock's own
-    return over `horizon` sessions from the next session's VWAP (`ret2_daily`), supplied under the query's historical name `ret2_h5`."""
+    return over `horizon` sessions from the next session's VWAP (`ret2_daily`), supplied under the query's historical name `ret2_h5`.
+    `until` keeps only flag days on or before that date (the in-sample cut at the freeze)."""
     if horizon not in research.HORIZONS:
         raise ValueError(f"horizon must be one of {sorted(research.HORIZONS)}")
     col = research.HORIZONS[horizon]
+    cut = f" AND g.session_date <= DATE '{until.isoformat()}'" if until is not None else ""
     return f"""(
   SELECT g.session_date, g.ticker, g.tag, r.{col} AS ret2_h5
   FROM ({SIGNALS}) g JOIN ret2_daily r ON r.session_date = g.session_date AND r.ticker = g.ticker
-  WHERE r.{col} IS NOT NULL
+  WHERE r.{col} IS NOT NULL{cut}
 )"""
 
 
@@ -150,21 +162,37 @@ def coverage() -> dict:
         return dict(zip(cols, cur.fetchone(), strict=True))
 
 
-def run(forward_since: date | None = None, *, reps: int = research.REPS, horizons: tuple[int, ...] = HORIZONS) -> dict:
-    """research.run at each horizon: {"horizons": {5: payload, 20: payload}, "frozen": ..., "q_pass": ...}. Refuses before the freeze."""
+def run(*, backfill_complete: bool = False, reps: int = research.REPS, horizons: tuple[int, ...] = HORIZONS) -> dict:
+    """The pre-registered in-sample measuring: research.run at each horizon on flag days up to IN_SAMPLE_UNTIL, with the distinct
+    distinct signal blocks per tag in research's `signal_blocks`. {"horizons": {5: payload, 20: payload}, "frozen": ..., "q_pass": ...}. Refuses before the freeze."""
     if PREREGISTRATION_FROZEN is None:
         raise RuntimeError("the holders test is not frozen (PREREGISTRATION_FROZEN is None): its rules must be committed in CHECKPOINT.md "
                            "before any return is looked at. `coverage()` is allowed; `run()` is not.")
-    since = forward_since or FORWARD_SINCE
-    return {"frozen": PREREGISTRATION_FROZEN, "q_pass": Q_PASS, "tags": list(TAGS),
-            "horizons": {h: research.run(since, reps=reps, source=source(h), horizon=h) for h in horizons}}
+    if not backfill_complete:
+        raise RuntimeError("the holders test runs only after the LBRE backfill is finished (or its failed months are written down) and "
+                           "`coverage` has been reported (CHECKPOINT.md, 20 Nov 2026); confirm with backfill_complete=True "
+                           "(CLI: --backfill-complete).")
+    out = {h: research.run(None, reps=reps, source=source(h, until=IN_SAMPLE_UNTIL), horizon=h) for h in horizons}
+    return {"frozen": PREREGISTRATION_FROZEN, "in_sample_until": IN_SAMPLE_UNTIL.isoformat(), "forward_since": FORWARD_SINCE.isoformat(),
+            "q_pass": Q_PASS, "min_blocks_h20": MIN_BLOCKS_H20, "tags": list(TAGS), "horizons": out}
 
 
-def passes(result: dict) -> bool:
+def passes(result: dict, horizon: int = 5) -> bool:
     """Pure. The pre-registered pass rule for ONE tag result of research.analyze: research's own `strength` says Candidate and
-    q_net is below Q_PASS (the 0.10 line split over the two horizons)."""
+    q_net is below Q_PASS (the 0.10 line split over the two horizons); at horizon 20 also >= MIN_BLOCKS_H20 blocks with a signal
+    (research's `signal_blocks`; missing counts as too little data)."""
     q = result.get("q_net")
-    return str(result.get("strength", "")).startswith("Candidate") and q is not None and q < Q_PASS
+    ok = str(result.get("strength", "")).startswith("Candidate") and q is not None and q < Q_PASS
+    if horizon == 20:
+        ok = ok and (result.get("signal_blocks") or 0) >= MIN_BLOCKS_H20
+    return ok
+
+
+def data_verdict(result: dict, horizon: int) -> str | None:
+    """Pure. "too little data" when horizon 20 has fewer than MIN_BLOCKS_H20 blocks with a signal, else None."""
+    if horizon == 20 and (result.get("signal_blocks") or 0) < MIN_BLOCKS_H20:
+        return "too little data"
+    return None
 
 
 def save_snapshot(payload: dict) -> None:

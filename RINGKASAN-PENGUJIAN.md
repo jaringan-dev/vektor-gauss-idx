@@ -27,11 +27,12 @@ Satu hasil negatif hanya berarti **formula yang dibekukan itu** tidak lolos, buk
 | Klaim artikel bandarmologi UBS | Sebagian angkanya tidak bisa direproduksi | `PRAREGISTRASI-UJI-ARTIKEL-UBS-DRAF.md` (`8c06eb5`), `ANALISIS-ARTIKEL-BANDARMOLOGY-UBS.md` |
 | Analisis pihak ketiga (Stockbit, Namora Quant, skripsi UGM, validasi) | Catatan deskriptif | `ANALISIS-STOCKBIT.md`, `ANALISIS-NAMORA-QUANT.md`, `ANALISIS-SKRIPSI-UGM-SENTIMEN.md`, `ANALISIS-VALIDASI.md` |
 | Inferensi edge dan riset harian | Dasar label pola di situs | `src/vg/edge_inference.py`, `src/vg/research.py`, snapshot `edge_inference_v1`, `research_v1` |
-| Jumlah pemegang saham (uji) | Draf, belum dibekukan (berkas draf di-commit `ee4be3a`); backfill LBRE belum selesai | `PRAREGISTRASI-PEMEGANG-SAHAM-DRAF.md`, `src/vg/holders_research.py` |
+| Jumlah pemegang saham (uji) | **Beku 20 Nov 2026** (aturan di `CHECKPOINT.md`, bagian 2026-11-20; draf `ee4be3a`). Belum dijalankan: menunggu backfill LBRE selesai (16 dari 41 bulan per 20 Nov) dan laporan coverage | `PRAREGISTRASI-PEMEGANG-SAHAM-DRAF.md`, `src/vg/holders_research.py` |
 
 ## C. Sedang berjalan atau terjadwal
 
 - **Uji ke depan asing 20 sesi (A4)**: laporan antara pukul 22:00 pada 28 Feb, 31 Mei, 31 Agu, dan 30 Nov 2027 lewat cron VPS (`deploy/vps/crontab`, `scripts/foreign20_report.sh`; skrip hanya bekerja di tahun 2027). Hasil dikirim ke Telegram dan disimpan di snapshot.
+- **Uji jumlah pemegang saham**: beku 20 Nov 2026; pengukuran hanya setelah backfill selesai dan coverage dilaporkan (`vg research-holders --backfill-complete`).
 - **Backfill jumlah pemegang saham (LBRE)**: `lbre-daily.sh` di VPS (loop harian 00:05, maksimal 10 kali jalan); 16 dari 41 bulan selesai pada 19 Nov; berhenti sendiri pada batas harian atau HTTP 429 dari IDX.
 - **EOD 18:45**: jadwal baru (commit `294b1bb`); EOD Jumat 20 Nov adalah uji pertamanya. Task Windows relay perlu mulai 18:30 (diubah pemilik).
 - **Pekerjaan sesi Claude Code (hanya jalan selama sesi terbuka), Jumat 20 Nov 2026**: 08:17 pasang crontab EOD 18:45; 08:41 hapus tiga file crontab sisa; 18:36 cek relay; 19:57 cek hasil EOD.

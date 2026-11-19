@@ -1,9 +1,9 @@
 # DRAF pra-registrasi: uji "jumlah pemegang saham" (18 Nov 2026)
 
-**Status: DRAF, belum dibekukan.** D1(b), D2, dan D3 disetujui pemilik 18 Nov 2026 (lihat bagian terakhir). Belum ada return yang dibuka untuk sinyal ini. Setelah pemilik menyetujui (dan menjawab keputusan D1-D3 di
-bawah), isi bagian 1-9 dipindahkan ke `CHECKPOINT.md` dalam satu commit pembekuan, hash commit itu dicatat di sini, lalu barulah
-`holders_research.py` boleh dijalankan. Sesudah dibekukan: jangan ubah apa pun; perubahan = uji BARU, dilaporkan terpisah dengan alasannya
-(aturan yang sama dengan uji broker 8 Nov).
+**Status: BEKU sejak 20 Nov 2026.** Aturan bagian 1-9 plus keputusan pemilik 18 dan 20 Nov dipindahkan ke `CHECKPOINT.md` (bagian 2026-11-20) dalam
+commit pembekuan (`git log -S PREREGISTRATION_FROZEN -- src/vg/holders_research.py`). Teks beku yang berlaku adalah yang di `CHECKPOINT.md`; berkas ini tinggal
+sebagai riwayat draf. Tambahan 20 Nov: horizon 20 butuh >= 25 blok 20 sesi bersinyal, in-sample = hari bendera <= 2026-11-20, forward >= 2026-11-23, dan
+pengukuran baru boleh jalan setelah backfill LBRE selesai dan coverage dilaporkan. Sesudah dibekukan: jangan ubah apa pun; perubahan = uji BARU.
 
 Hipotesis yang sudah disetujui 8 Nov (CHECKPOINT.md, kandidat 1): *jumlah pemegang turun, harga datar, lalu return lebih baik dari saham
 sejenis.* Jenis informasi BARU (bukan aliran broker), gratis, bulanan.

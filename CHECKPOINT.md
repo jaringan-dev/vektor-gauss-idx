@@ -4,6 +4,99 @@ Dibaca PERTAMA kali setiap sesi baru dibuka. Tujuannya: kalau sesi tertutup / ke
 Clone yang hidup = **WSL `/home/vg/vektor-gauss`** (bukan clone Windows). Buka: `wsl -d Ubuntu-24.04` → `cd /home/vg/vektor-gauss` → `claude`.
 **AUDIT INDEPENDEN SELESAI (Fase 0–12, 11–12 Nov 2026, commit `e70a0ab`). BACA DULU: `/home/vg/vg-audit/research/NEXT_STEPS.md` (yang belum selesai + keputusan D20–D24 menunggu user); status lengkap di `RESEARCH_LEDGER.md` (folder di LUAR repo; baris ini sengaja tidak di-commit). Perubahan audit pada sistem: `.env` `VG_DIGEST_TRADE_CALLS=false` dan 3 rilis backup lama GitHub dihapus (perintah user).**
 
+
+## 2026-11-20 (Jumat)
+
+### 🔒 PEMBEKUAN: uji "jumlah pemegang saham" (HOLD-DOWN-FLAT), 20 Nov 2026
+Aturan di bawah dipindahkan dari `PRAREGISTRASI-PEMEGANG-SAHAM-DRAF.md` (draf 18 Nov, commit `ee4be3a`) dan **beku sejak commit yang memuat bagian ini**
+(cari: `git log -S PREREGISTRATION_FROZEN -- src/vg/holders_research.py`). Kode: `src/vg/holders_research.py` (`PREREGISTRATION_FROZEN`, `IN_SAMPLE_UNTIL`,
+`FORWARD_SINCE`, `MIN_BLOCKS_H20`). Perubahan apa pun sesudah ini = uji BARU, dilaporkan terpisah dengan alasannya. **Belum ada return yang dibuka**;
+`holders_research.run` belum pernah dijalankan.
+
+**Keputusan pemilik (18 dan 20 Nov 2026), bagian dari aturan beku:**
+- D1 (b): horizon 5 dan 20 sesi, 6 pengujian bersama. Ambang lulus `q_net < 0,05` per run (BH per run horizon; 0,10 dibagi 2 horizon), disetujui pemilik 20 Nov 2026.
+- D2: "datar" = kuintil 2-4 dari return 20 sesi. D3: buang `|chg| >= 50%` dari semua kelompok, jumlahnya dilaporkan.
+- **Horizon 20, syarat data (20 Nov 2026):** lulus hanya bila tag punya **>= 25 blok 20 sesi yang berisi sinyal** (`research.signal_blocks`: blok kalender
+  20 sesi berurutan yang memuat paling sedikit satu hari bersinyal, pada skop `liquid`). Kurang dari 25 = **"data kurang"**, bukan lulus dan bukan gagal.
+  Alasan: `MIN_DAYS` 150 hari hanya sekitar 7,5 blok 20 sesi, dan LBRE terbit di 10-20 sesi per bulan; 30 blok terlalu mepet karena 3-4 bulan awal
+  hilang untuk pemanasan (100 laporan dalam 90 hari). Horizon 5 memakai ambang `research.py` apa adanya.
+- **Rentang data:** in-sample = semua laporan tersimpan dengan hari bendera **<= 2026-11-20** (tanggal pembekuan; `IN_SAMPLE_UNTIL`). Forward-test (bagian 7)
+  = hari bendera **>= 2026-11-23** (sesi pertama sesudah pembekuan; `FORWARD_SINCE`), hanya dipakai bila in-sample lulus.
+- **Syarat menjalankan:** `vg research-holders` (pengukuran) baru boleh dijalankan setelah backfill LBRE selesai (atau bulan yang gagal dicatat dengan alasannya)
+  dan `vg research-holders --coverage` (tanpa return) sudah dilaporkan. Kode menolak tanpa `--backfill-complete`. Status 20 Nov 00:10: 16 dari 41 bulan
+  (Agu 2025 - Nov 2026), loop `lbre-daily.sh` di VPS tiap 00:05.
+
+#### 1. Data dan syarat masuk
+- Sumber: `free_float_monthly` (`holders`, `holders_prev`, `holders_basis`), dari LBRE emiten di IDX. Sinyal memakai **perubahan dalam satu laporan**:
+  `chg = holders / holders_prev - 1`. Level tidak pernah dibandingkan lintas laporan atau lintas `holders_basis` (templat berganti antara Jan dan Jun 2026).
+- Rentang: laporan Agu 2023 (diumumkan Sep 2023) sampai laporan terakhir yang masih punya return 5 hari penuh. Backfill hanya MENGUMPULKAN data; tidak ada
+  kueri return per sinyal dijalankan sebelum pembekuan.
+- Satu baris per (saham, laporan). Versi yang dipakai = versi yang tersimpan dengan `announced_at`-nya (bukan angka koreksi sebelum dipublikasikan).
+- Dibuang dari SEMUA kelompok (jumlahnya dilaporkan, bukan disembunyikan): `holders` atau `holders_prev` kosong atau 0; `|chg| >= 50%` (dugaan aksi
+  korporasi, penggabungan data, atau perubahan definisi; contoh yang terlihat 18 Nov: ZATA 10.070 -> 23.304). Ambang 50% ditetapkan SEKARANG, sebelum data dibuka.
+  Sensitivitas 25% dan 100% hanya diagnostik, bukan kriteria lulus.
+- Cakupan utama (scope) = `liquid` (nilai transaksi >= Rp5 M/hari, sama dengan uji broker). Semua saham = diagnostik.
+
+#### 2. Waktu sinyal (tanpa melihat ke depan)
+- Tanggal bendera `t` = sesi bursa pertama pada atau sesudah tanggal `announced_at`. Entry = VWAP sesi `t+1` (outcome v2, seperti semua uji lain). Informasi
+  sudah publik sebelum entry.
+- Satu bendera per laporan, bukan "setiap hari selama aturan berlaku" (lain dengan RF-SELL/RF-BUY): sinyalnya bulanan.
+
+#### 3. Sinyal (tanpa ambang yang di-tune; kuintil seperti uji BPI)
+**Koreksi 18 Nov 2026 (sebelum pembekuan; kesalahan draf pertama):** draf pertama meranking `chg` terhadap semua laporan di bulan yang sama. Itu memakai laporan
+yang BELUM terbit saat laporan awal keluar (look-ahead). Aturan yang benar: batas **persentil ke-20 dan ke-80 dari `chg`** dihitung dari laporan emiten likuid
+(nilai transaksi >= Rp5 M pada hari bendera mereka) dengan `holders_basis` yang sama yang **sudah diumumkan SEBELUM hari bendera**, dalam **90 hari kalender** terakhir,
+minimal **100 laporan** (kurang dari itu: tidak ada bendera hari itu, jadi bulan-bulan paling awal tanpa sinyal). `HOLD-DOWN` = `chg` <= persentil ke-20,
+`HOLD-UP` = `chg` >= persentil ke-80. Batas dihitung dari saham likuid dan dipakai untuk semua saham (scope "semua saham" memakai aturan yang sama).
+Perubahan harga = return 20 sesi (`price_bars_adj.close_adj`, disesuaikan split/bonus) dari penutupan sesi `t-21` ke `t-1`; "datar" = di atas persentil ke-20
+dan sampai persentil ke-80 dari perubahan harga saham likuid pada hari `t` (kuintil 2-4). Diimplementasikan di `src/vg/holders_research.py` (tanpa `ntile` lintas bulan).
+
+| Tag | Aturan | Peran |
+|---|---|---|
+| `HOLD-DOWN-FLAT` | `chg` kuintil TERBAWAH (pemegang turun paling banyak) DAN perubahan harga di kuintil 2-4 ("datar" = bukan ekstrem) | **hipotesis utama** |
+| `HOLD-DOWN` | `chg` kuintil terbawah, harga apa pun | pembanding: apakah "datar" menambah sesuatu |
+| `HOLD-UP` | `chg` kuintil TERATAS | cermin; harus lebih buruk kalau ceritanya benar |
+
+3 tag x 2 horizon (5 dan 20 hari) = 6 pengujian. BH q dihitung per run horizon (3 tag), jadi kelulusan memakai `q_net < 0,05` (= 0,10 / 2 horizon, pembagian Bonferroni antar-horizon), bukan 0,10.
+
+#### 4. Pengukuran
+`research.py` apa adanya, lewat modul baru `holders_research.py` yang bentuknya sama dengan `retail_research.py` (SQL sinyal + `SOURCE`, hanya baca tabel
+tersimpan, nol panggilan feed): entry VWAP t+1, benchmark size x likuiditas (leave-out), kontrol sektor + momentum, winsorisasi, biaya K13 (Rp100 jt per order),
+block bootstrap 2000x, cluster dua arah (saham x blok hari), fold setengah tahun, regime, BH q.
+Dua run: `horizon=5` (blok 5 hari, embargo fold 10) dan `horizon=20` (kolom `ret2_daily.r20`, blok 20 hari, embargo fold 20; benchmark pasar = rata-rata `r20` semua saham hari itu). Entry tetap VWAP t+1, biaya satu kali round-trip untuk kedua horizon. `HURDLE_NET` 0,5% per transaksi dan ambang `MIN_N`/`MIN_DAYS` (100 sinyal, 150 hari bersinyal) tidak diubah untuk horizon 20; **di atasnya** horizon 20 butuh >= 25 blok 20 sesi bersinyal (keputusan pemilik 20 Nov, di atas).
+
+#### 5. Kriteria lulus (sama dengan uji broker)
+Pada scope `liquid`, tag lulus bila `research.strength()` melaporkannya: interval bawah edge neto biaya > 0 DAN q_net < 0,05 (dua horizon) DAN >= 70% fold
+setengah tahun positif, `n >= 100` dan >= 150 hari bersinyal (`MIN_DAYS`), serta bertahan di kontrol sektor + momentum dan cluster dua arah.
+Dua kalimat vonis tetap dipisah: **ada sinyal sebelum biaya?** dan **membayar setelah biaya?** (`research.layers`).
+
+#### 6. Keputusan sesudah hasil (ditetapkan sekarang)
+- Lulus penuh -> kandidat; bekukan, mulai forward-test (bagian 7), halaman saham boleh menyebut "diuji" dengan angkanya.
+- Ada sinyal sebelum biaya tapi tidak membayar -> tampil sebagai data deskriptif dengan label hasil uji; tidak ada klaim.
+- Selain itu -> jumlah pemegang tetap deskriptif, label "diuji, tidak ada bukti". Tidak ada saran beli/jual/hindari di kasus mana pun (`narrative.FORBIDDEN`).
+- Sampai ada hasil, label di web tetap **Not tested**.
+
+#### 7. Forward-test
+`FORWARD_SINCE` = bulan pertama setelah commit pembekuan (laporan yang diumumkan sesudahnya). Bukan `VG_FORWARD_SINCE` (4 Sep): aturan ini ditulis dengan data
+2023-2026 di depan mata, jadi periode itu in-sample. Ringkasan mingguan seperti `research-retail` hanya bila lulus.
+
+#### 8. Diagnostik (BUKAN kriteria lulus; dilaporkan apa adanya)
+- Komposisi kuintil terbawah: apakah memilih saham kecil, sepi, atau sektor tertentu.
+- Sebaran `chg` per `holders_basis` dan per bulan; berapa saham yang dibuang filter 50%.
+- Hanya data sebelum pergantian templat; hanya `jumlah_pemegang_saham`; hanya `pemilik_sid` (kekuatan hasil tidak boleh bergantung pada satu basis).
+- Korelasi peringkat bulanan `chg` terhadap return maju (versi kontinu), dengan bootstrap per bulan.
+- Konsistensi data: `holders` laporan bulan M vs `holders_prev` laporan M+1 (selisih = data diperbarui/koreksi).
+- Daya uji: dengan hanya ~37 potongan lintas-saham bulanan, efek kecil bisa tidak terdeteksi. "Tidak terbukti" BUKAN "terbukti tidak ada".
+
+#### 9. Aturan proses
+- Tidak ada kueri return per kelompok sinyal sebelum commit pembekuan. Menjalankan `holders_research.py` sebelum itu dihitung sebagai membuka data.
+- Perbaikan bug parser sebelum pembekuan boleh, dicatat di sini dengan tanggal; sesudahnya tidak.
+- Jumlah saham, laporan, dan baris dibuang dilaporkan sebelum return dibuka (cek cakupan, bukan hasil).
+
+- [ ] Backfill LBRE selesai (41 bulan, atau bulan gagal dicatat) *(Otomatis; Claude memantau)*
+- [ ] `vg research-holders --coverage` dilaporkan (tanpa return) *(Claude)*
+- [ ] Pengukuran `vg research-holders --backfill-complete --save`, hasil apa adanya di `ANALISIS-PEMEGANG-SAHAM.md` *(Claude, dengan izin pemilik)*
+
 ---
 
 ### 🔎 AUDIT RUMUS BACKTEST (baca-saja, tanpa ubah kode) — 14 Nov 2026

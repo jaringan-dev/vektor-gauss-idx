@@ -21,10 +21,10 @@ Pemilik: **Kamu** / **Claude** / **Otomatis**. Pengingat tenggat dikirim ke Tele
 - [ ] 10. [sesudah] Sisa uji: hapus `vektorgauss.pem` dari `OneDrive\Desktop`; cabut key relay + key arjum dari VPS Biznet; pastikan Biznet **tidak diperpanjang otomatis** (habis 11 Des). *(Kamu, Claude bantu)*
 - [ ] 11. [audit+sesudah] **Dashboard kini publik di internet**: kerjakan BL-33 (matikan `/docs` dan `/openapi.json`, CSP, wajibkan `Origin`, batasi throttle) dan BL-07 (samarkan token di teks galat Telegram; token bot sudah ada di `eod.log`, kini juga di VPS, D3b tidak diputar). BL-42: commit `93086be` dan `CHECKPOINT.md` memuat alamat IP server di repo PUBLIK, padahal audit meminta host/alamat disamarkan (D19a); putuskan menyamarkan atau menerima. *(Claude; butuh perintah untuk BL-33/07)*
 
-## Tingkat 3 — Sedang (tenggat keras sebelum 6 Des, dan pekerjaan audit M0–M1)
-- [ ] 12. [sebelum] Tuntaskan K7: `broker-deep` lalu `broker_illiquid` (±260 rb panggilan, keputusan 10 Nov) sebelum kuota arjum turun ±6 Des. *(Otomatis + Claude memantau)*
-- [ ] 13. [sebelum] Pastikan seluruh arsip mentah arjum sudah terbackup sebelum 6 Des (tidak bisa diambil ulang). *(Claude)*
-- [ ] 14. [sebelum] **Keputusan kuota arjum** setelah ±6 Des (1.000/hari vs EOD ±37 rb): upgrade atau kurangi cakupan (mis. done-details off ≈ 750/hari). Putuskan ≤ 1 Des. *(Kamu)* **TAMBAHAN 12 Nov (dokumen WebSocket arjum, tab `wsdocs`): WebSocket berstatus BETA dan hanya untuk PENGGUNA BERBAYAR; akun yang tidak berbayar ditutup dengan kode 4403, dan recorder kita berhenti permanen pada kode itu. Jadi bila paket arjum turun ke gratis (±6 Des), rekaman running trade BERHENTI, bukan hanya kuota REST yang mengecil. Spesifikasi (format pesan, kode penutupan, batas) "bisa berubah tanpa pemberitahuan". Aliran WebSocket tidak memotong kuota REST.** Pastikan akunmu tetap berbayar sebelum 6 Des.
+## Tingkat 3 — Sedang (tenggat keras sebelum ±17 Des, dan pekerjaan audit M0–M1)
+- [ ] 12. [sebelum] Tuntaskan K7: `broker-deep` lalu `broker_illiquid` (±260 rb panggilan, keputusan 10 Nov) sebelum kuota arjum turun ±17 Des. **Per 20 Nov: K7 selesai (log VPS: 0 hari tersisa, broker utama dan illiquid).** *(Otomatis + Claude memantau)*
+- [ ] 13. [sebelum] Pastikan seluruh arsip mentah arjum sudah terbackup sebelum ±17 Des (tidak bisa diambil ulang). *(Claude)*
+- [ ] 14. [sebelum] **Keputusan kuota arjum** setelah ±17 Des (koreksi 20 Nov: dasbor arjum 17 Nov menulis "Berakhir dalam 30 hari", jadi plan habis ±17 Des, bukan 6 Des) (1.000/hari vs EOD ±37 rb): upgrade atau kurangi cakupan (mis. done-details off ≈ 750/hari). Putuskan ≤ 10 Des. *(Kamu)* **TAMBAHAN 12 Nov (dokumen WebSocket arjum, tab `wsdocs`): WebSocket berstatus BETA dan hanya untuk PENGGUNA BERBAYAR; akun yang tidak berbayar ditutup dengan kode 4403, dan recorder kita berhenti permanen pada kode itu. Jadi bila paket arjum turun ke gratis (±17 Des), rekaman running trade BERHENTI, bukan hanya kuota REST yang mengecil. Spesifikasi (format pesan, kode penutupan, batas) "bisa berubah tanpa pemberitahuan". Aliran WebSocket tidak memotong kuota REST.** Pastikan akunmu tetap berbayar sebelum ±17 Des.
 - [ ] 15. [sesudah] **Perpanjang Helipod sebelum 9 Des** (saldo dompet Rp 0; cek auto-renew). Backup bonus Helipod berakhir 12 Des: lanjut Rp19.900/bln atau cukup backup GitHub. *(Kamu)*
 - [ ] 16. [sebelum] Daftar libur bursa 2027 di `src/vg/tradeflow.py` (atau `VG_EXTRA_NON_TRADING_DAYS`) sebelum Januari. *(Claude)*
 - [ ] 17. [sebelum+audit] Bersihkan PC: C: ±13–15 GB bebas; hapus `actions-runner` (2,1 GB; = **BL-06**, audit D5a) + dump lama (±2,3 GB), padatkan vhdx WSL, hentikan Postgres WSL setelah VPS stabil. **Jangan hapus WSL sebelum menyalin `/home/vg/vg-audit/` (56 MB, tidak ikut backup, audit D17c).** *(Butuh izin Kamu)*
@@ -58,9 +58,9 @@ Butir backup lama di `CHECKPOINT.md` (backup harian, enkripsi, uji restore berka
 | 14 Nov 09:00 | backup.key, putar key arjum, hapus `vektorgauss.pem` (butir 5, 6, 10) |
 | 16 Nov 08:05 | backup mingguan jatuh tempo + uji restore (butir 7, 9) |
 | 20 Nov 09:00 | kemajuan K7 dan arsip, bersih-bersih C: PC, keputusan D20–D24 (butir 12, 13, 17, 20) |
-| 1 Des 09:00 | putuskan kuota arjum (butir 14) |
+| 10 Des 09:00 | putuskan kuota arjum (butir 14) |
 | 5 Des 09:00 | perpanjang Helipod, top up dompet (butir 15) |
-| 6 Des 09:00 | kuota arjum turun hari ini; pastikan K7 dan arsip selesai |
+| 17 Des 09:00 | plan arjum berakhir, kuota turun ke 1.000/hari; pastikan K7 dan arsip selesai |
 | 9 Des 09:00 | Biznet habis 11 Des (cegah auto-renew); backup bonus Helipod 12 Des |
 | 20 Des 09:00 | tambah libur bursa 2027 (butir 16) |
 

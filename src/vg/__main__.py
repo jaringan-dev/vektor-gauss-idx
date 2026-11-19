@@ -361,6 +361,8 @@ def build_parser() -> argparse.ArgumentParser:
                          help="number-of-shareholders test (pre-registered): --coverage counts reports and flags (no returns, allowed any time); "
                               "the measuring itself refuses until the rules are frozen in CHECKPOINT.md (stored rows only, no feed call)")
     rhd.add_argument("--coverage", action="store_true", help="only count the reports and flags: reads no returns")
+    rhd.add_argument("--backfill-complete", action="store_true",
+                     help="confirm the LBRE backfill is finished (or its failed months written down) and coverage was reported; required to measure")
     rhd.add_argument("--reps", type=int, default=2000, help="bootstrap repetitions (default 2000)")
     rhd.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (holders_research_v1)")
 
@@ -1264,13 +1266,18 @@ def main(argv: list[str] | None = None) -> int:
             for k, v in _hr.coverage().items():
                 print(f"{k:<28} {v}")
             return 0
-        result = _hr.run(reps=args.reps)
+        result = _hr.run(backfill_complete=args.backfill_complete, reps=args.reps)
         for h, payload in result["horizons"].items():
             print(f"===== horizon {h} sessions =====")
             print(_rs.format_text(payload, "liquid"))
             for tag in _hr.TAGS:
                 r = ((payload["results"].get("liquid") or {}).get("full") or {}).get(tag)
-                print(f"pre-registered pass [{tag}, liquid, h{h}]: {_hr.passes(r) if r else 'no signals'}")
+                if r is None:
+                    print(f"pre-registered pass [{tag}, liquid, h{h}]: no signals")
+                    continue
+                note = _hr.data_verdict(r, h)
+                print(f"pre-registered pass [{tag}, liquid, h{h}]: {_hr.passes(r, h)}  (blocks with a signal: {r.get('signal_blocks')}"
+                      f"{'; ' + note if note else ''})")
         if args.save:
             _hr.save_snapshot(result)
             print(f"saved to analysis_snapshot ({_hr.SNAPSHOT_NAME})")
