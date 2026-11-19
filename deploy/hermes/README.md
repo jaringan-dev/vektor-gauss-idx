@@ -32,8 +32,8 @@ Kerjakan di luar jendela EOD (19:15-21:30 WIB).
 4. Hermes (sebagai `hermes`, tanpa sudo): unduh `https://hermes-agent.nousresearch.com/install.sh`, lalu
    `bash install.sh --non-interactive --skip-browser --skip-computer-use`.
 5. Berkas agen (dari `ubuntu`, karena `hermes` tidak bisa membaca repo): `AGENTS.md` ke `~hermes/vg-agent/` dan `~hermes/.hermes/`,
-   `SOUL.md` ke `~hermes/.hermes/SOUL.md`, folder `skills/vektor-gauss/` ke `~hermes/.hermes/skills/vektor-gauss/` (empat skill:
-   `vg-cek-eod`, `vg-analisa-saham`, `vg-evaluasi-pola`, `vg-kuota-feed`). Ulangi langkah ini setiap kali berkasnya berubah.
+   `SOUL.md` ke `~hermes/.hermes/SOUL.md`, folder `skills/vektor-gauss/` ke `~hermes/.hermes/skills/vektor-gauss/` (tujuh skill:
+   `vg-cek-eod`, `vg-analisa-saham`, `vg-evaluasi-pola`, `vg-kuota-feed`, `vg-analisa-broker`, `vg-peta-fitur`, `vg-uji-hipotesis`). Ulangi langkah ini setiap kali berkasnya berubah.
 6. Konfigurasi: tambahkan blok di `config.yaml.example` ke `~hermes/.hermes/config.yaml` dan jalankan perintah di bagian bawahnya.
    Periksa: `hermes mcp test vg-ops` harus menemukan 19 tool; `hermes tools list --platform telegram` tidak boleh menampilkan
    terminal, file, code_execution, browser, atau web sebagai aktif.

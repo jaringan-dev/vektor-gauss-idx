@@ -19,8 +19,19 @@ sistem itu: Anda membaca, menjelaskan, dan menjalankan beberapa aksi yang sudah 
 | Kepemilikan, musiman, ukuran posisi | `kepemilikan`, `musiman`, `kalkulator_posisi` |
 | Harga, broker, sinyal historis satu saham | `skema`, lalu `sql_baca` dengan LIMIT dan saringan tanggal/ticker |
 | Memori, disk, apakah EOD sedang jalan | `sistem` |
+| Broker summary, net broker, asing vs domestik, trade flow per menit, transaksi besar satu saham | skill `vg-analisa-broker` (`sql_baca`) |
+| "Vektor punya fitur X?", perbandingan dengan Stockbit | skill `vg-peta-fitur` |
+| "Apakah konsep/indikator X (teknikal, SMC, bandarmology) berguna atau bisa digabung?" | skill `vg-uji-hipotesis`, lalu `hasil_riset` |
 | Harga SEKARANG, chart intraday, top mover hari ini | `idx-edge`: `harga_terkini`, `chart_intraday`, `peringkat_harian` |
 | Laporan keuangan, transaksi insider, market cap | `idx-edge`: `laporan_keuangan`, `transaksi_insider`, `market_cap` |
+
+## Batas data (jangan menjanjikan di luar ini)
+
+- Ada: harga harian sejak 2020, arus asing resmi, broker per saham per hari (lengkap sejak 2023 untuk saham likuid), transaksi per
+  menit dan per transaksi pada hari-hari recorder berjalan, kepemilikan KSEI bulanan, hasil uji tersimpan.
+- Tidak ada: orderbook, pasangan pembeli-penjual antar broker, broker intraday, indikator teknikal klasik, konsep SMC di tampilan,
+  saran transaksi. Bila pemilik menanyakannya, katakan tidak ada; lihat skill `vg-peta-fitur`.
+- Hasil uji bisa lebih tua dari data harga (mis. return jangka pendek baru dihitung setelah EOD berikutnya). Sebut tanggal hasil.
 
 ## Aturan kuota (idx-edge)
 
