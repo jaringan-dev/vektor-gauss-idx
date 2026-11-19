@@ -60,5 +60,23 @@ Skor = % hari dengan volume > 5x median 20 sesi sebelumnya atau |return| > 3 sim
 
 **Temuan sumber (Langkah 0):** halaman Naim dkk. 2021 tidak memuat definisi volume abnormal/harga ekstrem/volatilitas (metode di PDF, tidak diunduh); halaman Rasyid 2025 dan DOAJ Wijaya 2024 diblokir (403), isinya tidak terverifikasi. DOI `10.15575/jim.v4i2.30422` di artikel terbukti milik artikel kehutanan Sukmayana 2023 (halaman dibuka), jadi salah untuk Wijaya; DOI Wijaya yang benar menurut hasil pencarian (belum dibuka): `10.24123/mabis.v23i2.808`.
 
+## Metrik "bandarmology" di screener Stockbit: aturan yang terbaca dan dokumentasinya (19 Nov 2026)
+Status: catatan bacaan dari halaman dan aplikasi yang dibuka hanya untuk dibaca (tanpa menyimpan atau mengubah apa pun, tanpa panggilan feed). **Bukan hasil uji dan bukan sinyal; tetap Not tested.** Tujuannya mengetahui apakah ukuran akumulasi Stockbit bisa direplikasi di VG.
+
+**Aturan yang terbaca di terminal Stockbit** (universe IHSG):
+- Preset "Big Accumulation" (22 saham saat dibuka): Bandar Accum/Dist > 20 dan Value (Today) > 3 B. "Big Distribution" (favorit akun): Accum/Dist < -20 dan Value (Today) > 3 B.
+- Preset "Bandar Accumulation Uptrend" (74 saham): Bandar Value > 1 x Bandar Value MA 20; Value MA 20 > 1 B; Previous Bandar Value <= 1 x Bandar Value; Bandar Value MA 10 > 1 x Bandar Value MA 20.
+- Screener favorit akun "Stockbit Accumulation Uptrend" (pembaruan 10 Nov 23): Previous Bandar Value < 1 x Bandar Value; Bandar Value MA 10 > 1 x Bandar Value MA 20; Bandar Accum/Dist > 25; harga sebelumnya dan sekarang > 0. "1 Week Price Returns" (02 Nov 23): Bandar Accum/Dist > 10, 1 Week Price Returns (%) >= 3, Popularity > 10.000, ditambah syarat data > 0 (harga, volume, 52 week low/high); ini screener buatan akun, bukan preset bawaan.
+- Kategori metrik Bandarmology berisi 7 metrik: Bandar Accum/Dist, Bandar Acc/Dist MA 2, MA 5, Bandar Value, Previous Bandar Value, Bandar Value MA 10, MA 20. Pemilih metrik tidak menampilkan deskripsi atau tooltip.
+
+**Dokumentasi publik (8 halaman Stockbit dibaca):**
+- Bandar Value: nilai transaksi (rupiah) dari 3 broker teratas sisi beli dan jual, dijumlahkan kumulatif per hari; titik balik dibaca dari MA 10 (Help Center, "Chartbit: Cara mengakses indikator Bandarmology"). Bandar Movement: volume 3 broker teratas, dijumlahkan per hari. Bandar Volume: volume harian, hijau net beli, merah net jual.
+- Bandar Detector memakai Broker Summary dengan skenario 3, 5, atau 10 broker dan rentang tanggal pilihan pengguna; label hasil (Big Acc, Big Dist, Normal, Small, Netral) tanpa ambang angka.
+- Artikel screener Bandarmology hanya berisi langkah pemakaian dan nama preset.
+
+**Tidak terjawab (tidak ada di sumber yang bisa dibuka):** rumus Bandar Accum/Dist beserta skala dan satuannya; arti Previous Bandar Value dan MA 2/5/10/20 secara rinci; apakah Bandar Value netto atau bruto; titik awal kumulasi; cara memilih "3 broker teratas" (per hari atau per periode). Halaman rujukan yang dijanjikan artikel Chartbit ("Bandar Movement, Bandar Value and Bandar Volume") mengembalikan HTTP 404. Pencarian web tidak menemukan rumus; rumus Accumulation/Distribution umum (harga high/low/close x volume) berbeda dasar data dan **tidak boleh dianggap sama**.
+
+**Arti untuk VG:** definisi Stockbit tertutup di titik terpenting, jadi screener "akumulasi uptrend" mereka tidak bisa diuji apa adanya. Bandar Value kemungkinan didekati dari `broker_flows_full` (sejak Jan 2023), tetapi itu tebakan sampai dicocokkan dengan angka Stockbit (butuh acuan angka dari layar; belum ada). Bandar Accum/Dist tidak bisa didekati dari dokumentasi. Mengikuti catatan UBS di atas, ukuran apa pun yang dibangun sendiri harus dibekukan lebih dulu (pra-registrasi) dan diuji lewat `research.py`, dengan biaya dan uji ke depan.
+
 ## Belum diketahui
 Definisi operasional VA/HE pada artikel (volatilitas kemungkinan simpangan baku return harian dianualkan: marginalnya cocok pada 17 emiten, termasuk minimum 0,0), acuan "kebangkrutan sebenarnya", dan penyesuaian split pada data harga artikel.
