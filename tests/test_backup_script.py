@@ -59,4 +59,4 @@ def test_eod_is_skipped_on_non_trading_days_but_still_pings_and_weekly_runs_on_s
     assert "! vg is-trading-day" in guard and "VG_EOD_FORCE" in guard and "!= shadow" in guard and "exit 0" in guard
     assert "VG_HEALTHCHECK_URL" in guard                                   # the outside monitor still hears from the machine
     cron = (ROOT / "deploy" / "vps" / "crontab").read_text(encoding="utf-8")
-    assert "scripts/weekly.sh" in cron and "20 19 * * 7" in cron
+    assert "scripts/weekly.sh" in cron and "50 18 * * 7" in cron
