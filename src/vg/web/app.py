@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import engine, research, retail_research, risk, risk_eval, zones_research
+from .. import engine, group_research, research, retail_research, risk, risk_eval, zones_research
 from .. import status as sysstatus
 from ..config import CONFIG
 from ..db import connect
@@ -931,13 +931,20 @@ _ZONE_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
 
 
 def _zone_evidence() -> dict:
-    """Does a saved pre-registered test allow zone lines on the stock chart? Never raises: no snapshot or a DB error means "not passed"."""
+    """Does a saved pre-registered test allow price-zone / broker-group areas on the stock chart? Never raises: no snapshot or a DB error means
+    "not passed". The broker-group test (`group_research`) rides along under "groups" so the note under the chart can say what it found."""
     try:
         snap, _wall, _hit = _ZONE_CACHE.get_or_compute(("zones",), lambda: zones_research.load_snapshot() or (None, None))
+        payload, computed = snap
+        ev = zones_research.evidence(payload, computed)
     except Exception:  # noqa: BLE001 — table missing / DB down: nothing is drawn and the page says no test has passed
-        return {"known": False, "passed": False}
-    payload, computed = snap
-    return zones_research.evidence(payload, computed)
+        ev = {"known": False, "passed": False}
+    try:
+        gsnap, _wall, _hit = _ZONE_CACHE.get_or_compute(("groups",), lambda: group_research.load_snapshot() or (None, None))
+        ev["groups"] = group_research.evidence(*gsnap)
+    except Exception:  # noqa: BLE001
+        ev["groups"] = {"known": False, "passed": False, "groups": []}
+    return ev
 
 
 def _rule_cells(r: dict) -> dict:

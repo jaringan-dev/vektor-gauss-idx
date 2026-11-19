@@ -302,6 +302,14 @@ def test_the_page_says_under_the_chart_why_no_area_is_drawn(client, monkeypatch)
     monkeypatch.setattr(webapp, "_zone_evidence", lambda: {"known": False, "passed": False})
     t = inline_assets(client.get("/stock/BBCA").text)
     assert "No test of such an area has passed yet" in t and "broker groups (foreign, local institutions, retail)" in t
+    groups = {"known": True, "passed": False, "groups": [], "tested_on": "2026-11-19", "commit": "8139ff3",
+              "detail": {"F": {"entry_area": "partial", "d_dev": "+0.66%"}, "R": {"entry_area": "not supported", "d_dev": "-1.36%"},
+                         "L": {"entry_area": "not supported", "d_dev": "-0.83%"}}}
+    monkeypatch.setattr(webapp, "_zone_evidence", lambda: {**FAILED, "groups": groups})
+    t = inline_assets(client.get("/stock/BBCA").text)
+    assert "of broker groups were tested on 2026-11-19" in t and "none passed" in t and "8139ff3" in t
+    assert "foreign houses: partial (+0.66% in development)" in t and "domestic retail houses: not supported (-1.36% in development)" in t
+    assert "have not been tested yet" not in t
     monkeypatch.setattr(webapp, "_zone_evidence", lambda: PASSED)
     t = inline_assets(client.get("/stock/BBCA").text)
     assert 'id="zone-note"' not in t and "Dashed lines are the past 10-session" in t

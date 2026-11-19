@@ -106,7 +106,11 @@
         {% if v.zone_note.known %}The price-zone rule (entry under the biggest buyers' average price and the regular VWAP, stop and target from the stock's own past paths)
         was tested on {{ v.zone_note.tested_on }} (rules frozen in {{ v.zone_note.commit }}): trades under that band did {{ v.zone_note.d_dev }} against trades above it
         in the development years, and the average trade was {{ v.zone_note.in_dev }} after costs, so it did not pass. {% else %}No test of such an area has passed yet. {% endif %}
-        It is left off rather than forced. Versions built on broker groups (foreign, local institutions, retail) have not been tested yet.
+        It is left off rather than forced.
+        {% if v.zone_note.groups and v.zone_note.groups.known %}Versions built on the average buy price of broker groups were tested on {{ v.zone_note.groups.tested_on }}
+        (rules frozen in {{ v.zone_note.groups.commit }}) and {% if v.zone_note.groups.passed %}some passed{% else %}none passed{% endif %}:
+        {% for g, name in [('F', 'foreign houses'), ('R', 'domestic retail houses'), ('L', 'local institutions & others')] %}{% set x = v.zone_note.groups.detail.get(g) %}{% if x %}{{ name }}: {{ x.entry_area }} ({{ x.d_dev }} in development){% if not loop.last %}; {% else %}.{% endif %}{% endif %}{% endfor %}
+        {% else %}Versions built on broker groups (foreign, local institutions, retail) have not been tested yet.{% endif %}
         The past price paths stay in the Price zones panel below as a description, marked Not tested.</p>
       {% endif %}
       {% if v.charts.bpi %}
