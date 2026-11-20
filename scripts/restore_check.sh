@@ -26,18 +26,24 @@ log_run() { q "$DB_URL" "INSERT INTO run_log (phase, batch_date, status, rows_af
                 VALUES ('restore_check', current_date, '$1', $2, \$\$$3\$\$, now())" >/dev/null 2>&1 || true; }
 
 # Space guard (10 Nov 2026: the first test restore filled the Windows C: drive and took WSL + Postgres down). WSL's disk is a vhdx
-# file that grows on the HOST drive, so `df /` inside WSL (hundreds of GB "free") says nothing; measure the host drive instead.
-# A restore needs about the live DB's size again; demand 2x that + VG_HOST_MIN_FREE_GB (default 8) on the host, or skip loudly.
-HOST_DIR="${VG_HOST_DRIVE:-/mnt/c}"
-db_bytes=$(q "$DB_URL" "SELECT pg_database_size(current_database())" 2>/dev/null || echo 0)
-need_kb=$(( db_bytes * 2 / 1024 + ${VG_HOST_MIN_FREE_GB:-8} * 1024 * 1024 ))
-if [ -d "$HOST_DIR" ]; then
-  free_kb=$(df -Pk "$HOST_DIR" | awk 'NR==2 {print $4}')
-  if [ "${free_kb:-0}" -lt "$need_kb" ]; then
-    msg="skipped: host drive $HOST_DIR has $(( free_kb / 1048576 )) GB free, a restore needs ~$(( need_kb / 1048576 )) GB"
-    echo "RESTORE CHECK $msg"; log_run skipped 0 "$msg"; exit 3
-  fi
+# file that grows on the HOST drive, so `df /` inside WSL (hundreds of GB "free") says nothing; measure the host drive instead and
+# demand 2x the live DB (the vhdx does not shrink back). On a plain Linux disk (the VPS, 20 Nov 2026: /mnt/c does not exist there, so
+# the guard used to be skipped) measure `/`, where Postgres keeps its data, and demand 1x the live DB: the dump streams through gpg
+# into pg_restore and the scratch DB is dropped at the end. Always + VG_HOST_MIN_FREE_GB (default 8). Not enough room: skip loudly.
+if [ -n "${VG_HOST_DRIVE:-}" ]; then HOST_DIR="$VG_HOST_DRIVE"
+elif [ -d /mnt/c ]; then HOST_DIR=/mnt/c
+else HOST_DIR=/
 fi
+case "$HOST_DIR" in /mnt/*) copies=2 ;; *) copies=1 ;; esac
+copies="${VG_RESTORE_DB_COPIES:-$copies}"
+db_bytes=$(q "$DB_URL" "SELECT pg_database_size(current_database())" 2>/dev/null || echo 0)
+need_kb=$(( db_bytes * copies / 1024 + ${VG_HOST_MIN_FREE_GB:-8} * 1024 * 1024 ))
+free_kb=$(df -Pk "$HOST_DIR" 2>/dev/null | awk 'NR==2 {print $4}')
+if [ -z "$free_kb" ] || [ "$free_kb" -lt "$need_kb" ]; then
+  msg="skipped: $HOST_DIR has $(( ${free_kb:-0} / 1048576 )) GB free, a restore needs ~$(( need_kb / 1048576 )) GB"
+  echo "RESTORE CHECK $msg"; log_run skipped 0 "$msg"; exit 3
+fi
+echo "-- space: $HOST_DIR has $(( free_kb / 1048576 )) GB free, needs ~$(( need_kb / 1048576 )) GB --"
 
 echo "-- restore $DUMP -> $SCRATCH --"
 q "$DB_URL" "DROP DATABASE IF EXISTS $SCRATCH" && q "$DB_URL" "CREATE DATABASE $SCRATCH" || { log_run error 0 "cannot create $SCRATCH"; exit 1; }

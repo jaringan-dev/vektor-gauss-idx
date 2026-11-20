@@ -92,7 +92,11 @@ ENC=("${GPG[@]}" --symmetric --cipher-algo AES256)
 # Space guard (10 Nov 2026: a test restore filled the Windows C: drive and took WSL + Postgres down). WSL's disk is a vhdx that grows
 # on the HOST drive, so `df /` inside WSL means nothing; check the host. Everything below streams through gpg (no plaintext temp
 # files), so the peak is ~ the encrypted dump + the new raw files' parts.
-HOST_DIR="${VG_HOST_DRIVE:-/mnt/c}"
+# Not under WSL (the VPS has no /mnt/c): measure `/`, the disk the dump and the archive parts are written to (20 Nov 2026).
+if [ -n "${VG_HOST_DRIVE:-}" ]; then HOST_DIR="$VG_HOST_DRIVE"
+elif [ -d /mnt/c ]; then HOST_DIR=/mnt/c
+else HOST_DIR=/
+fi
 if [ -d "$HOST_DIR" ]; then
   free_gb=$(( $(df -Pk "$HOST_DIR" | awk 'NR==2 {print $4}') / 1048576 ))
   [ "$free_gb" -ge "${VG_HOST_MIN_FREE_GB:-8}" ] || fail "drive host $HOST_DIR tinggal ${free_gb} GB (< ${VG_HOST_MIN_FREE_GB:-8} GB) - kosongkan dulu"
