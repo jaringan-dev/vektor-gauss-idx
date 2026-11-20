@@ -155,7 +155,7 @@ Hitung ulang independen dari harga mentah (salinan baca-saja produksi; skrip di 
 - BELUM: push + deploy BL-33/label (butuh izin; jendela 16:20-18:55 atau akhir pekan; urutan: cadangan, `git merge --ff-only`, restart `vg-web`, terapkan Caddyfile + reload, cek browser, 0 error jurnal); BL-33 sisa kecil: Basic auth satu faktor + user bawaan `vg` (di `config.py`), tanpa pengerasan lanjut.
 
 ### ✅ UPDATE OS HELIPOD — pembaruan paket DITERAPKAN, upgrade rilis DITUNDA (keputusan user: tetap di 24.04) — 13 Nov 08:27
-- Keadaan VPS (`ssh ubuntu@43.173.51.206`): Ubuntu **24.04.5 LTS**, kernel `6.8.0-149-generic`, uptime ±1 hari, `unattended-upgrades` aktif (keamanan otomatis), tanpa paket ditahan. `apt-get update` -> hanya 3 paket tertunda, **0 pembaruan keamanan**, tanpa kernel, tanpa reboot-required. DITERAPKAN atas izin user ("update ubuntu ... upgrade juga jika tersedia"): `sudo apt-get upgrade -y` -> hanya `gh` 2.103.3 -> 2.104.0 (2 paket `distro-info` ditahan rilis bertahap Ubuntu, akan naik sendiri). Tanpa restart layanan (needrestart bersih); postgresql/caddy/vg-web/cron aktif, healthz 200, `gh auth` tetap login jaringan-dev (backup mingguan bergantung padanya).
+- Keadaan VPS (`ssh ubuntu@<VPS-IP>`): Ubuntu **24.04.5 LTS**, kernel `6.8.0-149-generic`, uptime ±1 hari, `unattended-upgrades` aktif (keamanan otomatis), tanpa paket ditahan. `apt-get update` -> hanya 3 paket tertunda, **0 pembaruan keamanan**, tanpa kernel, tanpa reboot-required. DITERAPKAN atas izin user ("update ubuntu ... upgrade juga jika tersedia"): `sudo apt-get upgrade -y` -> hanya `gh` 2.103.3 -> 2.104.0 (2 paket `distro-info` ditahan rilis bertahap Ubuntu, akan naik sendiri). Tanpa restart layanan (needrestart bersih); postgresql/caddy/vg-web/cron aktif, healthz 200, `gh auth` tetap login jaringan-dev (backup mingguan bergantung padanya).
 - RILIS BARU tersedia: `do-release-upgrade -c` -> **26.04.1 LTS** (`Prompt=lts`). TIDAK dijalankan; user memilih "Tetap di 24.04 (Disarankan)". Alasan: (1) venv aplikasi `~/vektor-gauss/.venv/bin/python -> python3` memakai Python 3.12.3 SISTEM -> upgrade rilis mengganti Python sistem dan merusak venv (`vg ...`, EOD, vg-web gagal) sampai venv dibangun ulang; (2) PostgreSQL 16.15 (cluster `16/main`, 14 GB data) perlu migrasi cluster (`pg_upgradecluster`) bila paket diganti ke versi baru; (3) Caddy 2.6.2 dari repo Ubuntu ikut naik; (4) kernel baru butuh reboot (perekam transaksi, EOD, relay terputus); (5) disk 17 GB bebas (dump penyedia 12,4 GB) tipis utk unduhan beberapa GB; (6) tak ada snapshot penyedia yang bisa dipastikan dari sini; (7) 24.04 LTS didukung sampai 2029 dan tak ada pembaruan keamanan tertunda; (8) sewa Helipod berakhir ±9 Des -> lebih baik server baru langsung 26.04 saat migrasi (Python 3.14 + venv baru, `pg_dump`/restore PG, uji penuh di server salinan, lalu cutover).
 - BILA SUATU SAAT DIINGINKAN (rencana ringkas, belum dikerjakan): jendela Sabtu/Minggu pagi di luar EOD 19:15-±21:30 dan perekam 08:55-16:05 (hari kerja); cadangan penuh dulu (`pg_dumpall` + `~/vektor-gauss/data` + `.env` + `backup.key` di luar VPS) dan snapshot penyedia; `do-release-upgrade` lewat `tmux`; sesudahnya bangun ulang venv (`python3 -m venv .venv && pip install -e '.[web]'`), `pg_upgradecluster`, `vg init-db`, jalankan tes di VPS, cek `crontab`, `vg-web`, healthz, dan EOD pertama.
 - Pantau: disk VPS 17 GB bebas (dump penyedia `/var/backups/helipod-db/postgres-all.sql` 12,4 GB); folder rollback `~/vg-src-before-*` dihapus setelah EOD Minggu 15 Nov terverifikasi.
@@ -282,11 +282,11 @@ Hitung ulang independen dari harga mentah (salinan baca-saja produksi; skrip di 
 - Urutan yang terjadi: 03:07 Disable 4 Task PC (EOD, Status, DeepBackfill, TradeRecorder; Relay TETAP Ready) -> 03:08-03:58 sync final PC->Helipod
   (sync_replica.sh, 3014 dtk: kode + data/ + DB; vg-web di-restart) -> 11 tabel utama IDENTIK (broker_levels 13.328.814, price_bars 1.401.461, signal_log 2.432.348,
   run_log 334.428, raw_artifacts 321.893, dst) -> VG_REPLICA_SSH di .env PC DIKOMENTARI -> `provision_vps.sh --cron prod` (cron produksi di Helipod).
-- SEKARANG MASTER = Helipod (ubuntu@43.173.51.206, ~/vektor-gauss). Cron VPS: EOD 19:15 harian, status 08:00, recorder 08:55 Sen-Jum, K7 00:10. PC hanya relay IDX
+- SEKARANG MASTER = Helipod (ubuntu@<VPS-IP>, ~/vektor-gauss). Cron VPS: EOD 19:15 harian, status 08:00, recorder 08:55 Sen-Jum, K7 00:10. PC hanya relay IDX
   (Task VektorGauss-Relay Sen-Jum 19:00-22:30; PC HARUS menyala) + standby. Dashboard https://vektorgauss.biz.id (Basic auth, user `vg`).
 - ROLLBACK: (1) `crontab -r` di VPS (hentikan recorder VPS dulu: `pkill -f "vg record-trades"`), (2) Enable-ScheduledTask VektorGauss-EOD/-Status/-DeepBackfill/-TradeRecorder,
   (3) buka komentar VG_REPLICA_SSH di .env PC HANYA bila PC kembali jadi master. JANGAN jalankan dua EOD/recorder bersamaan (kuota + 1 koneksi websocket per akun).
-- MASIH TERBUKA: user menjalankan `! ssh -t -i ~/.ssh/helipod_ed25519 ubuntu@43.173.51.206 gh auth login` (akun jaringan-dev) agar backup GitHub jalan (jatuh tempo ±16 Nov);
+- MASIH TERBUKA: user menjalankan `! ssh -t -i ~/.ssh/helipod_ed25519 ubuntu@<VPS-IP> gh auth login` (akun jaringan-dev) agar backup GitHub jalan (jatuh tempo ±16 Nov);
   simpan salinan backup.key di luar PC/VPS; perpanjang sewa Helipod sebelum 9 Des (saldo dompet Rp 0); backup Helipod bonus s/d 12 Des;
   bersihkan C: PC setelah stabil (actions-runner 2,1 GB, dump lama) atas persetujuan; commit + push perubahan kode (belum di-commit); tambah libur bursa 2027.
 - PELAJARAN cutover: setelah pg_restore DB TANPA statistik planner -> /stalker 1738 dtk; `vacuumdb --analyze-only -d vektorgauss -j 2` (9 dtk) -> 4,6 dtk. Sudah dijalankan di Helipod 04:33;
@@ -326,13 +326,13 @@ Hitung ulang independen dari harga mentah (salinan baca-saja produksi; skrip di 
 Disiapkan 12 Nov siang: Telegram + 2 healthcheck + backup.key (hash 9ce7bfddda62 sama di PC dan VPS) sudah di .env/VPS; cron shadow aktif sampai cutover.
 URUTAN (kalau sesi Claude mati, jalankan manual): (0) tunggu EOD PC 19:15 + sync replika selesai (eod.log: 'done' + 'replica: done in'); (1) shadow VPS 19:25 selesai, lalu
 `bash scripts/compare_shadow.sh 5` di WSL — boleh beda hanya filing setelah 19:15; (2) Disable-ScheduledTask VektorGauss-EOD/-Status/-DeepBackfill/-TradeRecorder (Relay TETAP);
-komentari VG_REPLICA_SSH di .env PC; `bash scripts/provision_vps.sh ubuntu@43.173.51.206 -i ~/.ssh/helipod_ed25519 --cron prod`; (3) cek crontab VPS, vg-web, https healthz, jumlah price_bars sama;
-(4) user: `! ssh -t -i ~/.ssh/helipod_ed25519 ubuntu@43.173.51.206 gh auth login`. ROLLBACK: Enable-ScheduledTask x4, buka komentar VG_REPLICA_SSH, `crontab -r` di VPS (hentikan recorder VPS dulu).
+komentari VG_REPLICA_SSH di .env PC; `bash scripts/provision_vps.sh ubuntu@<VPS-IP> -i ~/.ssh/helipod_ed25519 --cron prod`; (3) cek crontab VPS, vg-web, https healthz, jumlah price_bars sama;
+(4) user: `! ssh -t -i ~/.ssh/helipod_ed25519 ubuntu@<VPS-IP> gh auth login`. ROLLBACK: Enable-ScheduledTask x4, buka komentar VG_REPLICA_SSH, `crontab -r` di VPS (hentikan recorder VPS dulu).
 Pemeriksaan lanjutan: K7 di VPS 00:41, status 08:00 + recorder 08:55 (cek 09:13), EOD live pertama Jum 19:15 (cek 21:37).
 
 ### ▶ MIGRASI TOTAL PC → HELIPOD (dimulai 12 Nov 02:00; rencana: ~/.claude/plans/rencanakan-migrasi-total-dari-ancient-grove.md di Windows)
 - [x] Fase 0 akses: key login ~/.ssh/helipod_ed25519 (Windows) + key relay vg_relay_ed25519 (restrict,permitlisten=127.0.0.1:1080) terpasang
-      di ubuntu@43.173.51.206; host key dipin (SHA256:KjLjscEPAl/vr0IF4bB3nDXVcl+znvVhbV1CFIwEG+w). Key lama vg_helipod (WSL) tetap dipakai sync_replica.sh.
+      di ubuntu@<VPS-IP>; host key dipin (SHA256:KjLjscEPAl/vr0IF4bB3nDXVcl+znvVhbV1CFIwEG+w). Key lama vg_helipod (WSL) tetap dipakai sync_replica.sh.
 - [x] Fase 1 kode (clone WSL sudah memuat; BELUM di-commit/push): __main__.py:73 (%%), eod.sh (VG_EOD_MODE=shadow, VG_ENV_FILE, precheck relay),
       sync_replica.sh --db, compare_shadow.sh, provision_vps.sh, deploy/vps/{crontab,crontab.shadow,README.md}, tes baru
       test_eod_script_skips_every_feed_step_in_shadow_mode. 1416 tes lolos (Python 3.14 + PG18 di Biznet).
@@ -341,7 +341,7 @@ Pemeriksaan lanjutan: K7 di VPS 00:41, status 08:00 + recorder 08:55 (cek 09:13)
 - [x] Fase 3 (sebagian): DB Helipod = replika 11 Nov (1.401.461 price_bars) + data/ 3,9 GB; DB bayangan vektorgauss_shadow dibuat (createdb -T).
       SEED PENUH TERAKHIR dilakukan saat cutover (`sync_replica.sh`, lalu `--db` bila perlu).
 - [x] Fase 4 (mulai): shadow pertama 02:40 (data nyata, lewat relay): 7m36s, 0 error, 0 OOM, mem ±1,2 GB; vs master identik kecuali 1 filing
-      20:55 (setelah EOD master). Cron shadow 19:25 Sen-Jum terpasang. Relay Task diarahkan ke Helipod (relay.conf host=43.173.51.206 user=ubuntu).
+      20:55 (setelah EOD master). Cron shadow 19:25 Sen-Jum terpasang. Relay Task diarahkan ke Helipod (relay.conf host=<VPS-IP> user=ubuntu).
 - K7 dihentikan 02:2x atas persetujuan user (WSL macet: RAM host sisa 0,5 GB). K7 tersisa ±58% (335 dari 805 hari, ~48,5 rb panggilan, ~3,2 malam);
   dijalankan lagi di VPS saat cutover (harus selesai sebelum ±6 Des). Kuota arjum 12 Nov sisa ±3,9 rb saat dicek 02:50.
 - BELUM (cutover, butuh user): `gh auth login` di VPS (akun jaringan-dev, ! gh auth login), salin Telegram + ~/.config/vg/backup.key ke VPS
@@ -495,14 +495,14 @@ P2 kualitas data/riset:
 - [ ] 11. Validasi bentuk respons IDX (bukan cuma HTTP 200) — cek dulu apa yang sudah dilakukan quality gate.
 Tidak dikerjakan: TimescaleDB (tanpa masalah performa terukur).
 VPS (10 Nov): kandidat 1 = Helipod VPS B Jakarta (2 vCPU / 4 GB / 60 GB, Rp95.120 promo, ±Rp118.900 bulanan), disewa user 10 Nov.
-TES 19:48 WIB: **GAGAL**. IP 43.173.51.206 = AS132203 Tencent Cloud. IDX 403 (Cloudflare "you have been blocked"); curl_cffi
+TES 19:48 WIB: **GAGAL**. IP <VPS-IP> = AS132203 Tencent Cloud. IDX 403 (Cloudflare "you have been blocked"); curl_cffi
 chrome/safari juga 403 challenge. arjum/GitHub/Telegram OK. Hasil dicatat di tabel `RENCANA-MIGRASI-VPS.md` §1. Tidak ada yang
 dipasang di VPS (pemasangan SSH key ditolak pengaman; tes pakai password, hanya baca, file sementara di /tmp dihapus).
 KEPUTUSAN USER 10 Nov: **SKEMA HIBRIDA** (sudah bayar 1 bulan). Rancangan: Task EOD rumah 19:15 → `ssh -R 1080 vps` → eod.sh di
 VPS dengan `VG_IDX_PROXY=socks5h://127.0.0.1:1080` (hanya IDX lewat rumah; arjum/KSEI/Telegram langsung). Tanpa tunnel permanen.
 - [x] Langkah 2: `VG_IDX_PROXY` (config.py + idx.py, kedua jalur fetch; hint di pesan error) + .env.example + 2 tes; 1348 lolos.
 - [x] Key `~/.ssh/vg_helipod` (WSL) terpasang di VPS lewat konsol web Helipod (user login sendiri; panel tak punya menu SSH key).
-      Login: `ssh -i ~/.ssh/vg_helipod -o IdentitiesOnly=yes ubuntu@43.173.51.206` (sudo tanpa password).
+      Login: `ssh -i ~/.ssh/vg_helipod -o IdentitiesOnly=yes ubuntu@<VPS-IP>` (sudo tanpa password).
 - [x] Langkah 1: TZ Asia/Jakarta, swap 4 GB, postgresql-16 aktif, python3.12-venv, repo di **/home/ubuntu/vektor-gauss**
       (user `ubuntu`, bukan `vg`), `.venv` + `pip install -e .[dev,web]`. Tes: 1340 lolos, 8 GAGAL (tes halaman web watchlist +
       pattern; versi paket & template identik dengan rumah → dugaan tes bergantung DB sungguhan) → cek ulang setelah restore DB.
@@ -531,7 +531,7 @@ VPS dengan `VG_IDX_PROXY=socks5h://127.0.0.1:1080` (hanya IDX lewat rumah; arjum
       `compare_shadow.sh`, `deploy/vps/crontab` + checklist promosi.
 - [x] Auto-renew VPS DIMATIKAN 10 Nov (permintaan user). Panel: VPS akan DIHAPUS (terminated) saat masa sewa habis (±8 Des,
       "28 days remaining" per 10 Nov) kecuali di-Renew manual. Sebelum itu: ambil data/backup kalau masih perlu.
-- [x] Domain `vektorgauss.biz.id` (bonus VPS) aktif s/d 10 Nov 2027; DNS A @ → 43.173.51.206 (TTL 300), terverifikasi via 1.1.1.1.
+- [x] Domain `vektorgauss.biz.id` (bonus VPS) aktif s/d 10 Nov 2027; DNS A @ → <VPS-IP> (TTL 300), terverifikasi via 1.1.1.1.
       WHOIS privacy OFF + transfer Unlocked (keputusan user: abaikan dulu). Belum ada Caddy/HTTPS (setelah migrasi DB).
       STATUS VPS = UJI COBA: user tetap mencari VPS yang bisa akses IDX langsung (tanpa tunnel rumah).
 - [x] VPS: `.env` dibuat (DB lokal, VG_IDX_PROXY, Telegram/healthcheck KOSONG selama paralel); DB `vektorgauss` + role `vg`

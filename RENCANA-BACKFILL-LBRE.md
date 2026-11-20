@@ -17,7 +17,7 @@ return per sinyal yang dijalankan sebelum aturan dibekukan di `CHECKPOINT.md`.
 
 ## 2. Pendekatan
 - **Relay tambahan di port 1081**, dibuka dari PC rumah ini (IP rumah yang sama dengan relay Windows): `ssh -i ~/.ssh/vg_helipod -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes
-  -o ServerAliveInterval=30 -N -R 127.0.0.1:1081 ubuntu@43.173.51.206` (dibungkus loop agar tersambung ulang). Port berbeda dari 1080 supaya tidak pernah bentrok dengan relay EOD
+  -o ServerAliveInterval=30 -N -R 127.0.0.1:1081 ubuntu@<VPS-IP>` (dibungkus loop agar tersambung ulang). Port berbeda dari 1080 supaya tidak pernah bentrok dengan relay EOD
   yang bisa naik jam 19:00. Skrip memakai `VG_IDX_PROXY=socks5h://127.0.0.1:1081` hanya untuk prosesnya sendiri.
 - **Skrip `scripts/backfill_lbre.sh`**, memanggil `vg collect-free-float --backfill A B [--refetch]` per bulan pengumuman, bulan terbaru dulu (jika berhenti di tengah jalan,
   bulan paling relevan sudah masuk). 41 chunk. Chunk yang berakhir pada/sesudah 25 Sep 2026 memakai `--refetch` (isi `holders*` pada baris lama); chunk lama melewati

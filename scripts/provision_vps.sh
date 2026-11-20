@@ -2,7 +2,7 @@
 # Provision an Ubuntu 24.04 VPS for Vektor Gauss. IDEMPOTENT: safe to run again; it only changes what differs.
 # Run from the PC (needs ssh access as a user with passwordless sudo, e.g. Helipod's `ubuntu`):
 #
-#   bash scripts/provision_vps.sh ubuntu@43.173.51.206 -i ~/.ssh/helipod_ed25519 [--cron prod|shadow|none] [--harden]
+#   bash scripts/provision_vps.sh ubuntu@<VPS-IP> -i ~/.ssh/helipod_ed25519 [--cron prod|shadow|none] [--harden]
 #
 #   --cron prod|shadow  install deploy/vps/crontab (production) or crontab.shadow (rehearsal) for the ssh user; default none
 #   --harden            SSH key-only (no password, no root login). Refuses when the user has no authorized_keys. Do it LAST, after you
