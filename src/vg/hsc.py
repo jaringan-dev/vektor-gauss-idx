@@ -33,7 +33,7 @@ def collect() -> tuple[str, int, str]:
     try:
         with connect() as conn, conn.cursor() as cur:
             if res.raw_bytes:
-                path, sha, n = artifacts.store(res.source, today, res.raw_bytes, ext=res.raw_ext, stem=today.isoformat(), immutable=True)
+                path, sha, n = artifacts.store(res.source, today, res.raw_bytes, ext=res.raw_ext, stem=today.isoformat())
                 artifacts.record(cur, res.source, today, path, sha, n)
             n_rows = 0
             if res.status == "ok":

@@ -6,7 +6,7 @@
 #   1. restore the dump into a scratch database (vg_restore_check, dropped again at the end)
 #   2. row counts of the main tables: restored must be > 0, never more than live, and at least 98% of live (the live DB keeps
 #      growing after the dump was taken)
-#   3. 25 random raw_artifacts rows: the file on disk still has the recorded sha256 (the raw archive is intact)
+#   3. 25 random raw_artifacts paths: the file on disk still has (one of) the recorded sha256 (the raw archive is intact)
 # Writes one run_log row (phase 'restore_check') and exits non-zero on any failure. Run monthly by backup.sh.
 set -u
 VG_HOME="${VG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -77,10 +77,15 @@ while IFS='|' read -r path sha; do
   f="$path"; [ "${f:0:1}" = "/" ] || f="$VG_HOME/$f"
   if [ ! -f "$f" ]; then
     bad=$((bad + 1)); echo "   MISSING $path"
-  elif [ "$(sha256sum "$f" | cut -d' ' -f1)" != "$sha" ] && [ "${path%.jsonl.gz}" = "$path" ]; then
+  elif [ "${path%.jsonl.gz}" = "$path" ] && [[ ",$sha," != *",$(sha256sum "$f" | cut -d' ' -f1),"* ]]; then
     bad=$((bad + 1)); echo "   CHANGED $path"         # a recorder tape (.jsonl.gz) is appended to after its row: skip its hash
   fi
-done < <(q "$SCRATCH_URL" "SELECT path, sha256 FROM raw_artifacts ORDER BY random() LIMIT 25")
+done < <(q "$SCRATCH_URL" "SELECT path, string_agg(DISTINCT sha256, ',') FROM raw_artifacts GROUP BY path ORDER BY random() LIMIT 25")
+# 25 random PATHS, each passing when the file matches any sha recorded for it. Since 20 Nov 2026 artifacts.store never overwrites
+# (one file per sha), but until then many sources rewrote one path per ticker/date: those paths carry several rows, only the last
+# bytes survive, and the older rows can never match. That loss happened before the backup, so it is counted, not failed.
+rewritten=$(q "$SCRATCH_URL" "SELECT count(*) FROM (SELECT path FROM raw_artifacts GROUP BY path HAVING count(DISTINCT sha256) > 1) x" 2>/dev/null)
+echo "   paths rewritten before the archive stopped overwriting (older rows' bytes gone, not a backup fault): ${rewritten:-?}"
 echo "   $n checked, $bad bad"
 [ "$bad" -gt 0 ] && problems+=("$bad of $n raw files missing/changed")
 

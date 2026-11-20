@@ -165,7 +165,7 @@ def _log_error(sd: date, exc: BaseException, phase: str = "collect_price") -> No
 
 def _collect(res: PriceFetchResult) -> CollectOutcome:
     # Save raw to disk first (no DB dependency).
-    art = (artifacts.store(res.source, res.session_date, res.raw_bytes, immutable=True)
+    art = (artifacts.store(res.source, res.session_date, res.raw_bytes)
            if res.raw_bytes else None)
     try:
         with connect() as conn, conn.cursor() as cur:
@@ -364,7 +364,7 @@ def _index_row(sd: date, b: IndexBar, source: str, tier: int) -> tuple:
 
 
 def _collect_index(res: IndexFetchResult) -> CollectOutcome:
-    art = (artifacts.store(res.source, res.session_date, res.raw_bytes, immutable=True)
+    art = (artifacts.store(res.source, res.session_date, res.raw_bytes)
            if res.raw_bytes else None)
     try:
         with connect() as conn, conn.cursor() as cur:
@@ -758,7 +758,7 @@ def parse_disclosure_pdfs(start: date | None = None, end: date | None = None) ->
     errors: list[str] = []
     for no_peng, ticker, filed_date, pdf_path in pending:
         try:
-            parsed = parse_disclosure_pdf(Path(pdf_path).read_bytes())
+            parsed = parse_disclosure_pdf(artifacts.on_disk(Path(pdf_path)).read_bytes())   # relative = from the checkout, not the cwd
             rows.extend(_dh_rows(no_peng, ticker, filed_date, parsed, "idx_disclosure_pdf", 0))
         except Exception as exc:  # noqa: BLE001 — one bad PDF never aborts the batch
             errors.append(f"{no_peng}: {type(exc).__name__}: {exc}")
@@ -905,7 +905,7 @@ def _persist_broker(
 
 def _collect_broker(res: BrokerSummaryFetchResult) -> CollectOutcome:
     art = (
-        artifacts.store(res.source, res.session_date, res.raw_bytes, stem=res.ticker, immutable=True)
+        artifacts.store(res.source, res.session_date, res.raw_bytes, stem=res.ticker)
         if res.raw_bytes else None
     )
     try:
@@ -1432,7 +1432,7 @@ def collect_price_history_ticker(ticker: str) -> CollectOutcome:
         return CollectOutcome(date.today(), "error", 0, f"{ticker}: {exc}")
     latest = max((b.bar_date for b in res.bars if b.bar_date), default=date.today())
     art = (
-        artifacts.store(res.source, latest, res.raw_bytes, stem=f"{ticker}-hist", immutable=True)
+        artifacts.store(res.source, latest, res.raw_bytes, stem=f"{ticker}-hist")
         if res.raw_bytes else None
     )
     try:
@@ -1533,7 +1533,7 @@ def collect_broker_inventory_ticker(ticker: str) -> CollectOutcome:
         return CollectOutcome(date.today(), "error", 0, f"{ticker}: {exc}")
     latest = max((r.bar_date for r in res.rows), default=date.today())
     art = (
-        artifacts.store(res.source, latest, res.raw_bytes, stem=ticker, immutable=True)
+        artifacts.store(res.source, latest, res.raw_bytes, stem=ticker)
         if res.raw_bytes else None
     )
     try:
@@ -1599,7 +1599,7 @@ def _store_raw(source: str, logical_date: date | None, raw: bytes | None, *, ext
     if not raw:
         return None
     try:
-        return artifacts.store(source, logical_date, raw, ext=ext, stem=stem, immutable=True)
+        return artifacts.store(source, logical_date, raw, ext=ext, stem=stem)
     except Exception as exc:  # noqa: BLE001
         _log_error(logical_date or date.today(), exc, f"archive_{source}")  # noqa: DTZ011
         return None

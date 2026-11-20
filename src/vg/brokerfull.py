@@ -43,7 +43,7 @@ def archive(source: str, session_date: date, ticker: str, raw: bytes | None) -> 
     if not raw:
         return None
     try:
-        path, sha, n = artifacts.store(source, session_date, raw, stem=ticker, immutable=True)
+        path, sha, n = artifacts.store(source, session_date, raw, stem=ticker)
         with connect() as conn, conn.cursor() as cur:
             artifacts.record(cur, source, session_date, path, sha, n)
         return sha

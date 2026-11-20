@@ -11,6 +11,15 @@ import psycopg
 
 from .config import CONFIG
 
+ROOT = Path(__file__).resolve().parents[2]       # the checkout; a relative artifact_dir (the default ./data/artifacts) lives here
+
+
+def on_disk(path: Path) -> Path:
+    """Where a (possibly relative) archive path really is: relative paths are anchored at the checkout, never at the current
+    directory. 16-17 Nov 2026 a backfill started from ~ wrote 16,804 vektorgauss_full files to ~/data/artifacts, outside the app
+    folder and so outside the backup; their raw_artifacts rows (relative paths) pointed at nothing in the app folder."""
+    return path if path.is_absolute() else ROOT / path
+
 
 def store(
     source: str,
@@ -19,29 +28,24 @@ def store(
     ext: str = "json",
     *,
     stem: str | None = None,
-    immutable: bool = False,
 ) -> tuple[Path, str, int]:
-    """Write `content` to <artifact_dir>/<source>/<stem>.<ext> and return
-    (path, sha256, bytes). `stem` defaults to the ISO date (or a hash prefix); pass it
-    when a source stores several files per logical_date (e.g. one PDF per filing).
+    """Write `content` to <artifact_dir>/<source>/<stem>/<sha256[:16]>.<ext> and return (path, sha256, bytes); `path` is the form
+    recorded in raw_artifacts (relative to the checkout by default, see `on_disk`).
+    `stem` defaults to the ISO date (or a hash prefix); pass it when a source stores several files per logical_date
+    (one per ticker, one per filing).
 
-    `immutable=True` never overwrites: the file lands at <source>/<stem>/<sha256[:16]>.<ext>, so
-    every distinct response is kept (identical bytes dedupe) and a row can be traced back to the
-    exact bytes it was parsed from (ARSITEKTUR-DATA-v1 K1). Before this, one path per ticker was
-    rewritten on every fetch: 963 files for ~28k broker responses."""
+    Never overwrites: every distinct response gets its own file (identical bytes dedupe), so each raw_artifacts row
+    keeps pointing at the exact bytes it records (ARSITEKTUR-DATA-v1 K1). Until 1 Nov 2026 most sources wrote one path
+    per ticker/date and rewrote it on every fetch; the first restore test (20 Nov 2026) found 842 such paths whose
+    older rows no longer matched the file, with idx_disclosure and ksei_ca_schedule still doing it. There is no
+    overwriting mode any more."""
     sha = hashlib.sha256(content).hexdigest()
-    subdir = CONFIG.artifact_dir / source
     stem = stem or (logical_date.isoformat() if logical_date else sha[:16])
-    if immutable:
-        subdir = subdir / stem
-        path = subdir / f"{sha[:16]}.{ext.lstrip('.')}"
-        subdir.mkdir(parents=True, exist_ok=True)
-        if not path.exists():
-            path.write_bytes(content)
-        return path, sha, len(content)
-    subdir.mkdir(parents=True, exist_ok=True)
-    path = subdir / f"{stem}.{ext.lstrip('.')}"
-    path.write_bytes(content)
+    path = CONFIG.artifact_dir / source / stem / f"{sha[:16]}.{ext.lstrip('.')}"   # as recorded (relative stays relative)
+    real = on_disk(path)
+    real.parent.mkdir(parents=True, exist_ok=True)
+    if not real.exists():
+        real.write_bytes(content)
     return path, sha, len(content)
 
 

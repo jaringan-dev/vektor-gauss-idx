@@ -99,19 +99,12 @@ def test_fetch_attaches_levels_and_parser_version_is_bumped():
 def test_immutable_store_keeps_every_distinct_response(tmp_path, monkeypatch):
     monkeypatch.setattr(artifacts.CONFIG, "artifact_dir", tmp_path)
     d = date(2026, 10, 30)
-    p1, s1, _ = artifacts.store("vektorgauss", d, b'{"v":1}', stem="BBCA", immutable=True)
-    p2, s2, _ = artifacts.store("vektorgauss", d, b'{"v":2}', stem="BBCA", immutable=True)
-    p3, s3, _ = artifacts.store("vektorgauss", d, b'{"v":1}', stem="BBCA", immutable=True)
+    p1, s1, _ = artifacts.store("vektorgauss", d, b'{"v":1}', stem="BBCA")
+    p2, s2, _ = artifacts.store("vektorgauss", d, b'{"v":2}', stem="BBCA")
+    p3, s3, _ = artifacts.store("vektorgauss", d, b'{"v":1}', stem="BBCA")
     assert p1 != p2 and p1 == p3 and s1 == s3 != s2         # new content -> new file; same bytes dedupe
     assert p1.read_bytes() == b'{"v":1}' and p2.read_bytes() == b'{"v":2}'
     assert p1.parent.name == "BBCA" and p1.name.startswith(s1[:16])        # ticker stays in the path
-
-
-def test_legacy_store_still_overwrites_by_name(tmp_path, monkeypatch):
-    monkeypatch.setattr(artifacts.CONFIG, "artifact_dir", tmp_path)
-    a, _, _ = artifacts.store("src", date(2026, 9, 3), b"one")
-    b, _, _ = artifacts.store("src", date(2026, 9, 3), b"two")
-    assert a == b and a.read_bytes() == b"two"            # unchanged behaviour for sources not yet migrated
 
 
 # ---- group_net_bounds / roundtrip_floor (net flow by group chart) ------------------------------------------------

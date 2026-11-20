@@ -139,7 +139,7 @@ def _archive(cur, source: str, day: date, blob: bytes, *, ext: str, stem: str) -
     from . import artifacts
 
     try:
-        art = artifacts.store(source, day, blob, ext=ext, stem=stem, immutable=True)
+        art = artifacts.store(source, day, blob, ext=ext, stem=stem)
         with cur.connection.transaction():           # savepoint: a failed insert must not poison the day's transaction
             artifacts.record(cur, source, day, *art)
     except Exception:  # noqa: BLE001, S110 - the parsed figures still get stored; the gap shows in raw_artifacts

@@ -1,6 +1,8 @@
 """scripts/restore_check.sh space guard: measured on every host (the VPS has no /mnt/c, so it used to be skipped there), 1x the live DB on a
-plain disk, 2x on a WSL host drive, and a loud skip (exit 3, run_log 'skipped') when the room is not there. psql and df are fakes."""
+plain disk, 2x on a WSL host drive, and a loud skip (exit 3, run_log 'skipped') when the room is not there. Then the raw-archive hash
+sample: one line per path, passing when the file matches any sha recorded for that path. psql, pg_restore and df are fakes."""
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -66,3 +68,62 @@ def test_the_guard_is_never_skipped_for_a_missing_host_drive():
     sh = (ROOT / "scripts" / "restore_check.sh").read_text(encoding="utf-8")
     assert 'else HOST_DIR=/' in sh and 'if [ -d "$HOST_DIR" ]' not in sh
     assert 'else HOST_DIR=/' in (ROOT / "scripts" / "backup.sh").read_text(encoding="utf-8")
+
+
+
+def _sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def _run_full(tmp_path, sample_rows, files):
+    """A run that gets past the restore: every table count equal, `sample_rows` = the path|sha,sha lines of the hash sample,
+    `files` = {relative path: bytes} on disk under VG_HOME."""
+    bindir, home = tmp_path / "bin", tmp_path / "home"
+    bindir.mkdir()
+    home.mkdir()
+    for rel, b in files.items():
+        (home / rel).parent.mkdir(parents=True, exist_ok=True)
+        (home / rel).write_bytes(b)
+    (tmp_path / "sample.txt").write_text("".join(f"{r}\n" for r in sample_rows))
+    (bindir / "psql").write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$*" in\n'
+        f"  *pg_database_size*) echo {GB} ;;\n"
+        f'  *string_agg*) cat "{tmp_path / "sample.txt"}" ;;\n'
+        '  *"HAVING count(DISTINCT sha256)"*) echo 842 ;;\n'
+        '  *"count(*) FROM"*) echo 100 ;;\n'
+        "esac\nexit 0\n")
+    (bindir / "pg_restore").write_text("#!/usr/bin/env bash\nexit 0\n")
+    (bindir / "df").write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "Filesystem 1024-blocks Used Available Capacity Mounted"\n'
+        f'echo "/dev/x 99999999 1 {50 * 1024 * 1024} 1% $3"\n')
+    for f in ("psql", "pg_restore", "df"):
+        (bindir / f).chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VG_")}
+    env.update(PATH=f"{bindir}:{env['PATH']}", VG_HOME=str(home), VG_DATABASE_URL="postgresql://x@localhost/vektorgauss",
+               VG_HOST_DRIVE="/")
+    return subprocess.run(["bash", str(ROOT / "scripts" / "restore_check.sh"), str(tmp_path / "x.dump")],
+                          env=env, capture_output=True, text=True, timeout=30)
+
+
+def test_a_path_rewritten_before_20_nov_passes_when_the_file_matches_one_of_its_recorded_shas(tmp_path):
+    """Restore test 20 Nov 2026 failed on data/artifacts/vektorgauss/RANS.json: 43 rows for one path, only the last bytes on disk."""
+    rows = [f"data/artifacts/vektorgauss/RANS.json|{_sha(b'older')},{_sha(b'latest')}",
+            f"data/artifacts/x/2026-11-20/ab.json|{_sha(b'only')}"]
+    p = _run_full(tmp_path, rows, {"data/artifacts/vektorgauss/RANS.json": b"latest", "data/artifacts/x/2026-11-20/ab.json": b"only"})
+    assert "2 checked, 0 bad" in p.stdout and "RESTORE CHECK OK" in p.stdout and p.returncode == 0
+    assert "not a backup fault): 842" in p.stdout
+
+
+def test_a_file_matching_none_of_its_shas_or_missing_still_fails(tmp_path):
+    rows = [f"data/artifacts/a/1/x.json|{_sha(b'recorded')}", "data/artifacts/b/1/gone.json|00"]
+    p = _run_full(tmp_path, rows, {"data/artifacts/a/1/x.json": b"tampered"})
+    assert "CHANGED data/artifacts/a/1/x.json" in p.stdout and "MISSING data/artifacts/b/1/gone.json" in p.stdout
+    assert "2 of 2 raw files missing/changed" in p.stdout and p.returncode == 1
+
+
+def test_a_recorder_tape_is_never_hash_checked(tmp_path):
+    rows = [f"data/artifacts/ws_trades/2026-11-20/t.jsonl.gz|{_sha(b'at close')}"]
+    p = _run_full(tmp_path, rows, {"data/artifacts/ws_trades/2026-11-20/t.jsonl.gz": b"appended later"})
+    assert "1 checked, 0 bad" in p.stdout and p.returncode == 0

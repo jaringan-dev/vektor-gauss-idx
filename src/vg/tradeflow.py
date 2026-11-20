@@ -413,9 +413,11 @@ class RawTape:
 
         self.today = today
         self.clock = clock or (lambda: datetime.now(WIB))
-        d = CONFIG.artifact_dir / self.SOURCE / today.isoformat()
-        d.mkdir(parents=True, exist_ok=True)
-        self.path = d / f"{today.isoformat()}-{self.clock():%H%M%S}-{os.getpid()}.jsonl.gz"
+        from .artifacts import on_disk
+
+        self.rel = CONFIG.artifact_dir / self.SOURCE / today.isoformat() / f"{today.isoformat()}-{self.clock():%H%M%S}-{os.getpid()}.jsonl.gz"
+        self.path = on_disk(self.rel)                # anchored at the checkout, whatever the current directory; `rel` is what is recorded
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         self._fh = gzip.open(self.path, "ab")
         self.frames = 0
         self.error = ""
@@ -456,7 +458,7 @@ class RawTape:
 
             blob = self.path.read_bytes()
             with connect() as conn, conn.cursor() as cur:
-                artifacts.record(cur, self.SOURCE, self.today, self.path, hashlib.sha256(blob).hexdigest(), len(blob))
+                artifacts.record(cur, self.SOURCE, self.today, self.rel, hashlib.sha256(blob).hexdigest(), len(blob))
         except Exception as exc:  # noqa: BLE001 - the file is on disk either way; only its index row is missing
             self.error = f"tape index: {type(exc).__name__}: {exc}"[:200]
 
