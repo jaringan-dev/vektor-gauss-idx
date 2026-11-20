@@ -495,11 +495,24 @@ def test_a_smoke_test_stops_after_its_time_even_at_the_weekend():
 # ---- the exchange calendar --------------------------------------------------------------------------------------------------------
 
 def test_the_holiday_list_is_the_22_announced_weekdays_of_2026():
-    days = tradeflow.NON_TRADING_DAYS
-    assert len(days) == 22 and all(d.year == 2026 and d.weekday() < 5 for d in days)       # a weekend needs no entry
+    days = {d for d in tradeflow.NON_TRADING_DAYS if d.year == 2026}
+    assert len(days) == 22 and all(d.weekday() < 5 for d in days)                            # a weekend needs no entry
     assert {date(2026, 12, 24), date(2026, 12, 25), date(2026, 12, 31)} <= days             # Christmas leave, Christmas, the exchange's own day
     assert {date(2026, 1, 1), date(2026, 3, 19), date(2026, 8, 17), date(2026, 8, 25)} <= days
     assert 2026 in tradeflow.CALENDAR_YEARS
+
+
+def test_the_2027_list_is_the_20_announced_weekdays_and_leaves_241_trading_days(monkeypatch):
+    from datetime import timedelta
+
+    monkeypatch.delenv("VG_EXTRA_NON_TRADING_DAYS", raising=False)
+    days = {d for d in tradeflow.NON_TRADING_DAYS if d.year == 2027}
+    assert len(days) == 20 and all(d.weekday() < 5 for d in days)                            # Peng-00169/BEI.POP/09-2026
+    assert {d for d in tradeflow.NON_TRADING_DAYS if d.year not in (2026, 2027)} == set()
+    open_days = sum(1 for k in range(365) if tradeflow.is_trading_day(date(2027, 1, 1) + timedelta(days=k)))
+    assert open_days == 241                                                                  # "Jumlah Hari Bursa 241"
+    march = sum(1 for k in range(31) if tradeflow.is_trading_day(date(2027, 3, 1) + timedelta(days=k)))
+    assert march == 15 and 2027 in tradeflow.CALENDAR_YEARS
 
 
 def test_an_exchange_holiday_connects_to_nothing(monkeypatch):
@@ -530,11 +543,11 @@ def test_a_holiday_the_government_adds_later_can_be_put_in_the_environment(monke
 
 def test_a_year_without_a_calendar_records_on_weekdays_and_says_so(monkeypatch):
     monkeypatch.delenv("VG_EXTRA_NON_TRADING_DAYS", raising=False)
-    w = World(day=date(2027, 1, 5))                              # a Tuesday in a year the list does not cover
+    w = World(day=date(2028, 1, 4))                              # a Tuesday in a year the list does not cover
     w.sockets = [Socket(w, msg(tn=n(1)), ("tick", 30000))]
     rec = w.recorder()
     assert rec.run() == 0 and rec.stats.connections == 1
-    assert "no holiday calendar loaded for 2027" in rec.stats.note and "note: no holiday calendar" in rec.summary()
+    assert "no holiday calendar loaded for 2028" in rec.stats.note and "note: no holiday calendar" in rec.summary()
 
 
 def test_a_smoke_test_runs_even_on_a_holiday(monkeypatch):

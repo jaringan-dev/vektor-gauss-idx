@@ -42,7 +42,7 @@ def test_day_state_covers_each_case():
     assert tradingcal.day_state(date(2026, 8, 18), **kw) == "traded"
     assert tradingcal.day_state(date(2026, 8, 19), **kw) == "missing"          # past weekday, no session, no holiday
     assert tradingcal.day_state(date(2026, 11, 13), **kw) == "open"            # still to come
-    assert tradingcal.day_state(date(2027, 3, 3), **{**kw, "year_loaded": False}) == "unknown"
+    assert tradingcal.day_state(date(2028, 3, 3), **{**kw, "year_loaded": False}) == "unknown"
 
 
 def test_every_listed_closed_day_has_a_name_and_a_weekday_date():
@@ -73,7 +73,7 @@ def test_next_closed_day_and_today_status():
 
 
 def test_a_year_that_is_not_loaded_is_not_guessed():
-    v = tradingcal.build_view({"traded": _sessions()}, {"month": date(2027, 3, 1)}, TODAY)
+    v = tradingcal.build_view({"traded": _sessions()}, {"month": date(2028, 3, 1)}, TODAY)
     assert v["year_loaded"] is False and v["year_rows"] == [] and v["gaps"] == []
     assert {c["state"] for w in v["weeks"] for c in w if c["in_month"]} <= {"weekend", "unknown"}
 
@@ -98,7 +98,7 @@ def test_calendar_page_shows_the_grid_the_list_and_the_legend(client):
 
 
 def test_calendar_page_for_an_unloaded_year_says_so_and_survives_junk(client):
-    assert "holiday calendar is not loaded yet" in client.get("/calendar?month=2027-02").text
+    assert "holiday calendar is not loaded yet" in client.get("/calendar?month=2028-02").text
     assert client.get("/calendar?month=%3Cscript%3E").status_code == 200
 
 

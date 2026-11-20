@@ -54,11 +54,16 @@ PHASE = "trade_record"
 # 2026-11-06 against our own `trading_calendar`: it has no session on exactly the 19 listed days up to 5 Nov, and 19 + the three
 # December days = the 22 the exchange announced. A holiday the government adds later is not here: add it with VG_EXTRA_NON_TRADING_DAYS
 # (comma-separated ISO dates). A year that is not listed here is treated as weekdays only (the recorder then just idles on a holiday).
+# 2027: the 20 closed weekdays of Peng-00169/BEI.POP/09-2026 (16 Sep 2026; 241 trading days); Peng-00171/BEI.POP/09-2026 (17 Sep 2026) only
+# corrects one description and changes no date. Read from the PDF on idx.co.id on 20 Nov 2026.
 NON_TRADING_DAYS = frozenset(date.fromisoformat(d) for d in (
     "2026-01-01", "2026-01-16", "2026-02-16", "2026-02-17", "2026-03-18", "2026-03-19", "2026-03-20", "2026-03-23", "2026-03-24",
     "2026-04-03", "2026-05-01", "2026-05-14", "2026-05-15", "2026-05-27", "2026-05-28", "2026-06-01", "2026-06-16", "2026-08-17",
-    "2026-08-25", "2026-12-24", "2026-12-25", "2026-12-31"))
-CALENDAR_YEARS = frozenset({2026})
+    "2026-08-25", "2026-12-24", "2026-12-25", "2026-12-31",
+    "2027-01-01", "2027-01-05", "2027-02-05", "2027-03-08", "2027-03-09", "2027-03-10", "2027-03-11", "2027-03-12", "2027-03-15",
+    "2027-03-25", "2027-03-26", "2027-05-06", "2027-05-17", "2027-05-18", "2027-05-19", "2027-05-20", "2027-06-01", "2027-08-17",
+    "2027-12-24", "2027-12-31"))
+CALENDAR_YEARS = frozenset({2026, 2027})
 
 
 def non_trading_days() -> frozenset[date]:
