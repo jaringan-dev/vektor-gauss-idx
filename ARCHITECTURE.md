@@ -227,7 +227,7 @@ Aset front-end (15 Nov 2026): CSS, JS, dan font tidak lagi inline di template. `
 
 | Halaman | Rute | Modul / tabel utama |
 |---|---|---|
-| Screener | `/`, `/screener` | `home.py`, `listing.py`, `live_scores.py`, `bpi_window.py` (BPI 5 sesi dari ladder `broker_levels` yang dijumlahkan, read-only, bukan tag), `patterns.py` (badge), `evidence.py` (kolom Evidence + klaster "Accumulation signs agree" (dulu "Most agreement", diganti 20 Nov 2026)/"Warnings": tanda akumulasi yang sepakat + peringatan, deskriptif, bukan sinyal); sinyal dan harga |
+| Screener | `/`, `/screener` | `home.py`, `listing.py`, `live_scores.py`, `bpi_window.py` (BPI 5 sesi dari ladder `broker_levels` yang dijumlahkan, read-only, bukan tag), `patterns.py` (badge), `evidence.py` (kolom Evidence + klaster "Accumulation signs agree" (dulu "Most agreement", diganti 20 Nov 2026)/"Warnings": tanda akumulasi yang sepakat + peringatan, deskriptif, bukan sinyal), `uptrend.py` (filter "Uptrend with accumulation signs" = lengan UP-ACC uji `uptrend_research.py` pada sesi layar; diuji 20 Nov 2026, tidak didukung, tooltip menyebutnya); sinyal dan harga |
 | Today | `/today`, `/watchlist/add`, `/watchlist/remove` | `today.py`, `watchlist.py`; `user_watchlist` |
 | Top movers | `/movers` | `movers.py`; `price_bars`. Juga di halaman depan `/`: pita berjalan + 5 kartu top-3 (`movers.tape()`; gainer/loser hanya likuid, value/volume/freq hanya pasar reguler; EOD, bisa dijeda, diam untuk reduced-motion; cache sama dengan `/movers`, gagal = hanya pita yang hilang) |
 | Top rankings | `/ranking` | `listing.py` |

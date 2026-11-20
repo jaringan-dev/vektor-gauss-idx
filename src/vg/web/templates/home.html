@@ -211,6 +211,8 @@
         {% if filtered %}<a class="fchip clear" href="{{ clear }}">Clear filters</a>{% endif %}
       </p>
       </div>
+      {% if p.view == 'uptrend' %}<p class="note" role="status">{{ chips | selectattr('label', 'equalto', 'Uptrend with accumulation signs') | map(attribute='title') | first }}
+        {% if v.uptrend_error %}The uptrend flags could not be read ({{ v.uptrend_error }}), so this list is empty; the rest of the page is unaffected.{% endif %}</p>{% endif %}
       <p class="note">
         {% if pg.total %}Showing {{ pg.start + 1 }}–{{ pg.end }} of {{ pg.total }}{% if filtered %} (filtered from {{ v.n_rows }}){% endif %}.{% else %}No stock matches these filters.{% endif %}
         <span aria-hidden="true">★</span> = on your watchlist · <span aria-hidden="true">📌</span> = currently held.

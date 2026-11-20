@@ -140,8 +140,8 @@ def test_query_strings_keep_state_and_drop_defaults():
 
 def test_chips_toggle_and_views_are_a_single_choice_group():
     pills = home.chips(home.clean({"view": "wash"}))
-    assert [c["label"] for c in pills] == ["All", "Liquid Only", "Accumulation signs agree", "Warnings", "Top Accumulation", "Haka Dominant",
-                                          "Wash Alert", "My Watchlist"]
+    assert [c["label"] for c in pills] == ["All", "Liquid Only", "Accumulation signs agree", "Uptrend with accumulation signs", "Warnings",
+                                          "Top Accumulation", "Haka Dominant", "Wash Alert", "My Watchlist"]
     assert {c["label"]: c for c in pills}["Accumulation signs agree"]["href"] == "?view=agree"
     chips = {c["label"]: c for c in pills}
     assert chips["Wash Alert"]["on"] and chips["Wash Alert"]["href"] == "?" and not chips["All"]["on"]
@@ -165,6 +165,20 @@ def test_top_accumulation_keeps_accumulation_stocks_that_are_not_negative_and_ha
     top = [r["ticker"] for r in home.apply(rows, home.clean({"view": "top"}))]
     assert top == ["UP", "NOSC"]                                                  # DOWN is negative, PLAIN has no accumulation tag; unscored goes last
     assert [r["ticker"] for r in home.apply(rows, home.clean({"view": "haka"}))] == ["PLAIN", "UP"]   # 55% counts, 54.9% and N/A do not; the default order is BPI, highest first
+
+
+def test_the_uptrend_view_keeps_uptrend_stocks_with_two_signs_and_no_warning():
+    from vg.web import bpi_window, patterns
+
+    def row(t, up, bpi5, tags="", bpi=None, overlap=None):
+        r = _raw_row(t, tags, bpi=bpi, overlap=overlap)
+        r.update(up=up, win=bpi_window.WindowScore(5, 5, bpi5, 0, 0, "AA", 3), pat={"net": patterns.NetBuyer("AA", 1, 5, 1.0, 5, 0.2)})
+        return r
+
+    rows = home.build_view(_raw([row("YES", True, 0.3), row("FLAT", False, 0.3), row("ONE", True, 0.05),
+                                 row("WASH", True, 0.3, bpi=0.2, overlap=2), row("NA", None, 0.3)]))["rows"]
+    assert [r["ticker"] for r in home.apply(rows, home.clean({"view": "uptrend"}))] == ["YES"]
+    assert home.build_view(_raw())["rows"][0]["up_acc"] is False               # no uptrend flag (e.g. the read failed): never listed
 
 
 def test_the_haka_bar_adds_up_to_one_hundred_and_is_none_without_order_flow():

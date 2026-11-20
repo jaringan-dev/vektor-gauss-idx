@@ -19,7 +19,8 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlencode
 
-from . import bpi_window, evidence, fmt, foreignflow, glossary, listing, live_scores, patterns, retailflow
+from ..engine import is_wash
+from . import bpi_window, evidence, fmt, foreignflow, glossary, listing, live_scores, patterns, retailflow, uptrend
 
 WASH_TAG = "AKUM-NETRAL-WASH"
 # "Accumulation" = any pattern named *-AKUM / AKUM-*. The wash flag is excluded on purpose: its own description says
@@ -43,8 +44,9 @@ SORTS = {"ticker": ("ticker", "asc"), "price": ("price_raw", "desc"), "change": 
          "aggr": ("aggr_raw", "desc"), "signals": ("n_tags", "desc")}
 # The quick pills, in the order they are drawn. `acc` stays a valid address (the Total-accumulation card links to it) but has no pill.
 VIEWS = (("acc", "Accumulation"), ("agree", "Accumulation signs agree"), ("warn", "Warnings"), ("surge", "Volume surge"),
-         ("net", "Broker net buy"), ("top", "Top Accumulation"), ("haka", "Haka Dominant"), ("wash", "Wash Alert"))
-PILL_VIEWS = ("agree", "warn", "top", "haka", "wash")
+         ("net", "Broker net buy"), ("top", "Top Accumulation"), ("haka", "Haka Dominant"), ("wash", "Wash Alert"),
+         ("uptrend", "Uptrend with accumulation signs"))
+PILL_VIEWS = ("agree", "uptrend", "warn", "top", "haka", "wash")
 HAKA_DOMINANT = 0.55      # buyers lifted the offer on at least 55% of the volume whose aggressor is known
 AGGR_MIN_SHARE = 0.10     # show the Aggressor-ratio column only when at least 10% of the session's rows have order-flow data
 DEFAULTS = {"q": "", "view": "", "liquid": 0, "wl": 0, "sort": "bpi", "dir": "desc", "page": 1}
@@ -109,9 +111,19 @@ def load(session_date: date) -> dict:
             foreign = foreignflow.load(cur, session_date)
     except Exception as exc:  # noqa: BLE001
         foreign_error = type(exc).__name__
+    # Uptrend flags for the "Uptrend with accumulation signs" filter (uptrend.py), on their own connection: a failure here only
+    # empties that filter and says why.
+    ups, uptrend_error = {}, None
+    try:
+        with connect() as conn, conn.cursor() as cur:
+            ups = uptrend.load(cur, session_date)
+    except Exception as exc:  # noqa: BLE001
+        uptrend_error = type(exc).__name__
+    for r in rows:
+        r["up"] = ups.get(r["ticker"])
     return {"session_date": session_date, "rows": rows, "columns_present": "bpi3" in have, "last_scored": last_scored,
             "stored_n": stored_n, "live_n": live_n, "retail": retail, "retail_error": retail_error,
-            "foreign": foreign, "foreign_error": foreign_error}
+            "foreign": foreign, "foreign_error": foreign_error, "uptrend_error": uptrend_error}
 
 
 # ---- view (pure) -----------------------------------------------------------------------------------------------
@@ -178,6 +190,9 @@ def _row(r: dict, wl: set, held: set) -> dict:
         "haka": split_bar(haka),
         "aggr_note": f"{cov * 100:.0f}% of the volume was classified" if (ratio is not None and cov is not None) else "",
         "wash": WASH_TAG in tags,
+        # the frozen UP-ACC reading of the uptrend test (uptrend.py); wash also from today's own numbers so computed sessions count it
+        "up_acc": uptrend.is_up_acc(r.get("up"), r.get("win"), pat.get("net"), WASH_TAG in tags or is_wash(bpi, overlap),
+                                    pat.get("cross")),
         "acc": any(t in ACCUMULATION_TAGS for t in tags),
         "acc_tags": [t for t in tags if t in ACCUMULATION_TAGS],
         "tag_list": [t for t in tags if t != WASH_TAG and t not in ACCUMULATION_TAGS],
@@ -275,6 +290,7 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
         "retail_note": retailflow.TESTED_SHORT,
         "foreign": foreignflow.build(raw["foreign"]) if raw.get("foreign") else None,
         "foreign_error": raw.get("foreign_error"),
+        "uptrend_error": raw.get("uptrend_error"),
     }
 
 
@@ -316,6 +332,8 @@ def apply(rows: list[dict], p: dict) -> list[dict]:
         out = [r for r in out if r["haka_raw"] is not None and r["haka_raw"] >= HAKA_DOMINANT]
     elif p["view"] == "wash":
         out = [r for r in out if r["wash"]]
+    elif p["view"] == "uptrend":
+        out = [r for r in out if r["up_acc"]]
     if p["liquid"]:
         out = [r for r in out if (r.get("value_raw") or 0) >= listing.LIQUID_VALUE_IDR]
     if p["wl"]:
@@ -356,6 +374,7 @@ PILL_TITLES = {
     "Warnings": "Wash, a crossing day, or selling concentrated over 5 sessions: read the broker numbers with care.",
     "Top Accumulation": "Stocks with an accumulation pattern and no negative BPI; stocks without a score come last.",
     "Haka Dominant": "Buyers lifted the offer on at least 55% of the volume whose aggressor is known (needs order-flow data).",
+    "Uptrend with accumulation signs": uptrend.TITLE,
     "Wash Alert": "Concentrated buying, but the same houses also sell (AKUM-NETRAL-WASH).",
     "My Watchlist": "Your watchlist and your holdings.",
 }
