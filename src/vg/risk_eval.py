@@ -467,19 +467,21 @@ def _iter_inputs(since, with_baseline, cost_mode, entry_mode, batch, horizon, pa
         for k0 in range(0, len(tickers), batch):
             chunk = tickers[k0:k0 + batch]
             cur.execute(
-                "SELECT b.ticker, b.session_date, b.open, b.high, b.low, b.close, COALESCE(a.split_factor, 1), b.value, b.volume "
+                "SELECT b.ticker, b.session_date, b.open, b.high, b.low, b.close, COALESCE(a.split_factor, 1), b.value, b.volume, b.prev "
                 "FROM price_bars b LEFT JOIN price_adj a USING (session_date, ticker) "
                 "WHERE b.session_date >= %s AND b.ticker = ANY(%s) AND b.close > 0 AND b.high > 0 AND b.low > 0 "
                 "ORDER BY b.ticker, b.session_date", (since, chunk))
             bars: dict[str, list[tuple[date, Bar]]] = {}
             fac: dict[str, list[float]] = {}                              # split factor of each bar
             vwap: dict[str, list[float | None]] = {}                      # split-adjusted VWAP of each bar (entry_mode 'vwap')
-            for tk, d, o, h, l, c, f, value, volume in cur.fetchall():
+            for tk, d, o, h, l, c, f, value, volume, prev in cur.fetchall():
                 f = float(f)
                 bars.setdefault(tk, []).append((d, Bar(float(o) * f if o else None, float(h) * f, float(l) * f, float(c) * f)))
                 fac.setdefault(tk, []).append(f)
                 if entry_mode == "vwap":
-                    v = outcomes2.entry_vwap(float(value) if value else None, float(volume) if volume else None, float(l), float(h))
+                    # same entry rule as outcomes2, incl. no entry on a session locked limit-up (raw prices, before the split factor)
+                    v = outcomes2.entry_vwap(float(value) if value else None, float(volume) if volume else None, float(l), float(h),
+                                             prev=float(prev) if prev else None, close=float(c))
                     vwap.setdefault(tk, []).append(v * f if v is not None else None)
             index = {tk: {d: i for i, (d, _b) in enumerate(rows)} for tk, rows in bars.items()}
             raw = []

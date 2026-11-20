@@ -12,6 +12,9 @@ the edge with and without them.
                        the listed-share denominator is changing (rights, split, bonus) and IDX updates it days late
   broker_copy          broker-based tag on a stock-day whose broker table is an exact copy of the previous day's
   fallback_bar         any tag on a stock-day whose price bar came from the Tier-3 fallback feed, not IDX
+  broker_snapshot_mismatch  broker-based tag on a stock-day whose gross ladder (broker_levels) disagrees with the complete broker table
+                       (broker_flows_full) by more than 1% on any rung: the feed's two calls for that day did not describe the same day
+                       (2 Nov 2026: 121 stocks). Rule and SQL in quality.py (`snapshot_mismatch_sql`), shared with `quality-gate --broker`
 
 `rebuild()` recomputes the whole table in one SQL statement (minutes); `FLAGS_SQL` is the single definition.
 """
@@ -19,12 +22,14 @@ the edge with and without them.
 from __future__ import annotations
 
 from .engine import KSEI_PUBLISH_LAG_DAYS, REF_JUMP, SCRIPLESS_JUMP
+from .quality import snapshot_mismatch_sql
 
 KSEI_TAGS = ("KSEI-INST-AKUM", "KSEI-RITEL-EXIT", "KSEI-KONFIRM", "KSEI-DIVERGEN")
 BROKER_TAGS = ("BROKER-ASING-AKUM", "BROKER-ASING-DIST", "BROKER2-ASING-AKUM", "BROKER2-ASING-DIST", "BROKER-DOMISILI-KONFIRM",
                "BROKER-DOMISILI-DIVERGEN", "BROKER2-DOMISILI-KONFIRM", "BROKER2-DOMISILI-DIVERGEN", "FOREIGN-INST", "DOM-RETAIL",
                "FOREIGN-INST2", "DOM-RETAIL2", "BANDAR-CANDIDATE", "AKUM-NETRAL-WASH")
 CORP_WINDOW_DAYS = 10
+SNAPSHOT_MISMATCH = "broker_snapshot_mismatch"
 
 
 def _in(values) -> str:
@@ -69,12 +74,17 @@ copy AS (
 fb AS (
     SELECT s.session_date, s.ticker, s.tag FROM sig s
     JOIN price_bars p ON p.ticker = s.ticker AND p.session_date = s.session_date AND p.source_tier > 0),
+snap AS (
+    SELECT s.session_date, s.ticker, s.tag FROM sig s
+    JOIN ({snapshot_mismatch_sql("true")}) m ON m.ticker = s.ticker AND m.session_date = s.session_date
+    WHERE s.tag IN {_in(BROKER_TAGS)}),
 allf AS (
     SELECT session_date, ticker, tag, 'ksei_scripless_jump' AS flag FROM ksei WHERE jump
     UNION ALL SELECT session_date, ticker, tag, 'ksei_unpublished' FROM ksei WHERE unpublished
     UNION ALL SELECT session_date, ticker, tag, 'corp_action_window' FROM corp
     UNION ALL SELECT session_date, ticker, tag, 'broker_copy' FROM copy
-    UNION ALL SELECT session_date, ticker, tag, 'fallback_bar' FROM fb)
+    UNION ALL SELECT session_date, ticker, tag, 'fallback_bar' FROM fb
+    UNION ALL SELECT session_date, ticker, tag, '{SNAPSHOT_MISMATCH}' FROM snap)
 SELECT session_date, ticker, tag, array_agg(DISTINCT flag ORDER BY flag) AS flags
 FROM allf GROUP BY session_date, ticker, tag
 """

@@ -115,7 +115,7 @@ class _Cur:
         elif sql.startswith("SELECT DISTINCT ticker FROM signal_components"):
             self.rows = [("A",), ("B",)]
         elif "FROM price_bars b LEFT JOIN price_adj" in sql:
-            self.rows = [(tk, d, 100.0, 101.0, 99.0, 100.0, 1, 1e9, 1e7) for tk in params[1] for d in days]
+            self.rows = [(tk, d, 100.0, 101.0, 99.0, 100.0, 1, 1e9, 1e7, 100.0) for tk in params[1] for d in days]   # last: prev
         elif "FROM signal_components sc" in sql:
             self.rows = [(d, tk, 5.0, 6e9) for tk in params[1] for d in days[:8]]
         elif "FROM signal_log sl" in sql:

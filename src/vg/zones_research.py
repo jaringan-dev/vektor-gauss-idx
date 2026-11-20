@@ -243,7 +243,7 @@ def run(reps: int = research.REPS, *, sensitivity: bool = False, max_tickers: in
             batch = tickers[i:i + zones_check.BATCH_TICKERS]
             cur.execute(
                 "SELECT b.ticker, b.session_date, b.open, b.high, b.low, b.close, b.value, b.volume, b.nonreg_value, b.nonreg_volume, "
-                "COALESCE(a.split_factor, 1) FROM price_bars b LEFT JOIN price_adj a USING (session_date, ticker) "
+                "COALESCE(a.split_factor, 1), b.prev FROM price_bars b LEFT JOIN price_adj a USING (session_date, ticker) "
                 "WHERE b.ticker = ANY(%s) AND b.close > 0 AND b.high > 0 AND b.low > 0 ORDER BY b.ticker, b.session_date", (batch,))
             raw: dict[str, list] = {}
             for row in cur.fetchall():
@@ -270,7 +270,9 @@ def run(reps: int = research.REPS, *, sensitivity: bool = False, max_tickers: in
                 bars = [Bar(float(r[1]) * fi if r[1] else None, float(r[2]) * fi, float(r[3]) * fi, float(r[4]) * fi) for r, fi in zip(rws, f)]
                 vwap = []
                 for r, fi in zip(rws, f):
-                    v = entry_vwap(float(r[5]) if r[5] is not None else None, float(r[6]) if r[6] is not None else None, float(r[3]), float(r[2]))
+                    # same entry rule as outcomes2, incl. no entry on a session locked limit-up (raw prices, before the split factor)
+                    v = entry_vwap(float(r[5]) if r[5] is not None else None, float(r[6]) if r[6] is not None else None, float(r[3]), float(r[2]),
+                                   prev=float(r[10]) if r[10] else None, close=float(r[4]))
                     vwap.append(None if v is None else v * fi)
                 days = [(r[0], r[5], r[6], r[7], r[8], r[9]) for r in rws]
                 ex_idx = sorted({bisect_left(dates, d) for d in exd.get(tk, []) if bisect_left(dates, d) < len(dates)})

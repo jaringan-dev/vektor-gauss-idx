@@ -146,7 +146,7 @@ def test_analyze_attaches_the_cluster_intervals_the_unclipped_edge_and_its_own_q
 def test_run_gives_the_cluster_pieces_to_the_full_window_only(monkeypatch):
     seen = []
     days = _days(300)
-    monkeypatch.setattr(rs, "load_series", lambda source=None, with_cluster=False, data_since=None, horizon=5: (days, [], {}, {"all": {"A": "PIECE"}, "liquid": {}}))
+    monkeypatch.setattr(rs, "load_series", lambda source=None, with_cluster=False, data_since=None, horizon=5, **kw: (days, [], {}, {"all": {"A": "PIECE"}, "liquid": {}}))
     monkeypatch.setattr(rs, "arrays", lambda cal, rows, scope, since=None: (cal, {}))
     monkeypatch.setattr(rs, "analyze", lambda d, p, i, reps=0, cluster=None, **kw: seen.append(cluster) or {})
     rs.run(days[100], reps=10)
@@ -196,7 +196,7 @@ def test_the_data_since_diagnostic_restricts_the_stock_days_and_reaches_the_quer
 def test_run_gives_analyze_the_block_and_embargo_of_the_horizon_and_records_them(monkeypatch):
     days = _days(300)
     got = []
-    monkeypatch.setattr(rs, "load_series", lambda source=None, with_cluster=False, data_since=None, horizon=5: (days, [], {}, {}))
+    monkeypatch.setattr(rs, "load_series", lambda source=None, with_cluster=False, data_since=None, horizon=5, **kw: (days, [], {}, {}))
     monkeypatch.setattr(rs, "arrays", lambda cal, rows, scope, since=None: (cal, {}))
     monkeypatch.setattr(rs, "analyze", lambda d, p, i, reps=0, cluster=None, **kw: got.append(kw) or {})
     out5 = rs.run(None, reps=10)
@@ -209,7 +209,7 @@ def test_run_gives_analyze_the_block_and_embargo_of_the_horizon_and_records_them
 def test_load_series_passes_the_horizon_and_its_block_to_the_query(monkeypatch):
     seen = {}
 
-    def fake_statements(source, with_cluster, horizon):
+    def fake_statements(source, with_cluster, horizon, **kw):
         seen["horizon"] = horizon
         return [], "DAILY", None
 

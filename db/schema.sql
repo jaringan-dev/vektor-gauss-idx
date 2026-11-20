@@ -24,6 +24,24 @@ CREATE TABLE IF NOT EXISTS tickers (
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Company profile observations (sector, sub-sector, industry, listing board/status), one row per ticker per observation day. The table
+-- existed only in the production database until 20 Nov 2026 (audit stage 2 #4); this DDL matches it. As of that day it holds two
+-- observations (2026-09-09 and 2026-10-03, source 'idx_company_profiles') and `tickers.sector` equals the latest one. NO loader for it
+-- is in the repo yet, so research.py's sector control is one snapshot applied to the whole history (not point-in-time).
+CREATE TABLE IF NOT EXISTS ticker_profile_history (
+    ticker          TEXT NOT NULL,
+    observed_on     DATE NOT NULL,
+    sector          TEXT,
+    sub_sector      TEXT,
+    industry        TEXT,
+    sub_industry    TEXT,
+    listing_board   TEXT,
+    listing_status  TEXT,
+    source          TEXT NOT NULL,
+    PRIMARY KEY (ticker, observed_on)
+);
+CREATE INDEX IF NOT EXISTS idx_profile_hist_ticker ON ticker_profile_history (ticker, observed_on DESC);
+
 -- ---------------------------------------------------------------------------
 -- Time series — prices & flow (Phase 1: IDX Stock Summary, Tier 0)
 -- ---------------------------------------------------------------------------
@@ -432,6 +450,10 @@ CREATE TABLE IF NOT EXISTS ret2_daily (
 -- 20-session return, same formula (VWAP of t+1 in, adjusted close at t+20 out); NULL for the last 20 sessions. Added 18 Nov 2026 for
 -- research.py's 20-day horizon (the monthly "number of shareholders" test). `backfill-outcomes2` rebuilds the whole table each run.
 ALTER TABLE ret2_daily ADD COLUMN IF NOT EXISTS r20 NUMERIC;
+-- Was the 5-session exit day a traded session (volume > 0)? False = the exit price is a close carried over a session without trades
+-- (suspension or no buyer/seller), so r5 measures a price nobody traded at. research.py's sensitivity mode can leave those rows out.
+-- Added 20 Nov 2026 (audit stage 1 #6); filled by `backfill-outcomes2`, NULL until its next run.
+ALTER TABLE ret2_daily ADD COLUMN IF NOT EXISTS x5_traded BOOLEAN;
 
 -- Every tag as FIRST computed (audit 2026-11-07, B13). `compute` re-runs the last ~5 days every night and rewrites the
 -- unresolved signal_log rows with data that arrived later (e.g. a KSEI month published days after the session), so

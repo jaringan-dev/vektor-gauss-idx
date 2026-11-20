@@ -396,7 +396,7 @@ class _FakeCursor:
             self.rows = [("A",), ("B",), ("C",)]
         elif "FROM price_bars b LEFT JOIN price_adj" in sql:
             chunk = params[1]
-            self.rows = [(tk, d, 100.0, 101.0, 99.0, 100.0, 1, 1e9, 1e7) for tk in chunk for d in days]
+            self.rows = [(tk, d, 100.0, 101.0, 99.0, 100.0, 1, 1e9, 1e7, 100.0) for tk in chunk for d in days]   # last: prev
         elif "FROM signal_log sl" in sql:
             self.rows = []
         elif "FROM signal_components sc" in sql:

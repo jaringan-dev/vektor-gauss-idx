@@ -96,7 +96,7 @@ def test_a_recompute_of_an_old_session_never_deletes_the_backfilled_v2_history()
     rows backfill_tags_v2 had written; the nightly K7 recompute of 293 old days erased them (FOREIGN-INST2 869 -> 576 days)."""
     src = (ROOT / "src" / "vg" / "engine" / "__init__.py").read_text(encoding="utf-8")
     body = src[src.index("def compute_day"):src.index("def backfill_wash")]
-    deletes = re.findall(r'"DELETE FROM signal_log WHERE session_date = %s AND layer = \'probation\' "\s*"([^"]*)"', body)
+    deletes = re.findall(r'"DELETE FROM signal_log WHERE session_date = %s AND layer = \'probation\' ([^"]*)"', body)
     assert any("NOT (tag = ANY(%s))" in d for d in deletes)                       # the pre-clock branch spares the v2 tags
     assert "if session_date < V2_TAGS_SINCE:" in body and "sorted(V2_TAGS)" in body
 

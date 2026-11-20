@@ -552,3 +552,68 @@ def test_analyze_passes_the_embargo_to_every_fold_view():
     a10 = rs.analyze(days, per, {}, reps=50, embargo=10)["X"]
     a30 = rs.analyze(days, per, {}, reps=50, embargo=30)["X"]
     assert sum(f["n"] for f in a30["folds"]) < sum(f["n"] for f in a10["folds"])
+
+
+# ---- sector control and sensitivity modes (audit stage 2 #4, #7; stage 1 #6; 20 Nov 2026) ------------------------------------
+
+def test_sector_less_stocks_fall_into_na_and_get_no_sector_correction():
+    from vg import research as rs
+    sql = rs._sql()
+    assert "COALESCE(NULLIF(t.sector, ''), 'NA') AS sec" in sql and "COALESCE(t.sector, 'NA')" not in sql   # '' used to be its own group
+    assert "CASE WHEN sb.sec <> 'NA' AND sm.n > fls.fn THEN (sm.s - fls.fs) / (sm.n - fls.fn) END AS lo_s" in sql
+    assert "COALESCE(lo_s - lo_a, 0)" in sql            # a NULL lo_s means: no sector term, the other two corrections stay
+
+
+def test_exit_traded_only_filters_the_stock_day_universe_and_needs_the_5_day_horizon():
+    from vg import research as rs
+    plain, filtered = rs._statements(with_cluster=False)[0][0], rs._statements(with_cluster=False, exit_traded_only=True)[0][0]
+    assert "x5_traded" not in plain and "{exit_clause}" not in plain
+    assert "AND r.session_date >= %(since)s AND r.x5_traded" in filtered
+    with pytest.raises(ValueError, match="5-session exit"):
+        rs._statements(horizon=20, exit_traded_only=True)
+    assert "r.r20 AS r5" in rs._statements(with_cluster=False, horizon=20)[0][0]   # the 20-day rewrite still finds its text
+
+
+def test_flag_filtered_source_keeps_the_columns_the_query_needs():
+    from vg import flags
+    from vg import research as rs
+    assert rs.SNAPSHOT_MISMATCH_FLAG == flags.SNAPSHOT_MISMATCH
+    src = rs.source_without_flag(rs.SNAPSHOT_MISMATCH_FLAG)
+    assert src.startswith("(SELECT e.* FROM (") and "'broker_snapshot_mismatch' = ANY(f.flags)" in src
+    assert f"FROM {src} s WHERE s.ret2_h5 IS NOT NULL" in rs._sql(source=src)
+
+
+def test_sensitivity_runs_each_variant_with_its_own_setting(monkeypatch):
+    from vg import research as rs
+    calls = []
+
+    def fake_run(fs, **kw):
+        calls.append(kw)
+        tagres = {"n": 500, "strength": "No evidence of an edge" if not kw.get("exit_traded_only") else "Mostly a size or liquidity effect",
+                  "edge_fac": {"point": 0.001}}
+        return {"results": {"all": {"full": {"MARKUP": tagres}}}}
+
+    monkeypatch.setattr(rs, "run", fake_run)
+    res = rs.sensitivity(None, reps=10)
+    assert list(res) == ["base", "exit_traded", "no_snapshot_mismatch", "block_2h"]
+    assert calls[1]["exit_traded_only"] is True and calls[3]["block"] == 10 and "broker_snapshot_mismatch" in calls[2]["source"]
+    assert calls[0] == {"reps": 10, "horizon": 5}
+    text = rs.format_sensitivity(res)
+    assert "*Mostly a size or liqui" in text and "verdicts that differ from the base run: 1" in text
+
+
+def test_run_reports_the_block_it_used(monkeypatch):
+    from datetime import date as _d
+
+    from vg import research as rs
+    seen = {}
+
+    def fake_load(source, **kw):
+        seen.update(kw)
+        return [_d(2026, 1, 2)], [], {}, {}
+
+    monkeypatch.setattr(rs, "load_series", fake_load)
+    out = rs.run(None, reps=10, block=10, exit_traded_only=True)
+    assert seen["block"] == 10 and seen["exit_traded_only"] is True
+    assert out["params"]["block"] == 10 and out["params"]["exit_traded_only"] is True
+    assert rs.run(None, reps=10)["params"]["block"] == rs.BLOCK

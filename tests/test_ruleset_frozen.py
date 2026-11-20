@@ -37,6 +37,9 @@ def test_the_history_is_well_formed():
 
 
 def test_current_pairs_the_version_with_the_fingerprint():
+    # current() is cached per process; a test that monkeypatches engine._components/_classify and runs compute_day (test_v2_clock)
+    # can fill that cache with the patched sources when it runs first. Start from an empty cache so the order of tests does not matter.
+    ruleset.current.cache_clear()
     assert ruleset.current() == (ruleset.RULESET_VERSION, ruleset.fingerprint())
 
 

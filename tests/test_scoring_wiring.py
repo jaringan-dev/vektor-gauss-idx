@@ -180,7 +180,12 @@ def test_compute_day_stores_scores_and_logs_the_wash_tag_as_probation(monkeypatc
     assert by_ticker["BBBB"]["bpi3"] is None
     _log_cols, log_rows = calls["signal_log"]
     assert [(r[1], r[2], r[3]) for r in log_rows] == [("AAAA", "AKUM-NETRAL-WASH", "probation")]
-    # B13: every tag is also written to the never-overwritten first-seen record, insert-only (no update columns).
+    # 20 Nov 2026 (audit stage 1 #2): DAY is before FREEZE_SINCE, an in-sample session: nothing goes to the first-seen record.
+    assert "signal_snapshot" not in calls
+    # B13: a forward session writes every tag to the never-overwritten first-seen record, insert-only (no update columns).
+    calls.clear()
+    scored.clear()
+    engine.compute_day(engine.FREEZE_SINCE)
     snap_cols, snap_rows = calls["signal_snapshot"]
     # BL-01: and each row records the ruleset (version + fingerprint) in force when the tag was captured.
     assert snap_cols == ("session_date", "ticker", "tag", "ruleset_version", "ruleset_hash")

@@ -1081,40 +1081,50 @@ def compute_day(session_date: date) -> ComputeSummary:
             "UPDATE signal_components SET computed_at = now() WHERE session_date = %s",
             (session_date,),
         )
-        # re-compute cleanly: drop this day's un-resolved probation tags, re-insert.
-        # A session before V2_TAGS_SINCE never gets v2 tags from compute (new clock), so its v2 rows can only be the in-sample
-        # history `backfill_tags_v2` wrote: they are NOT this recompute's to delete. Found 11 Nov 2026: the nightly K7 run
-        # (`broker-deep --compute`) recomputed 293 old days and silently erased that history (FOREIGN-INST2 869 -> 576 days).
-        if session_date < V2_TAGS_SINCE:
-            cur.execute(
-                "DELETE FROM signal_log WHERE session_date = %s AND layer = 'probation' "
-                "AND ret_h5 IS NULL AND NOT (tag = ANY(%s))",
-                (session_date, sorted(V2_TAGS)),
-            )
-        else:
-            cur.execute(
-                "DELETE FROM signal_log WHERE session_date = %s AND layer = 'probation' "
-                "AND ret_h5 IS NULL",
-                (session_date,),
-            )
-        upsert_many(
-            cur, "signal_log", ("session_date", "ticker", "tag", "layer", "close"),
-            log_rows, conflict=("session_date", "ticker", "tag"),
-            update=("close",),
-        )
-        # The forward record (B13): a tag's FIRST appearance, never overwritten or deleted by a later recompute, so the
-        # evaluation can count only what was known before the next open. See signal_snapshot in db/schema.sql.
-        # Each first-seen row also records WHICH ruleset made it (BL-01: src/vg/ruleset.py version + sha256 fingerprint of every threshold and
-        # tag-producing function). Insert-only like the rest of the row, so the id of the rules in force at capture time is never rewritten.
-        rs_version, rs_hash = ruleset.current()
-        upsert_many(
-            cur, "signal_snapshot", ("session_date", "ticker", "tag", "ruleset_version", "ruleset_hash"),
-            [(r[0], r[1], r[2], rs_version, rs_hash) for r in log_rows], conflict=("session_date", "ticker", "tag"),
-        )
+        _write_tags(cur, session_date, log_rows)
         _log(cur, "compute", session_date, "ok", n_comp,
              f"{len(tickers)} tickers, {len(log_rows)} tags")
 
     return ComputeSummary(session_date, "ok", len(tickers), len(log_rows))
+
+
+def _write_tags(cur: psycopg.Cursor, session_date: date, log_rows: list[tuple]) -> None:
+    """Replace the session's tags in signal_log and, for forward sessions only, record first sightings in signal_snapshot.
+
+    Sessions BEFORE V2_TAGS_SINCE / FREEZE_SINCE (in-sample, audit stage 1 #2, 20 Nov 2026): every non-v2 probation row of the day is
+    deleted and the tags of THIS computation are inserted, resolved or not. Before, only unresolved rows were deleted, so a recompute
+    could add tags but never remove one: signal_log became the union of every past computation (991 MARKUP, 883 MARKDOWN rows that
+    the stored components no longer support) and tags built from data that arrived later stayed in. The reinserted rows have no
+    outcome until the next `backfill-outcomes` / `backfill-outcomes2` (both run in every EOD). v2 rows of those sessions are the
+    in-sample history `backfill_tags_v2` wrote (compute never emits them there) and are left alone (found 11 Nov 2026: a recompute
+    erased them). Nothing is written to signal_snapshot for these sessions: the evaluation reads them from signal_log, and a snapshot
+    row captured now would only say "first seen today" about a day long past.
+
+    Sessions ON/AFTER FREEZE_SINCE (forward): unresolved rows are replaced as before, and every tag's FIRST sighting goes into
+    signal_snapshot, insert-only (B13: never overwritten or deleted by a later recompute, so the evaluation counts only what was known
+    before the next open). Each first-seen row records WHICH ruleset made it (BL-01: src/vg/ruleset.py version + sha256 fingerprint)."""
+    if session_date < V2_TAGS_SINCE:
+        cur.execute(
+            "DELETE FROM signal_log WHERE session_date = %s AND layer = 'probation' AND NOT (tag = ANY(%s))",
+            (session_date, sorted(V2_TAGS)),
+        )
+    else:
+        cur.execute(
+            "DELETE FROM signal_log WHERE session_date = %s AND layer = 'probation' AND ret_h5 IS NULL",
+            (session_date,),
+        )
+    upsert_many(
+        cur, "signal_log", ("session_date", "ticker", "tag", "layer", "close"),
+        log_rows, conflict=("session_date", "ticker", "tag"),
+        update=("close",),
+    )
+    if session_date < FREEZE_SINCE:
+        return
+    rs_version, rs_hash = ruleset.current()
+    upsert_many(
+        cur, "signal_snapshot", ("session_date", "ticker", "tag", "ruleset_version", "ruleset_hash"),
+        [(r[0], r[1], r[2], rs_version, rs_hash) for r in log_rows], conflict=("session_date", "ticker", "tag"),
+    )
 
 
 WASH_TAG = "AKUM-NETRAL-WASH"

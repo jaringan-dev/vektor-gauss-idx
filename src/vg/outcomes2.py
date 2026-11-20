@@ -36,6 +36,13 @@ REF_JUMP = 0.02                     # same threshold as `audit.REF_JUMP`: a larg
 VWAP_TOLERANCE = 0.02               # a VWAP more than 2% outside the day's low-high is a bad bar: no entry
 LIQUID_VALUE_IDR = 5_000_000_000    # the engine's liquid cut (engine.LIQUID_VALUE_IDR)
 HORIZONS = (1, 3, 5, 10)
+# Locked limit-up entry (audit stage 1 #4, 20 Nov 2026): a t+1 session that traded at ONE price (high == low) at least this far above
+# IDX's reference price is a queue at the upper limit (ARA, or the acceleration board's tighter limit); a buyer joining the queue
+# is not filled, so there is no entry. 428 stock-days locked >= 18% averaged +33% over the next 5 sessions (13,372 single-price
+# up days in all, +6.9%): counting them as filled credits returns nobody could buy. LOCK_UP_SENSITIVITY is the strict variant
+# `lock_report` compares against (read-only).
+LOCK_UP = 0.05
+LOCK_UP_SENSITIVITY = 0.18
 
 
 # ---- pure (mirrors the SQL below; unit-tested) ------------------------------------------------------------------
@@ -50,12 +57,21 @@ def day_factor(prev: float | None, prev_close: float | None, div_factor: float |
     return f
 
 
-def entry_vwap(value: float | None, volume: float | None, low: float | None, high: float | None) -> float | None:
-    """VWAP of the entry day, or None when nobody traded or the bar is impossible."""
+def locked_up(high: float | None, low: float | None, close: float | None, prev: float | None, lock: float = LOCK_UP) -> bool:
+    """A single-price session (high == low) that closed at least `lock` above the reference price: a limit-up queue, not fillable."""
+    return bool(high and low and high == low and prev and prev > 0 and close and close >= prev * (1 + lock))
+
+
+def entry_vwap(value: float | None, volume: float | None, low: float | None, high: float | None,
+               prev: float | None = None, close: float | None = None, lock: float = LOCK_UP) -> float | None:
+    """VWAP of the entry day, or None when nobody traded, the bar is impossible, or (when `prev` and `close` are given) the day was
+    locked limit-up. Callers that pass only the first four arguments (risk_eval, zones_research) keep their old behaviour."""
     if not value or not volume or volume <= 0 or value <= 0:
         return None
     v = value / volume
     if low and high and (v < low * (1 - VWAP_TOLERANCE) or v > high * (1 + VWAP_TOLERANCE)):
+        return None
+    if locked_up(high, low, close, prev, lock):
         return None
     return v
 
@@ -78,7 +94,7 @@ WITH cal AS (SELECT session_date, row_number() OVER (ORDER BY session_date)::int
 span AS (SELECT ticker, min(session_date) AS d0, max(session_date) AS d1 FROM price_bars GROUP BY ticker),
 bars AS (
     SELECT ticker, session_date, close::float8 AS close, volume::float8 AS volume, value::float8 AS value,
-           high::float8 AS high, low::float8 AS low,
+           high::float8 AS high, low::float8 AS low, prev::float8 AS prev,
            -- IDX rows only (source_tier 0): the Tier-3 fallback bars (vektorgauss_history, 14/15/25-Sep-2026) carry a `prev`
            -- already adjusted for corporate actions that happened LATER (FORU 14-Sep prev 190.36 = 3,720 x the 22-Sep rights
            -- factor), which would read as a corporate action and blow a return up by thousands of percent.
@@ -89,7 +105,7 @@ divs AS (
     SELECT ticker, ex_date, exp(sum(ln(factor::float8))) AS f_div FROM adj_factor
     WHERE kind = 'dividend' AND factor > 0 GROUP BY ticker, ex_date),
 grid AS (
-    SELECT s.ticker, c.session_date, c.rn, b.close, b.volume, b.value, b.high, b.low,
+    SELECT s.ticker, c.session_date, c.rn, b.close, b.volume, b.value, b.high, b.low, b.prev,
            coalesce(b.f_ref, 1.0) * coalesce(d.f_div, 1.0) AS f
     FROM span s
     JOIN cal c ON c.session_date BETWEEN s.d0 AND s.d1
@@ -99,10 +115,11 @@ cum AS (
     SELECT *, sum(ln(f)) OVER (PARTITION BY ticker ORDER BY rn) AS cum,
               count(close) OVER (PARTITION BY ticker ORDER BY rn) AS grp
     FROM grid)
-SELECT ticker, session_date, rn, volume, value, high, low, close,
+SELECT ticker, session_date, rn, volume, value, high, low, close, prev,
        first_value(close) OVER (PARTITION BY ticker, grp ORDER BY rn) AS close_ff, cum,
        CASE WHEN volume > 0 AND value > 0
                  AND value / volume BETWEEN low * (1 - {tol}) AND high * (1 + {tol})
+                 AND NOT (high = low AND prev > 0 AND close >= prev * (1 + {lock}))
             THEN value / volume END AS vwap
 FROM cum
 """
@@ -116,7 +133,8 @@ _RETURNS = """
            x5.close_ff  / (e.vwap * exp(x5.cum  - e.cum)) - 1 AS r5,
            x10.close_ff / (e.vwap * exp(x10.cum - e.cum)) - 1 AS r10,
            x20.close_ff / (e.vwap * exp(x20.cum - e.cum)) - 1 AS r20,
-           CASE WHEN t0.close > 0 THEN x5.close_ff / (t0.close * exp(x5.cum - t0.cum)) - 1 END AS rc5
+           CASE WHEN t0.close > 0 THEN x5.close_ff / (t0.close * exp(x5.cum - t0.cum)) - 1 END AS rc5,
+           COALESCE(x5.volume > 0, false) AS x5_traded
     FROM o2_grid t0
     JOIN o2_grid e        ON e.ticker   = t0.ticker AND e.rn   = t0.rn + 1
     LEFT JOIN o2_grid x1  ON x1.ticker  = t0.ticker AND x1.rn  = t0.rn + 1
@@ -136,6 +154,10 @@ _RETURNS = """
 _DONE = "CASE WHEN r.r10 IS NOT NULL OR r.r1 IS NULL THEN now() END"
 
 
+def _grid_sql(lock: float = LOCK_UP) -> str:
+    return _GRID.format(ref=float(REF_JUMP), tol=float(VWAP_TOLERANCE), lock=float(lock))
+
+
 def backfill(*, full: bool = False) -> dict:
     """Fill `signal_log.ret2_*` (rows not done yet, or every row with `full`) and rebuild `market_breadth2`.
 
@@ -147,7 +169,7 @@ def backfill(*, full: bool = False) -> dict:
     params = {"liq": LIQUID_VALUE_IDR}
     pending = "" if full else "AND s.ret2_at IS NULL"
     with connect() as conn, conn.cursor() as cur:
-        cur.execute(_GRID.format(ref=float(REF_JUMP), tol=float(VWAP_TOLERANCE)))
+        cur.execute(_grid_sql())
         for stmt in _GRID_INDEXES:
             cur.execute(stmt)
         cur.execute(
@@ -177,8 +199,8 @@ def backfill(*, full: bool = False) -> dict:
         cur.execute("TRUNCATE ret2_daily")
         cur.execute(
             f"""
-            INSERT INTO ret2_daily (session_date, ticker, value, r1, r3, r5, r10, rc5, r20)
-            SELECT session_date, ticker, value0, r1, r3, r5, r10, rc5, r20
+            INSERT INTO ret2_daily (session_date, ticker, value, r1, r3, r5, r10, rc5, r20, x5_traded)
+            SELECT session_date, ticker, value0, r1, r3, r5, r10, rc5, r20, x5_traded
             FROM ({_RETURNS} AND t0.volume > 0 AND t0.close > 0) r
             """
         )
@@ -200,6 +222,46 @@ def backfill(*, full: bool = False) -> dict:
         done, with_entry = cur.fetchone()
         _log(cur, "backfill_outcomes2", datetime.now(WIB).date(), "ok", rows, None)
     return {"updated": rows, "breadth_days": days, "done": done, "with_entry": with_entry}
+
+
+def lock_report(locks: tuple[float, ...] = (LOCK_UP, LOCK_UP_SENSITIVITY)) -> list[dict]:
+    """READ-ONLY sensitivity of the locked limit-up rule: for each threshold, how many stock-days of the universe (every traded t0 with a
+    t+1 entry before the rule) and of the evaluated tag rows lose their entry, and the universe's 5-day mean with and without them.
+    Builds the grid with the rule switched off in a transaction that is rolled back: nothing is written."""
+    from .db import connect
+    from .engine import EVAL_SOURCE
+
+    out: list[dict] = []
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(_grid_sql(lock=1e9))                     # rule off: every candidate entry still has its VWAP
+        for stmt in _GRID_INDEXES:
+            cur.execute(stmt)
+        cur.execute(f"""CREATE TEMP TABLE o2_lk ON COMMIT DROP AS
+            SELECT r.ticker, r.session_date, r.r5, e.high, e.low, e.close, e.prev FROM ({_RETURNS} AND t0.volume > 0 AND t0.close > 0) r
+            JOIN o2_grid t ON t.ticker = r.ticker AND t.session_date = r.session_date
+            JOIN o2_grid e ON e.ticker = r.ticker AND e.rn = t.rn + 1
+            WHERE r.r5 IS NOT NULL""")
+        for lock in locks:
+            def hit(a: str = "") -> str:
+                return f"({a}high = {a}low AND {a}prev > 0 AND {a}close >= {a}prev * (1 + %(lock)s))"
+
+            cur.execute(f"""SELECT count(*), count(*) FILTER (WHERE {hit()}), avg(r5), avg(r5) FILTER (WHERE NOT {hit()}),
+                                   avg(r5) FILTER (WHERE {hit()})
+                            FROM o2_lk""", {"lock": lock})
+            n, n_hit, m_all, m_keep, m_hit = cur.fetchone()
+            cur.execute(f"""SELECT s.tag, count(*), count(*) FILTER (WHERE {hit('k.')})
+                            FROM (SELECT DISTINCT tag, session_date, ticker FROM {EVAL_SOURCE} x) s
+                            JOIN o2_lk k ON k.ticker = s.ticker AND k.session_date = s.session_date
+                            GROUP BY s.tag ORDER BY 3 DESC""", {"lock": lock})
+            tags = [{"tag": t, "n": int(a), "removed": int(b)} for t, a, b in cur.fetchall()]
+            out.append({"lock": lock, "universe": int(n), "removed": int(n_hit), "mean_r5_all": _f(m_all), "mean_r5_kept": _f(m_keep),
+                        "mean_r5_removed": _f(m_hit), "tags": tags})
+        conn.rollback()
+    return out
+
+
+def _f(v):
+    return None if v is None else float(v)
 
 
 def compare(since: date | None = None) -> list[dict]:

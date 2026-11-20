@@ -177,8 +177,10 @@ def build_parser() -> argparse.ArgumentParser:
     b2 = sub.add_parser("backfill-outcomes2",
                         help="outcome v2: VWAP(t+1) entry, IDX-reference-price + dividend adjusted returns -> signal_log.ret2_*, market_breadth2")
     b2.add_argument("--all", action="store_true", help="recompute every resolved row (default: only rows not done yet)")
+    b2.add_argument("--lock-report", action="store_true",
+                    help="READ-ONLY: how many entries the locked limit-up rule removes at 5%% and 18%% (universe and tags); writes nothing")
     sub.add_parser("flag-signals", help="rebuild signal_flags: signals whose input was known broken at the time (KSEI scripless jump, "
-                                        "unpublished KSEI month, corporate-action window, broker-table copy, fallback price bar)")
+                                        "unpublished KSEI month, corporate-action window, broker-table copy, fallback price bar, broker snapshot mismatch)")
     ec = sub.add_parser("eval-compare", help="per tag, v1 vs v2 edge at 5 sessions (same signals in both columns)")
     ec.add_argument("--since", type=date.fromisoformat, default=None, help="only signals on/after this date (e.g. VG_FORWARD_SINCE)")
     bw = sub.add_parser(
@@ -343,6 +345,9 @@ def build_parser() -> argparse.ArgumentParser:
     rc.add_argument("--save", action="store_true", help="store the result in analysis_snapshot for the dashboard (/research)")
     rc.add_argument("--data-since", type=date.fromisoformat, default=None, metavar="YYYY-MM-DD",
                     help="DIAGNOSTIC: use only stock-days from this date on (a quick, small run to check the query); refused together with --save")
+    rc.add_argument("--sensitivity", action="store_true",
+                    help="READ-ONLY: rerun the measurement without untraded 5-day exits, without broker_snapshot_mismatch signals, and with "
+                         "a 2 x horizon bootstrap/cluster block, and list the verdicts that change (4 full runs, ~20 min); refused with --save")
 
     ei = sub.add_parser("edge-inference",
                         help="per pattern and horizon (H+1/3/5/10): is the market-adjusted edge of first-flag episodes more than luck? block-bootstrap CI + BH q over all tests")
@@ -665,6 +670,10 @@ def main(argv: list[str] | None = None) -> int:
             print("broker check: no trading day in trading_calendar - nothing to check")
             return 0
         findings = quality.evaluate_broker(day, universe, stored)
+        try:      # ladder vs complete table (needs collect-broker-full to have run; eod.sh calls this check after it)
+            findings += quality.evaluate_snapshot(day, quality.load_snapshot_mismatch(day))
+        except Exception as exc:  # noqa: BLE001 — a failed comparison is reported, never a crash of the WARN-only check
+            findings.append(quality.Finding(quality.WARN, "broker_snapshot", f"cek ladder vs tabel lengkap gagal: {type(exc).__name__}: {exc}"))
         report = quality.format_report(day, findings, title="Cek broker")
         print(report if findings else f"Cek broker {day}: lolos ({stored} dari {universe} saham universe tersimpan)")
         try:
@@ -795,6 +804,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "backfill-outcomes2":
         from . import outcomes2
 
+        if args.lock_report:
+            for rep in outcomes2.lock_report():
+                pct = lambda v: "n/a" if v is None else f"{v * 100:+.2f}%"
+                print(f"lock >= {rep['lock']:.0%}: {rep['removed']:,} of {rep['universe']:,} universe entries removed; 5-day mean "
+                      f"{pct(rep['mean_r5_all'])} -> {pct(rep['mean_r5_kept'])} (removed ones: {pct(rep['mean_r5_removed'])})")
+                for t in rep["tags"][:15]:
+                    if t["removed"]:
+                        print(f"    {t['tag']:28} {t['removed']:>6,} of {t['n']:>8,}")
+            return 0
         r = outcomes2.backfill(full=args.all)
         print(f"ret2 rows written: {r['updated']}  benchmark days: {r['breadth_days']}  "
               f"resolved: {r['done']} (with an entry: {r['with_entry']})")
@@ -1335,6 +1353,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.data_since and args.save:
             print("--data-since is a diagnostic slice of the history: it is never saved to the dashboard snapshot")
             return 2
+        if args.sensitivity:
+            if args.save:
+                print("--sensitivity is a read-only check: it is never saved to the dashboard snapshot")
+                return 2
+            print(research.format_sensitivity(research.sensitivity(CONFIG.forward_since, reps=args.reps), args.scope, args.sample))
+            return 0
         result = research.run(CONFIG.forward_since, reps=args.reps, data_since=args.data_since)
         print(research.format_text(result, args.scope, args.sample))
         if args.save:

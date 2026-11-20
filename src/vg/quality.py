@@ -85,6 +85,57 @@ def evaluate_broker(day: date, universe: int, stored: int) -> list[Finding]:
     return []
 
 
+# Broker snapshot check (audit stage 2 #2, 20 Nov 2026). The gross ladder (`broker_levels`, top-25 buyers and sellers) and the complete
+# table (`broker_flows_full`) come from separate feed calls for the same day; they must agree rung by rung. On 2 Nov 2026 the ladder
+# fetched at 19:19 and the full table fetched on 6 Nov disagreed on 980 rungs of 121 stocks (up to 3% of the day's value in the cohort
+# bounds), and which call was final is not known. A ticker-day is a mismatch when any rung differs from the full table's value for that
+# broker and side by more than SNAPSHOT_TOLERANCE of the rung (a broker missing from the full table counts as 0). Only ticker-days that
+# have BOTH tables are judged. flags.py marks the broker-based signals of those ticker-days (`broker_snapshot_mismatch`).
+SNAPSHOT_TOLERANCE = 0.01
+
+
+def snapshot_mismatch_sql(day_filter: str) -> str:
+    """(session_date, ticker, rungs, mismatched) for every judged ticker-day with at least one mismatched rung. `day_filter` is SQL from
+    code only (a date bind or a join), applied to the full-table day list."""
+    return f"""
+        SELECT l.session_date, l.ticker, count(*) AS rungs,
+               count(*) FILTER (WHERE abs(l.val - COALESCE(CASE WHEN l.side = 'B' THEN f.buy_val ELSE f.sell_val END, 0))
+                                      > {SNAPSHOT_TOLERANCE} * l.val) AS mismatched
+        FROM broker_levels l
+        JOIN (SELECT DISTINCT session_date, ticker FROM broker_flows_full WHERE {day_filter}) h USING (session_date, ticker)
+        LEFT JOIN broker_flows_full f ON f.session_date = l.session_date AND f.ticker = l.ticker AND f.broker_code = l.broker_code
+        WHERE l.val > 0
+        GROUP BY l.session_date, l.ticker
+        HAVING count(*) FILTER (WHERE abs(l.val - COALESCE(CASE WHEN l.side = 'B' THEN f.buy_val ELSE f.sell_val END, 0))
+                                      > {SNAPSHOT_TOLERANCE} * l.val) > 0"""
+
+
+def rung_mismatch(ladder_val: float | None, full_val: float | None, tol: float = SNAPSHOT_TOLERANCE) -> bool:
+    """The rule above for one rung, in Python (mirrors the SQL; unit-tested)."""
+    if not ladder_val or ladder_val <= 0:
+        return False
+    return abs(ladder_val - (full_val or 0.0)) > tol * ladder_val
+
+
+def evaluate_snapshot(day: date, mismatched: list[tuple[str, int, int]]) -> list[Finding]:
+    """`mismatched`: (ticker, rungs, mismatched rungs) of the day. WARN only: the feed's two calls disagree, nothing is blocked."""
+    if not mismatched:
+        return []
+    worst = sorted(mismatched, key=lambda r: -r[2])[:5]
+    shown = ", ".join(f"{t} {m}/{n}" for t, n, m in worst)
+    return [Finding(WARN, "broker_snapshot", f"ladder broker ≠ tabel lengkap untuk {len(mismatched)} saham pada {fr.fmt_date(day)} "
+                                             f"(rung beda > {SNAPSHOT_TOLERANCE:.0%}: {shown}); sinyal broker hari itu ditandai "
+                                             "`broker_snapshot_mismatch` saat `vg flag-signals`")]
+
+
+def load_snapshot_mismatch(day: date) -> list[tuple[str, int, int]]:
+    from .db import connect
+
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(snapshot_mismatch_sql("session_date = %(d)s") + " ORDER BY 4 DESC", {"d": day})
+        return [(t, int(n), int(m)) for _d, t, n, m in cur.fetchall()]
+
+
 def blocked(findings: list[Finding]) -> bool:
     return any(x.level == BLOCK for x in findings)
 

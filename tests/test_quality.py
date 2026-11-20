@@ -116,3 +116,32 @@ def test_eod_checks_brokers_after_the_collection_and_only_when_the_feed_ran():
     assert text.index("feed vg collect-broker-summary --full") < text.index("feed vg quality-gate --broker")
     assert text.index("feed vg quality-gate --broker") < text.index('run_or_alert "compute (pass 2)" vg compute --backfill')
     assert "vg quality-gate || GATE_OK=0" in text                              # the pre-compute gate is unchanged
+
+
+# ---- broker snapshot: gross ladder vs complete table (audit stage 2 #2, 20 Nov 2026) -------------------------------------------
+
+def test_a_rung_more_than_1_percent_off_the_full_table_is_a_mismatch():
+    assert not quality.rung_mismatch(100.0, 100.5)          # 0.5%: rounding
+    assert quality.rung_mismatch(100.0, 98.9)               # 1.1%
+    assert quality.rung_mismatch(100.0, None)               # broker missing from the full table counts as 0
+    assert not quality.rung_mismatch(0.0, 5.0) and not quality.rung_mismatch(None, 5.0)    # an empty rung is not judged
+
+
+def test_snapshot_findings_are_warn_only_and_name_the_worst_stocks():
+    f = quality.evaluate_snapshot(DAY, [("PWON", 50, 12), ("BBCA", 50, 30), ("TLKM", 50, 1)])
+    assert [(x.level, x.key) for x in f] == [(WARN, "broker_snapshot")]
+    assert "3 saham" in f[0].text and f[0].text.index("BBCA 30/50") < f[0].text.index("PWON 12/50")
+    assert not quality.blocked(f) and quality.evaluate_snapshot(DAY, []) == []
+
+
+def test_snapshot_sql_mirrors_the_python_rule():
+    sql = quality.snapshot_mismatch_sql("session_date = %(d)s")
+    assert sql.count(f"> {quality.SNAPSHOT_TOLERANCE} * l.val") == 2 and "COALESCE(CASE WHEN l.side = 'B' THEN f.buy_val ELSE f.sell_val END, 0)" in sql
+    assert "FROM broker_flows_full WHERE session_date = %(d)s" in sql            # only ticker-days that have the full table are judged
+
+
+def test_eod_runs_the_broker_check_after_the_full_table_is_collected():
+    lines = [ln.strip() for ln in (ROOT / "scripts" / "eod.sh").read_text(encoding="utf-8").splitlines()
+             if not ln.strip().startswith("#")]
+    text = "\n".join(lines)
+    assert text.index("feed vg collect-broker-full --sessions 1") < text.index("feed vg quality-gate --broker")

@@ -482,7 +482,8 @@ def analyze(days: list[date], per_tag: dict, index_close: dict[date, float], *, 
 # market_breadth2; the size x liquidity neutral edge reads every traded stock-day's v2 return from ret2_daily, so a signal and
 # its bucket are measured with one formula. (Before: raw used v1, and the buckets used close-to-close split-only returns, which
 # turned rights issues into -90% "returns".)
-def _statements(source: str | None = None, with_cluster: bool = True, horizon: int = 5) -> tuple[list[str], str, str | None]:
+def _statements(source: str | None = None, with_cluster: bool = True, horizon: int = 5,
+                exit_traded_only: bool = False) -> tuple[list[str], str, str | None]:
     """The research query as (setup statements, per-day SELECT, cluster SELECT or None). The setup is a sequence of temp tables
     (dropped at commit), each indexed and analysed. `source`: a subquery with columns session_date, ticker, tag, ret2_h5 (default:
     the tag rows, engine.EVAL_SOURCE). Always a constant from code (pattern_research.SOURCE), never user input.
@@ -496,6 +497,12 @@ def _statements(source: str | None = None, with_cluster: bool = True, horizon: i
 
     if horizon not in HORIZONS:
         raise ValueError(f"horizon must be one of {sorted(HORIZONS)}, not {horizon!r}")
+    if exit_traded_only and horizon != 5:
+        raise ValueError("exit_traded_only needs ret2_daily.x5_traded, which describes the 5-session exit only")
+    # SENSITIVITY (20 Nov 2026, audit stage 1 #6): leave out every stock-day whose 5-session exit was a session without trades (the
+    # exit price is a close carried over a suspension or an empty book). Signals and their comparison groups alike, since both come
+    # from r_bk. Off in the normal run.
+    exit_clause = " AND r.x5_traded" if exit_traded_only else ""
     src = source or EVAL_SOURCE
     # LEAVE-OUT benchmark (11 Nov 2026): a signal is compared with the stocks of its size x liquidity bucket that do NOT carry the
     # same tag that day. Before, the bucket average included the flagged stocks themselves (on average 55% of FOREIGN-INST's
@@ -511,8 +518,11 @@ def _statements(source: str | None = None, with_cluster: bool = True, horizon: i
     # the signal's SECTOR (tickers.sector), its 5-day price change tercile (signal_components.price_chg_5d) and its 20-day strength
     # against IHSG tercile (rs_ihsg_20d) beat the whole day's average, each as a leave-out mean (the same-tag stocks are excluded
     # from every group) on the same session. It is an additive first-order correction, not a joint regression: the cells are too
-    # sparse to match on all factors at once. A group with no non-flagged stock contributes 0. Stocks without a sector or a past
-    # return fall into their own 'NA' / 0 group. Same winsorised returns, same rows as the matched edge, so the two stay comparable.
+    # sparse to match on all factors at once. A group with no non-flagged stock contributes 0. Stocks without a past return fall into
+    # their own 0 group. Stocks without a sector (NULL or '', 20 Nov 2026) fall into 'NA' and get NO sector correction: the sector map is
+    # one snapshot of Sep 2026 (`ticker_profile_history`), so the sector-less names are mostly those that had delisted by then (26 of 27),
+    # and their 'NA' group would be a peer group chosen with hindsight. Before, COALESCE missed '' and they formed a '' group of their own.
+    # Same winsorised returns, same rows as the matched edge, so the two stay comparable.
     grouped = [
         ("r_bm", "SELECT session_date, sz, lq, sum(r5) AS s5, sum(r5u) AS s5u, count(*) AS n5 FROM r_bk GROUP BY 1, 2, 3", "(session_date, sz, lq)"),
         ("r_sm", "SELECT session_date, sec, sum(r5) AS s, count(*) AS n FROM r_bk GROUP BY 1, 2", "(session_date, sec)"),
@@ -532,11 +542,11 @@ def _statements(source: str | None = None, with_cluster: bool = True, horizon: i
         """CREATE TEMP TABLE r_bk ON COMMIT DROP AS
 WITH base AS (
   SELECT r.session_date, r.ticker, r.r5, p.close * p.listed_shares AS mcap, p.value,
-         COALESCE(t.sector, 'NA') AS sec, sc.price_chg_5d AS m5, sc.rs_ihsg_20d AS m20
+         COALESCE(NULLIF(t.sector, ''), 'NA') AS sec, sc.price_chg_5d AS m5, sc.rs_ihsg_20d AS m20
   FROM ret2_daily r JOIN price_bars p USING (session_date, ticker)
   LEFT JOIN tickers t ON t.ticker = r.ticker
   LEFT JOIN signal_components sc ON sc.session_date = r.session_date AND sc.ticker = r.ticker
-  WHERE r.r5 IS NOT NULL AND p.value > 0 AND p.listed_shares > 0 AND r.session_date >= %(since)s
+  WHERE r.r5 IS NOT NULL AND p.value > 0 AND p.listed_shares > 0 AND r.session_date >= %(since)s{exit_clause}
 ), pc AS (
   SELECT session_date, percentile_cont(%(wlo)s) WITHIN GROUP (ORDER BY r5) AS lo,
          percentile_cont(%(whi)s) WITHIN GROUP (ORDER BY r5) AS hi
@@ -547,7 +557,7 @@ SELECT b.session_date, b.ticker, LEAST(GREATEST(b.r5, pc.lo), pc.hi) AS r5, b.r5
        ntile(5) OVER (PARTITION BY b.session_date ORDER BY b.value) AS lq,
        CASE WHEN b.m5 IS NULL THEN 0 ELSE ntile(3) OVER (PARTITION BY b.session_date, (b.m5 IS NULL) ORDER BY b.m5) END AS mo5,
        CASE WHEN b.m20 IS NULL THEN 0 ELSE ntile(3) OVER (PARTITION BY b.session_date, (b.m20 IS NULL) ORDER BY b.m20) END AS mo20
-FROM base b JOIN pc USING (session_date)""",
+FROM base b JOIN pc USING (session_date)""".replace("{exit_clause}", exit_clause),
         "CREATE INDEX ON r_bk (session_date, ticker)",
         "ANALYZE r_bk",
         # the flagged stock-days: each (tag, day, ticker) once, with the same groups
@@ -571,7 +581,7 @@ SELECT session_date, ((row_number() OVER (ORDER BY session_date)) - 1) / %(block
 SELECT sb.tag, sb.session_date, sb.ticker, d.blk, (p.value >= %(liq)s) AS liq, sb.ret2_h5, mb.ret2_h5_all, sb.r5, sb.r5u,
        (bm.s5 - fl.fs) / (bm.n5 - fl.fn) AS lo_b,
        (bm.s5u - fl.fsu) / (bm.n5 - fl.fn) AS lo_bu,
-       CASE WHEN sm.n > fls.fn THEN (sm.s - fls.fs) / (sm.n - fls.fn) END AS lo_s,
+       CASE WHEN sb.sec <> 'NA' AND sm.n > fls.fn THEN (sm.s - fls.fs) / (sm.n - fls.fn) END AS lo_s,
        CASE WHEN m5m.n > fl5.fn THEN (m5m.s - fl5.fs) / (m5m.n - fl5.fn) END AS lo_5,
        CASE WHEN m20m.n > fl20.fn THEN (m20m.s - fl20.fs) / (m20m.n - fl20.fn) END AS lo_20,
        CASE WHEN am.n > fla.fn THEN (am.s - fla.fs) / (am.n - fla.fn) END AS lo_a,
@@ -692,7 +702,8 @@ def work_mem() -> str:
     return v if re.fullmatch(r"\d{1,5}(kB|MB|GB)", v) else WORK_MEM_DEFAULT
 
 
-def load_series(source: str | None = None, with_cluster: bool = False, data_since: date | None = None, horizon: int = 5):
+def load_series(source: str | None = None, with_cluster: bool = False, data_since: date | None = None, horizon: int = 5,
+                *, block: int | None = None, exit_traded_only: bool = False):
     """(calendar, rows, index_close) -- and, with `with_cluster`, a fourth item: {scope: {tag: pieces for the two-way standard errors}}.
     rows: [(tag, day, liquid, n, s_raw, s_neut, cost, s_fac, s_unc)]. `source`: see _sql. The cluster statements are only run on
     request (`run` asks; the broker and pattern studies do not). `data_since` restricts the stock-days used to that date onward: a
@@ -707,8 +718,8 @@ def load_series(source: str | None = None, with_cluster: bool = False, data_sinc
         cur.execute("SELECT session_date FROM market_breadth2 ORDER BY session_date")
         calendar = [r[0] for r in cur.fetchall()]
         params = {"liq": LIQUID_VALUE_IDR, "cap": COST_CAP, "fee": FEE, "kappa": KAPPA, "qty": QTY_IDR, "wlo": WINSOR, "whi": 1 - WINSOR,
-                  "block": block_for(horizon), "since": data_since or date(1900, 1, 1)}
-        setup, daily, cluster = _statements(source, with_cluster, horizon)
+                  "block": block or block_for(horizon), "since": data_since or date(1900, 1, 1)}
+        setup, daily, cluster = _statements(source, with_cluster, horizon, exit_traded_only=exit_traded_only)
         for stmt in setup:                                  # temp tables (dropped when this transaction ends), indexed and analysed
             cur.execute(stmt, params)
         cur.execute(daily, params)
@@ -765,11 +776,15 @@ def arrays(calendar: list[date], rows: list[tuple], *, scope: str, since: date |
 
 
 def run(forward_since: date | None, *, reps: int = REPS, source: str | None = None, data_since: date | None = None,
-        horizon: int = 5) -> dict:
-    calendar, rows, index_close, pieces = load_series(source, with_cluster=True, data_since=data_since, horizon=horizon)
+        horizon: int = 5, block: int | None = None, exit_traded_only: bool = False) -> dict:
+    """`block` (default `block_for(horizon)`) is the bootstrap AND cluster block; `exit_traded_only` leaves out stock-days whose 5-session
+    exit did not trade. Both exist for `sensitivity`; the saved dashboard result always uses the defaults."""
+    blk = block or block_for(horizon)
+    calendar, rows, index_close, pieces = load_series(source, with_cluster=True, data_since=data_since, horizon=horizon, block=blk,
+                                                      exit_traded_only=exit_traded_only)
     result: dict = {"window": [calendar[0].isoformat(), calendar[-1].isoformat()] if calendar else None,
                     "forward_since": forward_since.isoformat() if forward_since else None,
-                    "params": {"horizon": horizon, "block": block_for(horizon), "reps": reps, "embargo": embargo_for(horizon), "fold": "half-year", "regime_window": REGIME_WINDOW,
+                    "params": {"horizon": horizon, "block": blk, "exit_traded_only": exit_traded_only, "reps": reps, "embargo": embargo_for(horizon), "fold": "half-year", "regime_window": REGIME_WINDOW,
                                "regime_band": REGIME_BAND, "fee": FEE, "kappa": KAPPA, "qty_idr": QTY_IDR, "alpha": ALPHA,
                                "winsor": WINSOR, "hurdle_net": HURDLE_NET, "min_n": MIN_N, "min_days": MIN_DAYS, "min_eff_blocks": MIN_EFF_BLOCKS, "factors": "sector, 5d price change tercile, 20d relative strength tercile"},
                     "results": {}}
@@ -779,9 +794,71 @@ def run(forward_since: date | None, *, reps: int = REPS, source: str | None = No
                 continue
             days, per = arrays(calendar, rows, scope=scope, since=since)
             res = analyze(days, per, index_close, reps=reps, cluster=pieces.get(scope) if since is None else None,
-                          block=block_for(horizon), embargo=embargo_for(horizon))
+                          block=blk, embargo=embargo_for(horizon))
             result["results"].setdefault(scope, {})[window] = res
     return result
+
+
+# ---------------------------------------------------------------------------------------
+# Sensitivity (20 Nov 2026, audit stage 1 #6, stage 2 #2 and #7): does a verdict depend on a measurement choice?
+# ---------------------------------------------------------------------------------------
+
+SNAPSHOT_MISMATCH_FLAG = "broker_snapshot_mismatch"     # flags.SNAPSHOT_MISMATCH (not imported: flags imports engine + quality)
+
+
+def source_without_flag(flag: str, source: str | None = None) -> str:
+    """The tag rows (default engine.EVAL_SOURCE) minus every row that signal_flags marks with `flag`. `flag` is a code constant."""
+    from .engine import EVAL_SOURCE
+
+    src = source or EVAL_SOURCE
+    return (f"(SELECT e.* FROM {src} e WHERE NOT EXISTS (SELECT 1 FROM signal_flags f WHERE f.session_date = e.session_date "
+            f"AND f.ticker = e.ticker AND f.tag = e.tag AND '{flag}' = ANY(f.flags)))")
+
+
+SENSITIVITY_VARIANTS = (
+    ("base", "as saved to the dashboard", {}),
+    ("exit_traded", "stock-days whose 5-session exit did not trade left out (signals and peers)", {"exit_traded_only": True}),
+    ("no_snapshot_mismatch", "signals flagged broker_snapshot_mismatch left out", {"source": "MISMATCH"}),
+    ("block_2h", "bootstrap and cluster block = 2 x horizon", {"block": "2H"}),
+)
+
+
+def sensitivity(forward_since: date | None, *, reps: int = REPS, horizon: int = 5) -> dict:
+    """Runs the full measurement once per variant (several minutes each) and returns {variant: run() result}. Read-only: nothing saved."""
+    out: dict = {}
+    for name, _what, kw in SENSITIVITY_VARIANTS:
+        args = dict(kw)
+        if args.get("source") == "MISMATCH":
+            args["source"] = source_without_flag(SNAPSHOT_MISMATCH_FLAG)
+        if args.get("block") == "2H":
+            args["block"] = 2 * horizon
+        out[name] = run(forward_since, reps=reps, horizon=horizon, **args)
+    return out
+
+
+def format_sensitivity(results: dict, scope: str = "all", window: str = "full") -> str:
+    """One row per pattern: the verdict and the sector + momentum adjusted edge under each variant; '*' marks a verdict that differs from
+    the base run."""
+    names = [n for n, _w, _k in SENSITIVITY_VARIANTS if n in results]
+    base = results["base"]["results"].get(scope, {}).get(window, {})
+    lines = [f"sensitivity (retrospective; scope={scope}, sample={window})"]
+    lines += [f"  {n}: {w}" for n, w, _k in SENSITIVITY_VARIANTS if n in results]
+    lines.append(f"{'pattern':26} " + " ".join(f"{n:>34}" for n in names))
+    changed = 0
+    for tag in sorted(base, key=lambda t: -base[t]["n"]):
+        cells = []
+        for n in names:
+            r = results[n]["results"].get(scope, {}).get(window, {}).get(tag)
+            if r is None:
+                cells.append(f"{'(no rows)':>34}")
+                continue
+            fac = (r.get("edge_fac") or {}).get("point")
+            mark = "*" if r["strength"] != base[tag]["strength"] else " "
+            changed += mark == "*"
+            cells.append(f"{mark}{r['strength'][:22]:>22} {('n/a' if fac is None else f'{fac * 100:+.2f}%'):>10}")
+        lines.append(f"{tag:26} " + " ".join(cells))
+    lines.append(f"verdicts that differ from the base run: {changed}")
+    return "\n".join(lines)
 
 
 SNAPSHOT_NAME = "research_v1"
