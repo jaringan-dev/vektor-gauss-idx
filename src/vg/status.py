@@ -162,6 +162,10 @@ def build_checks(f: dict) -> list[Check]:
         else:
             out.append(Check(OK, "App folder", "matches git (nothing uncommitted)"))
 
+    lag = ksei_lag_check(f.get("ksei_lag"))
+    if lag is not None:
+        out.append(lag)
+
     for name, label in (("risk_eval_v1", "Stop/target test"), ("research_v1", "Edge analysis")):
         iso = (f.get("snapshots") or {}).get(name)
         if iso is not None:
@@ -171,6 +175,41 @@ def build_checks(f: dict) -> list[Check]:
     for msg in f.get("errors", []):
         out.append(Check(WARN, "Status check", msg))
     return out
+
+
+KSEI_LIVE_MAX_DAYS = 31     # a month stored later than this after its month end came from a backfill: its lag says nothing about KSEI
+
+
+def ksei_lag_check(fact: dict | None) -> Check | None:
+    """KSEI2 counts a month-end file as available `engine.KSEI_PUBLISH_LAG_DAYS` (7) days after month end, even when it was stored later
+    (audit stage 1 #7, 20 Nov 2026): only two live months had been seen (5 and 6 days). A newest month stored live more than 7 days after
+    its month end means that assumption let sessions use a file before it was public. `fact`: {"month_end": iso date, "lag_days": int},
+    the days from month end to the (WIB) date the newest month was stored. None or a backfilled month (lag > KSEI_LIVE_MAX_DAYS) = no check."""
+    from .engine import KSEI_PUBLISH_LAG_DAYS
+
+    if not fact or fact.get("lag_days") is None:
+        return None
+    lag, month = int(fact["lag_days"]), fact.get("month_end")
+    if lag > KSEI_LIVE_MAX_DAYS:
+        return None
+    if lag > KSEI_PUBLISH_LAG_DAYS:
+        return Check(WARN, "KSEI lag", f"month {month} was stored {lag} days after month end, later than the {KSEI_PUBLISH_LAG_DAYS} days "
+                                       "KSEI2 assumes: sessions in between could read it before it was public (a later re-fetch also moves this date)")
+    return Check(OK, "KSEI lag", f"month {month} stored {lag} days after month end (KSEI2 assumes at most {KSEI_PUBLISH_LAG_DAYS})")
+
+
+def _ksei_lag_fact() -> dict | None:
+    """The newest KSEI month-end and how many days after it it was stored (WIB date of fetched_at minus month_end). Read-only."""
+    from .db import connect
+    from .outcomes2 import WIB
+
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT month_end, min(fetched_at) FROM ownership_monthly GROUP BY 1 ORDER BY 1 DESC LIMIT 1")
+        row = cur.fetchone()
+    if not row or row[1] is None:
+        return None
+    month_end, fetched = row
+    return {"month_end": month_end.isoformat(), "lag_days": (fetched.astimezone(WIB).date() - month_end).days}
 
 
 def headline(checks: list[Check]) -> tuple[str, str]:
@@ -428,6 +467,7 @@ def gather(now: datetime | None = None, *, full: bool = True) -> dict:
     watch_facts = _try(errors, "collector runs", lambda: watch.load(now))
     f["watch"] = [list(t) for t in watch.checks(watch_facts, f["quota"])] if (watch_facts is not None or f["quota"]) else []
     f["app_tree"] = _try(errors, "app folder", _app_tree_fact)
+    f["ksei_lag"] = _try(errors, "KSEI lag", _ksei_lag_fact)
     disk = _try(errors, "disk", _disk_fact)
     if disk:
         f["disk_free_pct"], f["disk_free_gb"], f["disk_where"] = disk

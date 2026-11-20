@@ -135,7 +135,8 @@ def test_history_keeps_the_tier_guard_and_confirms_days_only_from_valid_rows(cur
     n = collect._persist_price_history(cur, "BBCA", [*good * 10, bad], "vektorgauss_history", 3, notes)
     assert n == 2                                                          # 20 submitted -> 2 distinct days
     sql = next(s for s, _ in cur.many if "INTO price_bars" in s)
-    assert "WHERE price_bars.source_tier >= EXCLUDED.source_tier" in sql
+    # insert-only since 20 Nov 2026: a stricter guard than the old tier condition (no stored row of ANY tier is rewritten)
+    assert "ON CONFLICT (session_date, ticker) DO NOTHING" in sql and "DO UPDATE" not in sql
     (cal_rows,) = [r for s, r in cur.many if "INTO trading_calendar" in s]
     assert [d for d, _src in cal_rows] == [date(2026, 11, 2), date(2026, 11, 3)]   # the rejected bar's day is absent
     assert "1 rejected" in notes[0]

@@ -128,6 +128,14 @@ _RETURNS = """
 """
 
 
+# When a row counts as done (audit stage 1 #5, 20 Nov 2026). It used to be "as soon as the t+10 session exists", so a row whose 10-day
+# exit bar was missing at that moment kept ret2_h10 NULL forever, even if the bar arrived later. Now: done once the 10-day return
+# exists, or when there is no entry at all (r1 is NULL only when t+1 has no usable VWAP, and that never changes). A row with an entry
+# but no 10-day exit stays pending and is looked at again the next night. The 33 signal_log / 21 signal_snapshot rows found on 20 Nov
+# are FREN (merged into EXCL, last bar 16-Apr-2025) and MFIN (last bar 1-Oct-2025): delisted, so they stay pending (cheap).
+_DONE = "CASE WHEN r.r10 IS NOT NULL OR r.r1 IS NULL THEN now() END"
+
+
 def backfill(*, full: bool = False) -> dict:
     """Fill `signal_log.ret2_*` (rows not done yet, or every row with `full`) and rebuild `market_breadth2`.
 
@@ -146,7 +154,7 @@ def backfill(*, full: bool = False) -> dict:
             f"""
             WITH r AS ({_RETURNS})
             UPDATE signal_log s
-            SET ret2_h1 = r.r1, ret2_h3 = r.r3, ret2_h5 = r.r5, ret2_h10 = r.r10, ret2c_h5 = r.rc5, ret2_at = now()
+            SET ret2_h1 = r.r1, ret2_h3 = r.r3, ret2_h5 = r.r5, ret2_h10 = r.r10, ret2c_h5 = r.rc5, ret2_at = {_DONE}
             FROM r
             WHERE s.ticker = r.ticker AND s.session_date = r.session_date {pending}
             """,
@@ -158,7 +166,7 @@ def backfill(*, full: bool = False) -> dict:
             f"""
             WITH r AS ({_RETURNS})
             UPDATE signal_snapshot s
-            SET ret2_h1 = r.r1, ret2_h3 = r.r3, ret2_h5 = r.r5, ret2_h10 = r.r10, ret2c_h5 = r.rc5, ret2_at = now()
+            SET ret2_h1 = r.r1, ret2_h3 = r.r3, ret2_h5 = r.r5, ret2_h10 = r.r10, ret2c_h5 = r.rc5, ret2_at = {_DONE}
             FROM r
             WHERE s.ticker = r.ticker AND s.session_date = r.session_date {pending}
             """,

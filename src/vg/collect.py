@@ -886,6 +886,15 @@ def _persist_broker(
     cur: psycopg.Cursor, res: BrokerSummaryFetchResult, raw_sha: str | None = None,
     notes: list[str] | None = None,
 ) -> int:
+    # One snapshot per ticker-day (audit stage 2 #1, 20 Nov 2026). An upsert alone keeps the rows of an EARLIER fetch whose brokers
+    # are not in the new top-20: PWON 16-Oct-2026 held 33 rows from two fetches (16 Oct and 2 Nov), and a stale RX "buy Rp5.6B"
+    # pushed the "certain" foreign bounds to [6.1, 7.4]B while the full table said 1.1B (137 ticker-days, 24 Sep - 22 Oct 2026).
+    # The delete runs in the caller's transaction: a validation abort below rolls it back, so a bad fetch never erases a good one.
+    # Only when the new fetch brings rows (an empty answer never wipes a stored day); the ladder only when the fetch has one.
+    if res.rows:
+        cur.execute("DELETE FROM broker_flows WHERE session_date = %s AND ticker = %s", (res.session_date, res.ticker))
+    if res.levels:
+        cur.execute("DELETE FROM broker_levels WHERE session_date = %s AND ticker = %s", (res.session_date, res.ticker))
     n = _note(notes, validated_upsert(
         cur, schemas.BrokerFlowRow, res.rows,
         build=lambda r: schemas.BrokerFlowRow.from_source(
@@ -1376,19 +1385,41 @@ def backfill_broker_deep(
 
 # ---------------------------------------------------------------------------
 # Price history fallback (vektorgauss_history, Tier 3). Cloudflare-free per-ticker
-# OHLCV + foreign flow (~120 td/call). GAP-FILLS price_bars: a DO UPDATE guarded
-# by source_tier means it fills missing days and refreshes its own Tier-3 rows but
-# NEVER overwrites Tier-0 (IDX-direct) data. Also confirms those days in
+# OHLCV + foreign flow (~120 td/call). GAP-FILLS price_bars: insert-only (DO NOTHING),
+# so it fills missing days and never rewrites a stored row, neither Tier-0 (IDX-direct)
+# nor its own earlier Tier-3 rows; bars whose value / volume falls outside their own
+# range are rejected (20 Nov 2026). Also confirms those days in
 # trading_calendar so `compute` can run even when the IDX price feed is 403-blocked.
 # ---------------------------------------------------------------------------
+
+HISTORY_VWAP_TOLERANCE = 0.02    # same band as outcomes2.VWAP_TOLERANCE
+
+
+def _history_vwap_ok(bar: PriceBar) -> bool:
+    """False when a traded bar's value / volume lies outside [low, high] by more than HISTORY_VWAP_TOLERANCE. A bar without trades,
+    value or a range has nothing to check and passes (the schema validates the rest)."""
+    vol, val, lo, hi = bar.volume, bar.value, bar.low, bar.high
+    if not vol or not val or not lo or not hi or vol <= 0 or val <= 0 or lo <= 0 or hi <= 0:
+        return True
+    vwap = float(val) / float(vol)
+    return float(lo) * (1 - HISTORY_VWAP_TOLERANCE) <= vwap <= float(hi) * (1 + HISTORY_VWAP_TOLERANCE)
+
 
 def _persist_price_history(
     cur: psycopg.Cursor, ticker: str, bars: list[PriceBar], source: str, tier: int,
     notes: list[str] | None = None,
 ) -> int:
-    # Validate here but keep this module's own INSERT: `upsert_many` cannot express the tier guard below.
+    # A bar whose own VWAP (value / volume) falls outside its range is internally inconsistent: the feed adjusts some columns of its
+    # history for corporate actions that happened LATER and leaves others raw (FORU 14-Sep-2026: close 4,650 and value raw, volume
+    # x19.5 for the 22-Sep rights, so value / volume = 234). Such a bar is not stored, and its day is not confirmed from it.
+    dated = [b for b in bars if b.bar_date]
+    consistent = [b for b in dated if _history_vwap_ok(b)]
+    n_vwap = len(dated) - len(consistent)
+    if notes is not None and n_vwap:
+        notes.append(f"vwap: {n_vwap} rejected (value / volume outside [low, high] +/-{HISTORY_VWAP_TOLERANCE:.0%})")
+    # Validate here but keep this module's own INSERT: `upsert_many` cannot express the conflict rule below.
     good, report = validate_batch(
-        schemas.PriceBar, [b for b in bars if b.bar_date],
+        schemas.PriceBar, consistent,
         build=lambda b: schemas.PriceBar.from_source(b, source=source, source_tier=tier),
     )
     rows = [g.as_row() for g in good]
@@ -1397,11 +1428,12 @@ def _persist_price_history(
         return 0
     cols = ", ".join(_PRICE_COLS)
     ph = "(" + ", ".join(["%s"] * len(_PRICE_COLS)) + ")"
-    setc = ", ".join(f"{c} = EXCLUDED.{c}" for c in _PRICE_UPDATE)
+    # Insert-only (audit stage 2 #3, 20 Nov 2026): a stored row is never rewritten from this feed, whatever its tier. Tier-0 rows
+    # were already protected; the feed's OWN earlier rows used to be refreshed, and its history gets re-adjusted after later corporate
+    # actions, so stored bars changed weeks after the fact (FORU 14/15-Sep rows rewritten on 31 Oct). IDX (Tier 0) still replaces a
+    # fallback row, through `_persist`.
     cur.executemany(
-        f"INSERT INTO price_bars ({cols}) VALUES {ph} "
-        f"ON CONFLICT (session_date, ticker) DO UPDATE SET {setc} "
-        f"WHERE price_bars.source_tier >= EXCLUDED.source_tier",  # never downgrade Tier-0
+        f"INSERT INTO price_bars ({cols}) VALUES {ph} ON CONFLICT (session_date, ticker) DO NOTHING",
         rows,
     )
     report.upserted = len(rows)

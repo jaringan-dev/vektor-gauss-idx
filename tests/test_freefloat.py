@@ -116,3 +116,28 @@ def test_the_holder_limit_is_a_line_not_a_filter_on_normal_reports():
     over = BBCA.replace("767.281 759.569 7.712", "1.000 " + f"{ff.MAX_HOLDERS + 1:,}".replace(",", ".") + " 1")
     assert ff.parse_lbre(over).holders is None                                                                          # one side over the limit: no clean change either
     assert ff.parse_lbre(BBCA).holders == 759_569 and ff.parse_lbre(BBCA).holders_prev == 767_281                      # a normal report is unchanged
+
+
+def test_announcement_time_is_stored_as_naive_jakarta_time():
+    # audit stage 1 #8 (20 Nov 2026): IDX sends naive WIB today; an aware value is converted to Jakarta wall-clock time first, so a
+    # UTC database session could never move it 7 h earlier.
+    naive = datetime(2026, 9, 3, 17, 22, 4)
+    assert ff._wib_naive(naive) is naive
+    assert ff._wib_naive(datetime.fromisoformat("2026-09-03T10:22:04+00:00")) == naive
+    assert ff._wib_naive(datetime(2026, 9, 3, 17, 22, 4, tzinfo=ZoneInfo("Asia/Jakarta"))) == naive
+
+
+def test_announcements_parser_normalises_an_offset():
+    import json
+
+    def reply(no, at):
+        return {"pengumuman": {"JudulPengumuman": "Laporan Bulanan Registrasi Pemegang Efek", "Kode_Emiten": "bbca",
+                               "NoPengumuman": no, "TglPengumuman": at}, "attachments": [{"FullSavePath": "x.pdf"}]}
+
+    class _Src:
+        def _download(self, day):
+            return json.dumps({"Replies": [reply("1", "2026-09-03T17:22:04"), reply("2", "2026-09-03T10:22:04Z")]}).encode()
+
+    got = {a["no"]: a["at"] for a in ff._announcements(_Src(), date(2026, 9, 3))}
+    assert got == {"1": datetime(2026, 9, 3, 17, 22, 4), "2": datetime(2026, 9, 3, 17, 22, 4)}
+    assert all(v.tzinfo is None for v in got.values())

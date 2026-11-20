@@ -24,6 +24,7 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 KEYWORD = "Registrasi Pemegang Efek"
 PCT_TOLERANCE = 0.15         # the stated % may differ from shares/listed by rounding only (percentage points)
@@ -32,6 +33,17 @@ REQUEST_DELAY = 0.3          # seconds between PDF downloads (polite; IDX is the
 
 MAX_FETCH_STREAK = 8          # this many PDF downloads in a row that fail = IDX is refusing (or the session went bad): stop asking, report `blocked`
 SESSION_REFRESH_EVERY = 250   # a fresh browser-like session (new cookies) every this many downloads
+
+
+WIB = ZoneInfo("Asia/Jakarta")
+
+
+def _wib_naive(at: datetime) -> datetime:
+    """IDX's announcement time as a NAIVE Jakarta wall-clock time, the form `free_float_monthly.announced_at` / `first_announced_at`
+    (TIMESTAMP, no zone) hold and `engine._free_float` compares with `(session + 1) 08:00`. IDX sends it naive today
+    ("2026-09-03T17:22:04"); should it ever carry an offset, psycopg would store it converted to the connection's TimeZone and a UTC
+    session would move it 7 h earlier, so an aware value is converted to Jakarta time first (audit stage 1 #8, 20 Nov 2026)."""
+    return at.astimezone(WIB).replace(tzinfo=None) if at.tzinfo is not None else at
 
 
 def rate_limited(exc: BaseException) -> bool:
@@ -159,7 +171,7 @@ def _announcements(src, day: date, cur=None) -> list[dict]:
         if KEYWORD.lower() not in title.lower() or not ticker or not no:
             continue
         try:
-            at = datetime.fromisoformat((p.get("TglPengumuman") or "").strip())
+            at = _wib_naive(datetime.fromisoformat((p.get("TglPengumuman") or "").strip()))
         except ValueError:
             continue
         urls = [a.get("FullSavePath") for a in (r.get("attachments") or []) if a.get("FullSavePath")]

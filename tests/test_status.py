@@ -319,3 +319,28 @@ def test_the_check_says_how_many_earlier_failures_were_recovered_and_never_hides
     assert warn.level == st.WARN and "6 failed runs" in warn.text and "1 earlier failure was recovered" in warn.text
     plain = _by(st.build_checks(_facts(failed_24h={"collect_broker": 2})))["Collector errors"]
     assert plain.text == "2 failed runs in the last 24 h"                                       # without any recovered run the text is what it always was
+
+
+# ---- KSEI publication lag (audit stage 1 #7, 20 Nov 2026) ------------------------------------------------------------------
+
+def test_ksei_lag_within_the_assumed_seven_days_is_ok():
+    c = st.ksei_lag_check({"month_end": "2026-10-30", "lag_days": 6})
+    assert c.level == st.OK and c.name == "KSEI lag" and "6 days" in c.text
+
+
+def test_ksei_lag_beyond_seven_days_warns():
+    c = st.ksei_lag_check({"month_end": "2026-03-31", "lag_days": 9})
+    assert c.level == st.WARN and "9 days" in c.text and "7 days" in c.text
+
+
+def test_ksei_lag_edges_and_backfilled_months():
+    assert st.ksei_lag_check({"month_end": "2026-10-30", "lag_days": 7}).level == st.OK
+    assert st.ksei_lag_check({"month_end": "2026-10-30", "lag_days": 8}).level == st.WARN
+    assert st.ksei_lag_check({"month_end": "2025-12-30", "lag_days": 254}) is None      # backfilled 10 Sep 2026: says nothing
+    assert st.ksei_lag_check(None) is None and st.ksei_lag_check({"lag_days": None}) is None
+
+
+def test_ksei_lag_reaches_the_report():
+    c = _by(st.build_checks(_facts(ksei_lag={"month_end": "2026-03-31", "lag_days": 10})))
+    assert c["KSEI lag"].level == st.WARN
+    assert "KSEI lag" not in _by(st.build_checks(_facts()))

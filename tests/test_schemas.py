@@ -29,6 +29,9 @@ class _Cap:
     def executemany(self, sql, rows):
         self.batches.append((sql, list(rows)))
 
+    def execute(self, sql, params=None):   # _persist_broker clears the ticker-day first (20 Nov 2026); not a row batch
+        pass
+
 
 def _only_rows(cap):
     assert len(cap.batches) == 1

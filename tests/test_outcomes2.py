@@ -47,3 +47,23 @@ def test_the_sql_uses_only_idx_reference_prices_and_one_formula_for_tags_and_ben
     assert "source_tier = 0" in o2._GRID
     # Tag rows and the benchmark are both built from this one _RETURNS query (VWAP of t+1 for every horizon, close-entry variant).
     assert o2._RETURNS.count("e.vwap") == 5 and "rc5" in o2._RETURNS   # r1, r3, r5, r10, r20
+
+
+def test_a_row_with_an_entry_but_no_10_day_exit_stays_pending():
+    # audit stage 1 #5 (20 Nov 2026): ret2_at used to be set as soon as the t+10 session existed, so a missing exit bar that night left
+    # ret2_h10 NULL forever. Done now means: the 10-day return exists, or there is no entry at all (r1 NULL).
+    assert o2._DONE == "CASE WHEN r.r10 IS NOT NULL OR r.r1 IS NULL THEN now() END"
+    import inspect
+    src = inspect.getsource(o2.backfill)
+    assert src.count("ret2_at = {_DONE}") == 2 and "ret2_at = now()" not in src    # signal_log AND signal_snapshot
+
+
+def _done(r1, r10):
+    """The CASE above, in Python: True = marked done tonight."""
+    return r10 is not None or r1 is None
+
+
+def test_done_rule_cases():
+    assert _done(0.01, 0.05)            # full outcome
+    assert _done(None, None)            # no entry on t+1: never changes, done
+    assert not _done(0.01, None)        # entry, exit bar missing tonight: look again tomorrow
