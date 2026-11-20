@@ -134,7 +134,11 @@ def build_view(raw: dict, p: dict, today: date) -> dict:
         nm, kind = HOLIDAY_NAMES.get(d, ("Exchange closed", KIND_EXCHANGE))
         year_rows.append({"d": d, "weekday": WEEKDAYS[d.weekday()], "name": nm, "kind": kind, "past": d < today,
                           "in_days": (d - today).days if d >= today else None})
-    nxt = next((r for r in year_rows if not r["past"]), None)
+    # the next closed weekday from TODAY, whatever year is on screen (20 Nov 2026: viewing 2027-03 said "next: 2027-01-01" and
+    # skipped 24/25/31 Dec 2026)
+    nd = min((x for x in closed if x >= today and x.weekday() < 5), default=None)
+    nxt = None if nd is None else {"d": nd, "weekday": WEEKDAYS[nd.weekday()], "name": HOLIDAY_NAMES.get(nd, ("Exchange closed", KIND_EXCHANGE))[0],
+                                   "kind": HOLIDAY_NAMES.get(nd, ("Exchange closed", KIND_EXCHANGE))[1], "past": False, "in_days": (nd - today).days}
     open_today = today.weekday() < 5 and today not in closed
     month_closed = sum(1 for w in weeks for c in w if c["in_month"] and c["state"] == "holiday")
     month_open = sum(1 for w in weeks for c in w if c["in_month"] and c["state"] in ("traded", "open"))

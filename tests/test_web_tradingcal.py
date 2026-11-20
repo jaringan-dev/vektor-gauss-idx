@@ -72,6 +72,19 @@ def test_next_closed_day_and_today_status():
     assert sat["open_today"] is False
 
 
+
+def test_the_next_closed_day_is_counted_from_today_whatever_year_is_on_screen(monkeypatch):
+    """20 Nov 2026 on the VPS: /calendar?month=2027-03 said "next closed weekday: 2027-01-01", skipping 24 Dec 2026."""
+    monkeypatch.delenv("VG_EXTRA_NON_TRADING_DAYS", raising=False)
+    for month in (date(2027, 3, 1), date(2025, 6, 1), date(2026, 11, 1)):
+        v = tradingcal.build_view({"traded": _sessions()}, {"month": month}, TODAY)
+        assert v["next_closed"]["d"] == date(2026, 12, 24) and v["next_closed"]["in_days"] == 42
+        assert v["next_closed"]["name"] == "Christmas"
+    late = tradingcal.build_view({"traded": []}, {"month": date(2026, 12, 1)}, date(2027, 12, 28))
+    assert late["next_closed"]["d"] == date(2027, 12, 31)
+    after = tradingcal.build_view({"traded": []}, {"month": date(2026, 12, 1)}, date(2028, 1, 3))
+    assert after["next_closed"] is None
+
 def test_a_year_that_is_not_loaded_is_not_guessed():
     v = tradingcal.build_view({"traded": _sessions()}, {"month": date(2028, 3, 1)}, TODAY)
     assert v["year_loaded"] is False and v["year_rows"] == [] and v["gaps"] == []
