@@ -27,7 +27,8 @@ def test_broker_list_reads_no_table_in_full():
     # codes: a loose index scan over broker_flows_full (the table the page reads), one probe per code
     assert "with recursive c as" in sql and "select min(broker_code) from broker_flows_full where broker_code > c.code" in sql
     # names: a bounded date range of broker_levels (primary key on session_date)
-    assert f"(select max(session_date) from broker_levels) - {stalker.NAME_DAYS}" in sql and stalker.NAME_DAYS == 14
+    assert "from broker_levels where session_date >= %s group by broker_code" in sql and stalker.NAME_DAYS == 14
+    assert "(select max(session_date) from broker_levels)" not in sql      # a subquery there hides the date from the planner: full scan, 10 s
 
 
 def test_broker_list_keeps_every_code_house_flag_and_name_shape():
@@ -43,11 +44,16 @@ def test_the_window_days_come_from_a_loose_index_scan():
 
 
 def test_load_brokers_uses_that_query_and_blanks_a_missing_name(monkeypatch):
-    seen = {}
+    from datetime import date
+
+    seen = []
 
     class Cur:
         def execute(self, sql, params=None):
-            seen["sql"] = sql
+            seen.append((sql, params))
+
+        def fetchone(self):
+            return (date(2026, 11, 20),)
 
         def fetchall(self):
             return [("YP", True, "MIRAE ASSET"), ("MS", False, None)]
@@ -72,5 +78,6 @@ def test_load_brokers_uses_that_query_and_blanks_a_missing_name(monkeypatch):
 
     monkeypatch.setattr(db, "connect", lambda *a, **k: Conn())
     out = stalker.load_brokers()
-    assert seen["sql"] == stalker.BROKERS_SQL
+    assert seen[0] == (stalker.NAMES_FROM_SQL, None)
+    assert seen[1] == (stalker.BROKERS_SQL, (date(2026, 11, 6),))                # the cut-off goes in as a value: 20 Nov - 14 days
     assert out == [{"code": "YP", "foreign": True, "name": "MIRAE ASSET"}, {"code": "MS", "foreign": False, "name": ""}]

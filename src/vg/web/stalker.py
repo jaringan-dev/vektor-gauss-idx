@@ -16,6 +16,7 @@ at a time.
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 
 from . import fmt
 
@@ -32,7 +33,9 @@ _CODE = re.compile(r"^[A-Z]{2}$")
 # Every broker code in the complete table (the one this page reads) with its house flag and a name, without a full scan (21 Nov 2026):
 #   * codes: a loose index scan over broker_flows_full (broker_code, session_date): one index probe per code, ~4 ms for ~100 codes;
 #   * house flag: the code's newest rows in that same index (side_flag = 'F' on any of the last 5);
-#   * name: broker_levels over the last NAME_DAYS calendar days only (primary key range on session_date, ~0.1 s).
+#   * name: broker_levels over the last NAME_DAYS calendar days only (primary key range on session_date, ~0.1 s). The cut-off date is looked
+#     up first (NAMES_FROM_SQL, one index probe) and passed as a VALUE: written as a subquery inside this statement the planner cannot see
+#     it and scans the whole 3.3 GB table (10 s, measured on the VPS 21 Nov 2026).
 # Before, one aggregate over all of broker_flows (6M rows) and one over all of broker_levels (13.9M rows) took 14.5 s on the VPS
 # (EXPLAIN ANALYZE 21 Nov 2026; ±200 s with the correlated subquery it replaced on 12 Nov). The cost of the name window: a code that has not
 # appeared in any top-25 ladder for NAME_DAYS shows as its code alone (9 rare houses on 21 Nov: AN, CS, DM, GW, IP, LH, MK, PS, SC).
@@ -44,12 +47,13 @@ BROKERS_SQL = (
     "  SELECT (SELECT min(broker_code) FROM broker_flows_full WHERE broker_code > c.code) FROM c WHERE c.code IS NOT NULL"
     "), n AS ("
     "  SELECT broker_code, max(broker_name) AS name FROM broker_levels"
-    f"  WHERE session_date >= (SELECT max(session_date) FROM broker_levels) - {NAME_DAYS} GROUP BY broker_code"
+    "  WHERE session_date >= %s GROUP BY broker_code"
     ") "
     "SELECT c.code, (SELECT bool_or(z.side_flag = 'F') FROM (SELECT side_flag FROM broker_flows_full f WHERE f.broker_code = c.code "
     "ORDER BY f.session_date DESC LIMIT 5) z) AS foreign_house, n.name "
     "FROM c LEFT JOIN n ON n.broker_code = c.code WHERE c.code IS NOT NULL ORDER BY c.code"
 )
+NAMES_FROM_SQL = "SELECT max(session_date) FROM broker_levels"
 # The newest `window` sessions of the complete table, by a loose index scan backwards over broker_flows_full (session_date): one probe per
 # session instead of reading every row of the window (SELECT DISTINCT ... LIMIT read 291k index entries, 447 ms; this takes ~0.2 ms).
 DAYS_SQL = (
@@ -83,7 +87,10 @@ def load_brokers() -> list[dict]:
     from ..db import connect
 
     with connect() as conn, conn.cursor() as cur:
-        cur.execute(BROKERS_SQL)
+        cur.execute(NAMES_FROM_SQL)
+        last = cur.fetchone()[0]
+        names_from = (last - timedelta(days=NAME_DAYS)) if last else date(1900, 1, 1)
+        cur.execute(BROKERS_SQL, (names_from,))
         return [{"code": c, "foreign": bool(fh), "name": n or ""} for c, fh, n in cur.fetchall()]
 
 
