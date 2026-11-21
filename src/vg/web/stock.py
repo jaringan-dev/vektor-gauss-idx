@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 from .. import broker_bounds, risk, zones
 from ..disclosure_rules import non_market_reason
-from ..engine import BPI_HIGH, WASH_OVERLAP_MIN
+from ..engine import BPI_HIGH, FREEZE_SINCE, WASH_OVERLAP_MIN
 from ..engine.scoring import SCORING_COLUMNS
 from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS, foreign_bound_cohort
 from . import bpi_window, brokermap, charts, edge, fmt, live_scores
@@ -22,6 +22,9 @@ from .narrative import broker_summary, stock_summary
 
 TICKER_RE = re.compile(r"^[A-Z0-9]{3,6}$")
 HISTORY_DAYS = 190
+# The sample a pattern-history day belongs to (shown next to it): in-sample before engine.FREEZE_SINCE, after it the nightly recompute.
+SAMPLE_IN = "in-sample"
+SAMPLE_FORWARD = "forward period, nightly recompute (the forward record is the first-seen capture)"
 OWNERSHIP_MONTHS = 24
 DISCLOSURE_ROWS = 12
 CHART_SESSIONS = 90
@@ -125,9 +128,12 @@ def load(ticker: str) -> dict | None:
             cur.execute("SELECT session_date, side, broker_code, val FROM broker_levels "
                         "WHERE ticker = %s AND session_date >= %s", (ticker, first))
             chart_brokers = {"flows": bf, "levels": cur.fetchall()}
+        # (day, tag, outcome v2 ret2_h5, day is on/after engine.FREEZE_SINCE). Outcome v2 like every other page since 7 Nov 2026 (the v1
+        # ret_h5 / ret_vs_ihsg_h5 used to be read here, audit stage 3). From FREEZE_SINCE on these rows are the nightly recompute, not the
+        # forward record (signal_snapshot): the history table says which sample each day belongs to.
         cur.execute(
-            "SELECT session_date, tag, ret_h5, ret_vs_ihsg_h5 FROM signal_log WHERE ticker = %s AND session_date >= %s "
-            "ORDER BY session_date DESC, tag", (ticker, latest - timedelta(days=HISTORY_DAYS)))
+            "SELECT session_date, tag, ret2_h5, session_date >= %s FROM signal_log WHERE ticker = %s AND session_date >= %s "
+            "ORDER BY session_date DESC, tag", (FREEZE_SINCE, ticker, latest - timedelta(days=HISTORY_DAYS)))
         tags = cur.fetchall()
         flagged_today = sorted({r[1] for r in tags if r[0] == latest})
         edge_rows = edge.load_cur(cur, flagged_today) if flagged_today else {}
@@ -716,9 +722,12 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
 
     # tag history: newest first, one line per day
     hist: dict[date, list[str]] = {}
-    for sd, tag, _r5, _rv in raw["tags"]:
+    fwd_day: dict[date, bool] = {}
+    for sd, tag, _r5, fwd in raw["tags"]:
         hist.setdefault(sd, []).append(tag)
-    history = [{"date": d.isoformat(), "tags": v} for d, v in sorted(hist.items(), reverse=True)[:15]]
+        fwd_day[sd] = bool(fwd)
+    history = [{"date": d.isoformat(), "tags": v, "sample": SAMPLE_FORWARD if fwd_day.get(d) else SAMPLE_IN}
+               for d, v in sorted(hist.items(), reverse=True)[:15]]
 
     buyers = [{"code": r[2], "name": r[3] or "", "val": fmt.idr(_f(r[4])).lstrip("+")} for r in raw["levels"] if r[0] == "B"]
     sellers = [{"code": r[2], "name": r[3] or "", "val": fmt.idr(_f(r[4])).lstrip("+")} for r in raw["levels"] if r[0] == "S"]

@@ -288,7 +288,7 @@
       <h2>Signal Historical Edge <span class="badge probation">history, not a forecast</span></h2>
       {% if ed %}
       <p class="note">How past signals of each pattern flagged today turned out. <b>Win rate</b> is the share that ended above zero; <b>expectancy</b> is the average return.
-        Both are raw (not adjusted for the market, before trading costs) over the whole stored history, so read them as context: the forward-test verdict below decides, and a pattern is only proven once it has passed it.</p>
+        Both are raw (not adjusted for the market, before trading costs) over the in-sample history (signals before the forward start, 9 Nov 2026), so read them as context: the forward-test verdict below decides, and a pattern is only proven once it has passed it.</p>
       <table class="cards" aria-label="Historical win rate and expectancy by horizon">
         <thead><tr><th scope="col" style="text-align:left">Pattern</th>{% for h in ed.horizons %}<th scope="col">{{ h }}<br><span class="note">win · avg return</span></th>{% endfor %}<th scope="col">Signals</th></tr></thead>
         <tbody>
@@ -335,10 +335,10 @@
       <details>
         <summary>Pattern history (last {{ v.history|length }} flagged days)</summary>
         <table aria-label="Pattern history">
-          <thead><tr><th scope="col" style="text-align:left">Day</th><th scope="col" style="text-align:left">Patterns</th></tr></thead>
+          <thead><tr><th scope="col" style="text-align:left">Day</th><th scope="col" style="text-align:left">Patterns</th><th scope="col" style="text-align:left">Sample</th></tr></thead>
           <tbody>
             {% for h in v.history %}
-            <tr><td style="text-align:left">{{ h.date }}</td><td class="wrap">{% for c in h.tags %}{{ tag_chip(c) }}{% endfor %}</td></tr>
+            <tr><td style="text-align:left">{{ h.date }}</td><td class="wrap">{% for c in h.tags %}{{ tag_chip(c) }}{% endfor %}</td><td class="note wrap" style="text-align:left">{{ h.sample }}</td></tr>
             {% endfor %}
           </tbody>
         </table>

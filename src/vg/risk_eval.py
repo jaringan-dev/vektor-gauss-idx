@@ -448,8 +448,13 @@ def iter_inputs(since: date | None = None, *, with_baseline: bool = True, cost_m
 
 
 def _iter_inputs(since, with_baseline, cost_mode, entry_mode, batch, horizon, patterns, sample):
+    # Retrospective = in-sample: signals (and the baseline's entries) only from sessions BEFORE engine.FREEZE_SINCE, like research.py and
+    # edge_inference.py. From that day on the tags live in signal_snapshot (the forward record); signal_log is the nightly recompute and
+    # must not slip into this verdict (audit stage 3 #4, 21 Nov 2026). Price bars still load without an upper bound: a signal of 6 Nov
+    # needs the sessions after it to reach its stop or target.
     from . import outcomes2
     from .db import connect
+    from .engine import FREEZE_SINCE
 
     with connect() as conn, conn.cursor() as cur:
         if since is None:
@@ -490,14 +495,16 @@ def _iter_inputs(since, with_baseline, cost_mode, entry_mode, batch, horizon, pa
                     "SELECT sl.session_date, sl.ticker, sl.tag, sc.atr14, pb.value FROM signal_log sl "
                     "JOIN signal_components sc ON sc.session_date = sl.session_date AND sc.ticker = sl.ticker "
                     "JOIN price_bars pb ON pb.session_date = sl.session_date AND pb.ticker = sl.ticker "
-                    f"WHERE sl.session_date >= %s AND sl.ticker = ANY(%s) AND sc.atr14 IS NOT NULL AND {ruleset.verdict_retired_sql('sl.tag')}",
-                    (since, chunk))
+                    f"WHERE sl.session_date >= %s AND sl.session_date < %s AND sl.ticker = ANY(%s) AND sc.atr14 IS NOT NULL "
+                    f"AND {ruleset.verdict_retired_sql('sl.tag')}",
+                    (since, FREEZE_SINCE, chunk))
                 raw = [(d, tk, tag, float(atr), float(val or 0)) for d, tk, tag, atr, val in cur.fetchall()]
             if with_baseline:
                 cur.execute(
                     "SELECT sc.session_date, sc.ticker, sc.atr14, pb.value FROM signal_components sc "
                     "JOIN price_bars pb ON pb.session_date = sc.session_date AND pb.ticker = sc.ticker "
-                    "WHERE sc.session_date >= %s AND sc.ticker = ANY(%s) AND sc.atr14 IS NOT NULL", (since, chunk))
+                    "WHERE sc.session_date >= %s AND sc.session_date < %s AND sc.ticker = ANY(%s) AND sc.atr14 IS NOT NULL",
+                    (since, FREEZE_SINCE, chunk))
                 raw += [(d, tk, BASELINE, float(atr), float(val or 0)) for d, tk, atr, val in cur.fetchall()]
 
             sigs = []

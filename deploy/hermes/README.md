@@ -16,7 +16,8 @@ Telegram (bot project) -> Hermes gateway (user Linux `hermes`)
 - User `hermes` tidak bisa membaca `/home/ubuntu` atau `.env`. Satu-satunya jalan ke aplikasi: `sudoers-hermes`, yang mengizinkan
   `scripts/ops_mcp.sh` tanpa argumen.
 - Aksi yang mengubah sesuatu butuh kode sekali pakai yang dikirim server langsung ke chat pemilik (bukan lewat model).
-- SQL memakai role `vg_ro` (SELECT saja, transaksi read-only, batas 15 detik). Tanpa `VG_OPS_RO_DATABASE_URL`, tool SQL mati.
+- SQL memakai role `vg_ro` (SELECT saja, transaksi read-only, batas 15 detik, paling banyak 201 baris dikirim server, file temp maks 512 MB,
+  tanpa tabel temp: `db/vg_ro_hardening.sql`). Tanpa `VG_OPS_RO_DATABASE_URL`, tool SQL mati.
 - Semua keluaran disamarkan (token bot, kunci feed, kata sandi) dan dipotong 6.000 karakter.
 
 ## Pemasangan

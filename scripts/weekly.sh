@@ -15,6 +15,12 @@ flock -n 9 || { echo "$(date -Is) another weekly run holds the lock; skip"; exit
 echo "===================== WEEKLY $(date -Is) ====================="
 echo "-- backup if due (encrypted pg_dump + new raw files -> GitHub Releases; also tried every morning by status.sh) --"
 bash "$VG_HOME/scripts/backup.sh" --if-due || true
+echo "-- restore check of a dump the morning backup parked during the market hours (no-op when none; ~/restore_check.log) --"
+if bash "$VG_HOME/scripts/restore_check.sh" --pending; then
+  :
+else
+  echo "restore check FAILED or skipped (see ~/restore_check.log; status shows it under 'backup restore check')"
+fi
 echo "-- refresh the stop/target test shown at /risk-test (~10-15 min since the 13 Nov 2026 audit: exit kinds, MAE/MFE, inference; bounded, best-effort) --"
 nice -n 10 timeout 2400 vg risk-eval --save > /dev/null || echo "risk-eval FAILED or timed out (the page keeps the previous snapshot)"
 echo "-- refresh the edge analysis shown at /research (~5 min since the 13 Nov 2026 audit: sector + momentum adjusted edge on indexed temp tables; bounded, best-effort) --"

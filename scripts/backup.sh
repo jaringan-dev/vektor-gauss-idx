@@ -105,7 +105,13 @@ fi
 echo "-- pg_dump (encrypted on the fly) --"
 DUMP="$WORKDIR/vg_${STAMP}.dump.gpg"
 set -o pipefail
+# Row counts of the restore-checked tables just before and just after the dump (21 Nov 2026): the dump's snapshot lies between the two,
+# so the restore check judges the restored rows against these and not against a live table that keeps growing.
+bash "$VG_HOME/scripts/restore_check.sh" --count-tables "$WORKDIR/before_${STAMP}.txt" || true
 pg_dump -Fc "$DB_URL" | "${ENC[@]}" -o "$DUMP" || fail "pg_dump/enkripsi gagal"
+bash "$VG_HOME/scripts/restore_check.sh" --count-tables "$WORKDIR/after_${STAMP}.txt" || true
+join <(sort "$WORKDIR/before_${STAMP}.txt") <(sort "$WORKDIR/after_${STAMP}.txt") > "$DUMP.counts" 2>/dev/null || rm -f "$DUMP.counts"
+rm -f "$WORKDIR/before_${STAMP}.txt" "$WORKDIR/after_${STAMP}.txt"
 # Read-back: (a) a full decrypt proves the file is whole (gpg checks its integrity code at the end); (b) the dump's table of contents
 # parses. pg_restore -l stops reading early, so gpg then sees a closed pipe: judge (b) by pg_restore's own status only.
 "${GPG[@]}" -d -o /dev/null "$DUMP" || fail "dump terenkripsi rusak (gpg tidak bisa membuka utuh)"
@@ -172,10 +178,13 @@ if [ "$FORCE_CHECK" = 1 ] || [ "$(cat "$CHECKED" 2>/dev/null)" != "$month" ]; th
   bash "$VG_HOME/scripts/restore_check.sh" "$DUMP"
   case $? in
     0) echo "$month" > "$CHECKED" ;;
-    3) notify "ℹ️ Vektor Gauss: uji restore backup ${STAMP} DILEWATI - ruang kosong drive C: kurang (lihat backup.log). Backup-nya sendiri tetap terunggah." ;;
-    *) notify "⚠️ Vektor Gauss: uji restore backup ${STAMP} GAGAL - lihat backup.log." ;;
+    3) notify "ℹ️ Vektor Gauss: uji restore backup ${STAMP} DILEWATI - ruang kosong kurang (lihat ~/restore_check.log). Backup-nya sendiri tetap terunggah." ;;
+    4) # market hours (the morning run of status.sh): park the dump; scripts/weekly.sh checks it on Sunday evening (restore_check.sh --pending)
+       mv -f "$DUMP" "$STATE_DIR/restore_pending.dump.gpg" && { [ -f "$DUMP.counts" ] && mv -f "$DUMP.counts" "$STATE_DIR/restore_pending.dump.gpg.counts"; }
+       echo "   restore check deferred to the weekly job (dump parked in $STATE_DIR)" ;;
+    *) notify "⚠️ Vektor Gauss: uji restore backup ${STAMP} GAGAL - lihat ~/restore_check.log." ;;
   esac
 fi
 
-rm -f "$DUMP" "${ART_ASSETS[@]}" "$NEW_LIST"
+rm -f "$DUMP" "$DUMP.counts" "${ART_ASSETS[@]}" "$NEW_LIST"
 echo "----- backup done $(date -Is) -----"

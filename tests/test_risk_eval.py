@@ -400,7 +400,7 @@ class _FakeCursor:
         elif "FROM signal_log sl" in sql:
             self.rows = []
         elif "FROM signal_components sc" in sql:
-            self.rows = [(D, tk, 5.0, 1e9) for tk in params[1]]
+            self.rows = [(D, tk, 5.0, 1e9) for tk in params[-1]]           # (since, FREEZE_SINCE, chunk)
         else:
             raise AssertionError(sql)
 
@@ -480,3 +480,20 @@ def test_a_pattern_on_fewer_than_150_session_days_is_reported_not_tested_however
     inf = risk_eval.inference(risk_eval.evaluate(sigs), "all", reps=100)
     assert inf["EDGE"]["hold"]["days"] == 100 and inf["EDGE"]["hold"]["verdict"] == risk_eval.THIN and inf["EDGE"]["hold"]["net"]["p"] is None
     assert inf["NOISE"]["hold"]["verdict"] != risk_eval.THIN       # 300 days: tested
+
+
+def test_signals_and_baseline_stop_before_the_forward_record(monkeypatch):
+    """Audit stage 3 #4 (21 Nov 2026): the retrospective test reads no session on/after engine.FREEZE_SINCE from signal_log; price bars
+    still load without an upper bound so a late in-sample signal can reach its exit."""
+    import vg.db
+    from vg.engine import FREEZE_SINCE
+
+    log = []
+    monkeypatch.setattr(vg.db, "connect", lambda: _FakeConn(log))
+    risk_eval.run()
+    sigs = [(q, p) for q, p in log if q.startswith("SELECT sc.session_date, sc.ticker, sc.atr14")]
+    assert sigs and all(p[1] == FREEZE_SINCE for _q, p in sigs)
+    src = __import__("inspect").getsource(risk_eval._iter_inputs)
+    assert "sl.session_date < %s" in src and "sc.session_date < %s" in src
+    bars = [p for q, p in log if q.startswith("SELECT b.ticker")]
+    assert bars and all(len(p) == 2 for p in bars)                   # (since, chunk): no upper bound on the prices

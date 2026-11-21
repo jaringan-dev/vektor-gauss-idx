@@ -36,14 +36,20 @@ DAILY = (
     ("quality_gate", "quality gate", False),
     ("compute", "signal compute", True),
     ("backfill_outcomes", "signal outcomes", False),
+    ("backfill_outcomes2", "signal outcomes v2", False),       # the forward-test gate reads these (21 Nov 2026, audit stage 3 #3)
+    ("flag_signals", "signal data-quality flags", False),
 )
 # (phase, label, warn after days, bad after days). Not part of the per-session check above (a failed run here never blocks a session).
 # Corporate actions run every trading day since 17 Nov 2026 (were 1st-5th of the month, with a 10-day warning that therefore fired every
 # month from about the 15th): 4 days covers a weekend plus a holiday, 10 days a long holiday break.
+# (phase, label, warn after days, bad after days, a failed LAST run is BAD at once). restore_check (scripts/restore_check.sh) runs with the
+# first backup of each month; until 21 Nov 2026 it had never passed and a failure only counted as one "collector error" in the last 24 h.
 PERIODIC = (
-    ("collect_corpactions", "corporate actions", 4, 10),
+    ("collect_corpactions", "corporate actions", 4, 10, False),
+    ("restore_check", "backup restore check", 35, 45, True),
 )
 GOOD = ("ok", "no_data")
+FAILED = ("error", "skipped", "blocked")    # 'deferred' (restore check parked outside the market hours) is neither good nor a failure
 STILL_DUE_UNTIL = time(20, 30)       # the nightly job is done well before this
 RECORDER_PHASE = "trade_record"
 RECORDER_DONE_AT = time(16, 30)      # the market closes 16:00 (pre-close to 16:05), the recorder stops with it
@@ -97,8 +103,13 @@ def assess(inp: WatchInputs) -> list[tuple[str, str, str]]:
         n = len(DAILY)
         out.append((OK, "Collectors", f"all {n} daily collections ran for the {_d(inp.session)} session" + (" (more still due tonight)" if waiting else "")))
     today = inp.now.date()
-    for phase, label, warn_d, bad_d in PERIODIC:
+    for phase, label, warn_d, bad_d, fail_is_bad in PERIODIC:
         ok_day = inp.last_ok.get(phase)
+        last = inp.last_run.get(phase)
+        if fail_is_bad and last and last[0] in FAILED:
+            why = (last[2] or last[0])[:140]
+            out.append((BAD, f"Collector: {label}", f"last run on {_d(last[1])} did not pass: {why}"))
+            continue
         if ok_day is None:
             out.append((WARN, f"Collector: {label}", "has never run"))
             continue

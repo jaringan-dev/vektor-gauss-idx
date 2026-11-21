@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -31,6 +32,41 @@ def run_sql_file(path: str | Path) -> None:
     with connect() as conn:
         with conn.cursor() as cur:
             cur.execute(sql)
+
+
+_CONCURRENT_INDEX = re.compile(r"^CREATE INDEX CONCURRENTLY IF NOT EXISTS (\w+) ON \w+ \([^;]+\)$", re.IGNORECASE)
+
+
+def concurrent_index_statements(sql: str) -> list[tuple[str, str]]:
+    """[(index name, statement)] from a file of CREATE INDEX CONCURRENTLY IF NOT EXISTS statements; anything else is refused."""
+    body = "\n".join(line.split("--", 1)[0] for line in sql.splitlines())
+    out = []
+    for stmt in (" ".join(s.split()) for s in body.split(";")):
+        if not stmt:
+            continue
+        m = _CONCURRENT_INDEX.match(stmt)
+        if m is None:
+            raise ValueError(f"not a CREATE INDEX CONCURRENTLY IF NOT EXISTS statement: {stmt[:80]!r}")
+        out.append((m.group(1), stmt))
+    return out
+
+
+def run_concurrent_indexes(path: str | Path) -> list[str]:
+    """Build the indexes in `path` one by one in autocommit. An INVALID leftover of an interrupted build is dropped first. Returns what it did."""
+    done = []
+    with psycopg.connect(CONFIG.database_url, autocommit=True) as conn, conn.cursor() as cur:
+        for name, stmt in concurrent_index_statements(Path(path).read_text(encoding="utf-8")):
+            cur.execute("SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = %s", (name,))
+            row = cur.fetchone()
+            if row is not None and row[0]:
+                done.append(f"{name}: present")
+                continue
+            if row is not None:
+                cur.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")      # name matched \w+ above
+                done.append(f"{name}: invalid leftover dropped")
+            cur.execute(stmt)
+            done.append(f"{name}: built")
+    return done
 
 
 def upsert_many(

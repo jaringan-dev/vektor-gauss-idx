@@ -7,7 +7,7 @@ Per pattern and horizon H the numbers are, over every past signal whose H-sessio
   * win rate    = the share of signals whose return was above zero;
   * expectancy  = the average return of those signals (a plain average of ret2_hH).
 
-Both are RAW: not market-adjusted and before trading costs, over the whole stored history, so they flatter a pattern the
+Both are RAW: not market-adjusted and before trading costs, over the in-sample history (before engine.FREEZE_SINCE), so they flatter a pattern the
 way every in-sample number does. They sit next to the forward-test verdict (which is the number that decides anything)
 and the pages say so. Since 2026-11-07 they are outcome v2 (`outcomes2.py`: entry at the VWAP of t+1, total return), the
 same basis as the Track record; `ret2_h1/h3/h5/h10` are filled by `vg backfill-outcomes2`. No known result = N/A.
@@ -33,11 +33,11 @@ def load_cur(cur, tags: list[str] | None = None) -> dict[str, dict]:
     for c in _COLS:
         parts.append(f"count({c}), avg(({c} > 0)::int)::float, avg({c})::float")
     where = "" if tags is None else "WHERE tag = ANY(%s)"
-    from ..engine import (
-        EVAL_SOURCE,  # the same rows as the Track record (frozen first-seen tags from FREEZE_SINCE on)
-    )
+    from ..engine import EVAL_SOURCE
 
-    sql = f"SELECT tag, {', '.join(parts)} FROM {EVAL_SOURCE} s {where} GROUP BY tag ORDER BY tag"
+    # IN-SAMPLE only (before engine.FREEZE_SINCE), exactly like load_stats' "all" (audit stage 3, 21 Nov 2026): the forward rows used to be
+    # pooled into this raw history, so the forward slice leaked into a number the pages call in-sample. The forward slice has its own table.
+    sql = f"SELECT tag, {', '.join(parts)} FROM {insample_source(EVAL_SOURCE)} s {where} GROUP BY tag ORDER BY tag"
     cur.execute(sql, (list(tags),) if tags is not None else None)
     out: dict[str, dict] = {}
     for row in cur.fetchall():

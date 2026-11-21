@@ -61,7 +61,7 @@
     <div class="panel" id="expectancy">
       <h2>Expectancy by horizon</h2>
       {% if edge_rows %}
-      <p class="note">How past signals of each pattern turned out 1, 3, 5 and 10 sessions later: <b>win rate</b> (share that ended above zero) and <b>expectancy</b> (average return). Raw figures over the whole stored history: not adjusted for the market, before trading costs, in-sample. They are context; only the forward-test table decides a pass.</p>
+      <p class="note">How past signals of each pattern turned out 1, 3, 5 and 10 sessions later: <b>win rate</b> (share that ended above zero) and <b>expectancy</b> (average return). Raw figures over the in-sample history (signals before the forward start, 9 Nov 2026): not adjusted for the market, before trading costs. They are context; only the forward-test table decides a pass.</p>
           <table class="sticky cards" data-keep="6" aria-label="Expectancy by horizon and pattern">
         <thead><tr><th scope="col" style="text-align:left">Pattern</th><th scope="col">Signals</th>{% for h in ('H+1', 'H+3', 'H+5', 'H+10') %}<th scope="col">{{ h }}<br><span class="note">win · avg return</span></th>{% endfor %}</tr></thead>
         <tbody>

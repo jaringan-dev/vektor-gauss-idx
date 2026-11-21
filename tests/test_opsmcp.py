@@ -224,6 +224,41 @@ def test_a_select_or_with_passes_and_loses_its_trailing_semicolon():
     assert opsmcp.check_select("with a as (select 1) select * from a").startswith("with")
 
 
+def test_the_server_is_told_to_stop_after_201_rows():
+    q = opsmcp.bounded("select * from broker_levels -- all of it")
+    assert q.startswith("SELECT * FROM (\n") and q.endswith(f"\n) AS _q LIMIT {opsmcp.SQL_ROWS + 1}")
+    assert opsmcp.SQL_ROWS + 1 == 201
+    assert q.splitlines()[-1] == ") AS _q LIMIT 201"                      # the trailing comment ends on its own line
+
+
+def test_sql_baca_sends_only_the_bounded_query(monkeypatch):
+    sent = []
+
+    class _Cur:
+        description = (type("D", (), {"name": "x"})(),)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, *a):
+            sent.append(sql)
+
+        def fetchmany(self, n):
+            return [(i,) for i in range(n)]
+
+    class _Conn(_Cur):
+        def cursor(self):
+            return _Cur()
+
+    monkeypatch.setattr(opsmcp, "_ro_connect", lambda: _Conn())
+    out = opsmcp.sql_baca("select x from broker_levels")
+    assert sent == [opsmcp.bounded("select x from broker_levels")]
+    assert "lebih dari 200 baris" in out
+
+
 def test_sql_is_off_until_the_read_only_role_is_configured(monkeypatch):
     monkeypatch.delenv("VG_OPS_RO_DATABASE_URL", raising=False)
     out = opsmcp.safe(opsmcp.sql_baca)("select 1")

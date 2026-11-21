@@ -28,6 +28,9 @@ DEEP_WARN_HOURS, DEEP_BAD_HOURS = 30, 60
 BACKUP_WARN_DAYS, BACKUP_BAD_DAYS = 8, 16   # backup.sh is due every 6 days (tried each morning): 8 = two mornings missed
 DISK_WARN_PCT, DISK_BAD_PCT = 15.0, 7.0
 SNAPSHOT_WARN_DAYS = 10
+# edge_inference_v1 is rebuilt by every EOD (scripts/eod.sh), AFTER the evening status report, so a failure is only seen here the next
+# morning. 4 days covers a weekend plus a holiday (audit stage 3 #3, 21 Nov 2026).
+DAILY_SNAPSHOT_WARN_DAYS = 4
 FAILED_RUNS_WARN = 5
 # Untracked files that belong in the app folder on the server and are not code (shadow-mode env, the deploy's pyproject hash).
 APP_TREE_IGNORE = frozenset({".env.shadow", ".pyproject.sha1"})
@@ -166,11 +169,12 @@ def build_checks(f: dict) -> list[Check]:
     if lag is not None:
         out.append(lag)
 
-    for name, label in (("risk_eval_v1", "Stop/target test"), ("research_v1", "Edge analysis")):
+    for name, label, warn_days in (("risk_eval_v1", "Stop/target test", SNAPSHOT_WARN_DAYS), ("research_v1", "Edge analysis", SNAPSHOT_WARN_DAYS),
+                                   ("edge_inference_v1", "Edge inference (nightly)", DAILY_SNAPSHOT_WARN_DAYS)):
         iso = (f.get("snapshots") or {}).get(name)
         if iso is not None:
             age = _age_hours(iso, now) / 24
-            out.append(Check(WARN if age > SNAPSHOT_WARN_DAYS else OK, label, f"refreshed {age:.0f} day{'' if round(age) == 1 else 's'} ago" if age >= 1 else "refreshed today"))
+            out.append(Check(WARN if age > warn_days else OK, label, f"refreshed {age:.0f} day{'' if round(age) == 1 else 's'} ago" if age >= 1 else "refreshed today"))
 
     for msg in f.get("errors", []):
         out.append(Check(WARN, "Status check", msg))
@@ -345,7 +349,7 @@ def _run_log_facts(now: datetime) -> dict:
                     "WHERE started_at > now() - interval '3 days' ORDER BY phase, started_at DESC")
         recent = sorted(({"phase": p, "status": s, "rows": r, "started_at": t.isoformat()} for p, s, r, t in cur.fetchall()),
                         key=lambda x: x["started_at"], reverse=True)
-        cur.execute("SELECT name, computed_at FROM analysis_snapshot WHERE name IN ('risk_eval_v1', 'research_v1')")
+        cur.execute("SELECT name, computed_at FROM analysis_snapshot WHERE name IN ('risk_eval_v1', 'research_v1', 'edge_inference_v1')")
         snaps = {n: t.isoformat() for n, t in cur.fetchall()}
     return {"failed_24h": failed, "recovered_24h": recovered, "blocked_24h": blocked,
             "source_blocked_24h": source_blocked, "last_deep": last_deep, "recent_runs": recent, "snapshots": snaps}

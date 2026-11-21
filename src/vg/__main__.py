@@ -14,6 +14,30 @@ from .db import connect, run_sql_file
 from .telegram import TelegramSender
 
 _SCHEMA = Path(__file__).resolve().parents[2] / "db" / "schema.sql"
+_CONCURRENT_INDEXES = _SCHEMA.with_name("indexes_concurrent.sql")      # built after the schema, outside a transaction
+
+
+def _run_logged(phase: str, fn, rows=lambda _r: 0):
+    """Run `fn()` and write one run_log row for it ('ok' or 'error' with the exception), so a nightly step that has no collector of its own
+    still shows up in `vg status` / watch (audit stage 3 #3, 21 Nov 2026: paper-update and edge-inference left no trace). The step's own
+    error is re-raised; a failed run_log write is printed, never allowed to hide the step's result."""
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo as _Zi
+
+    from . import collect as _collect
+
+    day = _dt.now(_Zi("Asia/Jakarta")).date()
+    try:
+        result = fn()
+    except Exception as exc:
+        _collect._log_error(day, exc, phase)
+        raise
+    try:
+        with connect() as conn, conn.cursor() as cur:
+            _collect._log(cur, day, "ok", int(rows(result) or 0), None, phase)
+    except Exception as exc:  # noqa: BLE001
+        print(f"(run_log write failed: {type(exc).__name__}: {exc})")
+    return result
 
 
 def _d(s: str) -> date:
@@ -425,6 +449,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "init-db":
         run_sql_file(_SCHEMA)
         print(f"schema applied from {_SCHEMA}")
+        from .db import run_concurrent_indexes
+        for line in run_concurrent_indexes(_CONCURRENT_INDEXES):
+            print(f"index {line}")
         return 0
 
     if args.cmd == "collect-price":
@@ -884,7 +911,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "paper-update":
-        s = paper.update_paper_trades()
+        s = _run_logged("paper_update", paper.update_paper_trades, lambda r: r.opened + r.resolved_win + r.resolved_loss + r.resolved_timeout)
         print(
             f"opened={s.opened}  win={s.resolved_win}  loss={s.resolved_loss}  "
             f"timeout={s.resolved_timeout}  still_open={s.still_open}"
@@ -1369,14 +1396,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "edge-inference":
         from . import edge_inference
 
-        payload = edge_inference.run(reps=args.reps)
+        def _run_and_save():
+            out = edge_inference.run(reps=args.reps)
+            edge_inference.save_snapshot(out)            # inside the logged step: a failed save is a failed run
+            return out
+
+        # --save is the nightly EOD run (scripts/eod.sh): it leaves a run_log row; a plain look at the numbers does not
+        payload = _run_logged("edge_inference", _run_and_save) if args.save else edge_inference.run(reps=args.reps)
         for scope in edge_inference.SCOPES:
             print(edge_inference.format_text(payload, scope))
             print()
             print(edge_inference.format_portfolio(payload, scope))
             print()
         if args.save:
-            edge_inference.save_snapshot(payload)
             print("saved to analysis_snapshot (name edge_inference_v1)")
         return 0
 

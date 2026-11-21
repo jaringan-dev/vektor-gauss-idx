@@ -97,6 +97,10 @@ ALTER DEFAULT PRIVILEGES FOR ROLE vg IN SCHEMA public GRANT SELECT ON TABLES TO 
 ALTER ROLE vg_ro SET default_transaction_read_only = on;
 ALTER ROLE vg_ro SET statement_timeout = '15s';
 SQL
+# temp_file_limit + no TEMP for PUBLIC (audit stage 3, 21 Nov 2026); the file explains why.
+if [ -f "$REPO/db/vg_ro_hardening.sql" ]; then
+  sudo -u postgres psql -qX -d vektorgauss -v ON_ERROR_STOP=1 < "$REPO/db/vg_ro_hardening.sql"     # stdin: postgres may not read $H
+fi
 
 say "firewall + fail2ban + auto security updates"
 ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null

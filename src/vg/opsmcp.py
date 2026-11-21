@@ -374,12 +374,21 @@ def skema(tabel: str = "") -> str:
     return "\n".join(f"{c}  {t}" for c, t in rows) if rows else f"Tabel {tabel} tidak ada."
 
 
+def bounded(sql: str) -> str:
+    """`sql` (already through check_select) wrapped so the SERVER stops after SQL_ROWS + 1 rows. A plain psycopg cursor pulls the whole
+    result into this process before fetchmany() sees it, so `SELECT * FROM broker_levels` (13.9M rows, 3.3 GB) could exhaust the 3.6 GB
+    VPS (audit stage 3 #1, 21 Nov 2026). The query sits on lines of its own, so a trailing `--` comment cannot swallow the limit."""
+    return f"SELECT * FROM (\n{sql}\n) AS _q LIMIT {SQL_ROWS + 1}"
+
+
 def sql_baca(sql: str) -> str:
     """Jalankan SATU pernyataan SELECT pada database (role baca-saja, batas 15 detik, paling banyak 200 baris). Selalu beri LIMIT dan
-    saring dengan tanggal atau ticker; tabel harga dan broker berisi jutaan baris. Lihat skema() untuk nama tabel dan kolom."""
+    saring dengan tanggal atau ticker; tabel harga dan broker berisi jutaan baris. Lihat skema() untuk nama tabel dan kolom.
+    Catatan data: signal_log sejak 9 Nov 2026 BUKAN catatan forward (itu signal_snapshot); ownership_monthly.month_end bukan tanggal data
+    tersedia (KSEI terbit beberapa hari kemudian, lihat fetched_at)."""
     s = check_select(sql)
     with _ro_connect() as conn, conn.cursor() as cur:
-        cur.execute(s)
+        cur.execute(bounded(s))
         cols = [d.name for d in cur.description or []]
         rows = cur.fetchmany(SQL_ROWS + 1)
     more = len(rows) > SQL_ROWS

@@ -2,28 +2,73 @@
 # Proves a backup can actually be restored (a backup never restored is a hope, not a backup).
 #
 #   bash scripts/restore_check.sh /tmp/vg-backup/vg_2026-11-10.dump.gpg   (an encrypted dump made by backup.sh; .dump also works)
+#   bash scripts/restore_check.sh --count-tables FILE                     (backup.sh: write "table rows" lines for the checked tables)
+#   bash scripts/restore_check.sh --pending                               (weekly.sh: check the dump backup.sh parked in the market hours)
 #
 #   1. restore the dump into a scratch database (vg_restore_check, dropped again at the end)
-#   2. row counts of the main tables: restored must be > 0, never more than live, and at least 98% of live (the live DB keeps
-#      growing after the dump was taken)
+#   2. row counts of the main tables against the rows that existed WHEN THE DUMP WAS TAKEN (21 Nov 2026, audit stage 3 #2: comparing with
+#      the live table failed a good dump because the recorder kept adding trade_flow_1m rows during the hours the restore ran):
+#        - with <dump>.counts (backup.sh counts every table just before and just after pg_dump): restored must lie between the two counts
+#          (2% slack below for rows deleted in between);
+#        - without it (an older dump, e.g. one downloaded from GitHub): both sides are counted only for days BEFORE the dump's date (from
+#          its name vg_YYYY-MM-DD), within 2% of each other (the deep broker backfill keeps adding old days to the live table);
 #   3. 25 random raw_artifacts paths: the file on disk still has (one of) the recorded sha256 (the raw archive is intact)
-# Writes one run_log row (phase 'restore_check') and exits non-zero on any failure. Run monthly by backup.sh.
+# Never STARTED between 07:00 and 16:45 WIB Mon-Fri (the recorder writes 08:55-16:30, and a restore takes up to an hour, so a start at
+# 08:20 after the morning backup would run into the session): exit 4, run_log 'deferred'. VG_RESTORE_FORCE=1 overrides.
+# Everything it prints also goes to $VG_RESTORE_LOG (default ~/restore_check.log), so a failed check can be read afterwards.
+# Writes one run_log row (phase 'restore_check') and exits non-zero on any failure. watch.PERIODIC turns a failed last run into BAD.
 set -u
 VG_HOME="${VG_HOME:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$VG_HOME" || { echo "VG_HOME not found: $VG_HOME"; exit 1; }
 [ -f .env ] && { set -a; . ./.env; set +a; }
 
-DUMP="${1:?usage: restore_check.sh <dump[.gpg]>}"
 DB_URL="${VG_DATABASE_URL:-postgresql://vg:vg@localhost:5432/vektorgauss}"
+STATE_DIR="${VG_STATE_DIR:-$HOME/.local/state/vg}"
+PENDING="$STATE_DIR/restore_pending.dump.gpg"
 KEY_FILE="${VG_BACKUP_KEY_FILE:-$HOME/.config/vg/backup.key}"
 SCRATCH="vg_restore_check"
 SCRATCH_URL="${DB_URL%/*}/$SCRATCH"
 TABLES="price_bars broker_flows broker_flows_full broker_levels ownership_monthly disclosure_holdings free_float_monthly signal_log raw_artifacts trade_flow_1m"
+# the day column each table is cut at when there is no counts file (rows of the dump's own day and later are left out on both sides)
+day_col() {
+  case "$1" in
+    ownership_monthly|free_float_monthly) echo month_end ;;
+    disclosure_holdings) echo filed_date ;;
+    raw_artifacts) echo logical_date ;;
+    *) echo session_date ;;
+  esac
+}
 problems=()
 
 q() { psql "$1" -Atqc "$2"; }
 log_run() { q "$DB_URL" "INSERT INTO run_log (phase, batch_date, status, rows_affected, error, finished_at)
                 VALUES ('restore_check', current_date, '$1', $2, \$\$$3\$\$, now())" >/dev/null 2>&1 || true; }
+
+if [ "${1:-}" = "--count-tables" ]; then
+  out="${2:?usage: restore_check.sh --count-tables FILE}"
+  : > "$out"
+  for t in $TABLES; do
+    n=$(q "$DB_URL" "SELECT count(*) FROM $t" 2>/dev/null) && echo "$t $n" >> "$out"
+  done
+  exit 0
+fi
+
+if [ "${1:-}" = "--pending" ]; then
+  [ -f "$PENDING" ] || { echo "no parked dump - nothing to check"; exit 0; }
+  set -- "$PENDING"
+fi
+DUMP="${1:?usage: restore_check.sh <dump[.gpg]> | --count-tables FILE | --pending}"
+
+LOG="${VG_RESTORE_LOG:-$HOME/restore_check.log}"
+exec > >(tee -a "$LOG") 2>&1
+echo "===================== RESTORE CHECK $(date -Is) $DUMP ====================="
+
+# Market hours: the recorder writes trade_flow_1m and trade_tape then, and a restore competes with it for the disk.
+read -r dow hhmm <<< "${VG_RESTORE_CLOCK:-$(TZ=Asia/Jakarta date +'%u %H%M')}"
+if [ "${VG_RESTORE_FORCE:-0}" != 1 ] && [ "$dow" -le 5 ] && [ "$((10#$hhmm))" -ge 700 ] && [ "$((10#$hhmm))" -lt 1645 ]; then
+  msg="skipped: market hours (no start Mon-Fri 07:00-16:45 WIB); run it after the close or on a weekend"
+  echo "RESTORE CHECK $msg"; log_run deferred 0 "$msg"; exit 4
+fi
 
 # Space guard (10 Nov 2026: the first test restore filled the Windows C: drive and took WSL + Postgres down). WSL's disk is a vhdx
 # file that grows on the HOST drive, so `df /` inside WSL (hundreds of GB "free") says nothing; measure the host drive instead and
@@ -58,13 +103,40 @@ rc=$?
 [ "$rc" -ne 0 ] && { echo "   pg_restore exit $rc:"; tail -3 /tmp/vg_restore_check.err; }
 echo "   restored in $(( $(date +%s) - start )) s"
 
-echo "-- row counts (restored / live) --"
+COUNTS="${DUMP}.counts"                   # "table before after" lines written by backup.sh around pg_dump
+DUMP_DAY=$(basename "$DUMP" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -n 1)
+if [ -s "$COUNTS" ]; then
+  echo "-- row counts (restored / rows at dump time, from $(basename "$COUNTS")) --"
+elif [ -n "$DUMP_DAY" ]; then
+  echo "-- row counts (restored / live), days before $DUMP_DAY only (no counts file) --"
+else
+  echo "-- row counts (restored / live) - no counts file and no date in the name: the live table may have grown since --"
+fi
 for t in $TABLES; do
-  live=$(q "$DB_URL" "SELECT count(*) FROM $t" 2>/dev/null) || { echo "   $t: not in live DB - skip"; continue; }
-  got=$(q "$SCRATCH_URL" "SELECT count(*) FROM $t" 2>/dev/null || echo "missing")
+  if [ -s "$COUNTS" ]; then
+    read -r before after <<< "$(awk -v t="$t" '$1 == t {print $2, $3}' "$COUNTS")"
+    [ -n "${before:-}" ] || { echo "   $t: not counted at dump time - skip"; continue; }
+    got=$(q "$SCRATCH_URL" "SELECT count(*) FROM $t" 2>/dev/null || echo "missing")
+    lo=$(( before < after ? before : after )); hi=$(( before > after ? before : after ))
+    printf "   %-22s %12s / %12s .. %s\n" "$t" "$got" "$lo" "$hi"
+    if [ "$got" = "missing" ]; then problems+=("$t missing"); continue; fi
+    if [ "$hi" -gt 0 ] && { [ "$got" -le 0 ] || [ "$got" -gt "$hi" ] || [ $(( got * 100 )) -lt $(( lo * 98 )) ]; }; then
+      problems+=("$t $got/$lo..$hi")
+    fi
+    continue
+  fi
+  where=""
+  [ -n "$DUMP_DAY" ] && where=" WHERE $(day_col "$t") < DATE '$DUMP_DAY'"
+  live=$(q "$DB_URL" "SELECT count(*) FROM $t$where" 2>/dev/null) || { echo "   $t: not in live DB - skip"; continue; }
+  got=$(q "$SCRATCH_URL" "SELECT count(*) FROM $t$where" 2>/dev/null || echo "missing")
   printf "   %-22s %12s / %12s\n" "$t" "$got" "$live"
   if [ "$got" = "missing" ]; then problems+=("$t missing"); continue; fi
-  if [ "$live" -gt 0 ] && { [ "$got" -le 0 ] || [ "$got" -gt "$live" ] || [ $(( got * 100 )) -lt $(( live * 98 )) ]; }; then
+  if [ -n "$DUMP_DAY" ]; then
+    # both sides cut at the same day: they should agree, up to 2% either way (old days backfilled or stale rows deleted since the dump)
+    if [ "$live" -gt 0 ] && { [ "$got" -le 0 ] || [ $(( got * 100 )) -lt $(( live * 98 )) ] || [ $(( got * 100 )) -gt $(( live * 102 )) ]; }; then
+      problems+=("$t $got/$live")
+    fi
+  elif [ "$live" -gt 0 ] && { [ "$got" -le 0 ] || [ "$got" -gt "$live" ] || [ $(( got * 100 )) -lt $(( live * 98 )) ]; }; then
     problems+=("$t $got/$live")
   fi
 done
@@ -91,7 +163,10 @@ echo "   $n checked, $bad bad"
 
 q "$DB_URL" "DROP DATABASE IF EXISTS $SCRATCH" >/dev/null 2>&1 || true
 
+[ "$DUMP" = "$PENDING" ] && rm -f "$PENDING" "$PENDING.counts"     # the parked copy has done its job (the release on GitHub stays)
+
 if [ "${#problems[@]}" -eq 0 ]; then
+  [ "$DUMP" = "$PENDING" ] && { mkdir -p "$STATE_DIR"; date +%Y-%m > "$STATE_DIR/restore_check_last"; }   # backup.sh: this month is checked
   echo "RESTORE CHECK OK"
   log_run ok "$n" "restored $(basename "$DUMP"); tables + $n raw files OK"
   exit 0

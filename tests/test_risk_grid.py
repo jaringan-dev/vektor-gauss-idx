@@ -117,7 +117,7 @@ class _Cur:
         elif "FROM price_bars b LEFT JOIN price_adj" in sql:
             self.rows = [(tk, d, 100.0, 101.0, 99.0, 100.0, 1, 1e9, 1e7, 100.0) for tk in params[1] for d in days]   # last: prev
         elif "FROM signal_components sc" in sql:
-            self.rows = [(d, tk, 5.0, 6e9) for tk in params[1] for d in days[:8]]
+            self.rows = [(d, tk, 5.0, 6e9) for tk in params[-1] for d in days[:8]]   # (since, FREEZE_SINCE, chunk)
         elif "FROM signal_log sl" in sql:
             raise AssertionError("the pattern query must not run when patterns=False")
         else:
@@ -189,7 +189,7 @@ def test_a_wide_stop_beyond_the_25_percent_cap_is_skipped_so_n_differs_between_s
         def execute(self, sql, params=None):
             super().execute(sql, params)
             if "FROM signal_components sc" in sql:
-                self.rows = [(d, tk, 9.0, 6e9) for tk in params[1] for d in [D0 + timedelta(days=i) for i in range(8)]]   # ATR 9%
+                self.rows = [(d, tk, 9.0, 6e9) for tk in params[-1] for d in [D0 + timedelta(days=i) for i in range(8)]]   # ATR 9%
 
     class WideConn(_Conn):
         def cursor(self):

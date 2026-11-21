@@ -86,6 +86,16 @@ def test_tags_today_join_the_forward_test_verdict_and_unknown_tags_survive():
     assert [h["date"] for h in v["history"]] == ["2026-11-03", "2026-10-31"]
 
 
+def test_pattern_history_names_the_sample_of_each_day_and_reads_outcome_v2():
+    raw = _raw()
+    raw["tags"] = [(date(2026, 11, 12), "MARKUP", None, True), (date(2026, 11, 3), "MARKUP", None, False)]
+    v = stockmod.build_view(raw, TRACK)
+    assert [(h["date"], h["sample"]) for h in v["history"]] == [("2026-11-12", stockmod.SAMPLE_FORWARD), ("2026-11-03", stockmod.SAMPLE_IN)]
+    src = __import__("inspect").getsource(stockmod)
+    assert "SELECT session_date, tag, ret2_h5, session_date >= %s FROM signal_log" in src
+    assert "SELECT session_date, tag, ret_h5" not in src
+
+
 def test_price_zones_and_lot_size_come_from_the_stocks_own_history_and_the_chosen_capital():
     v = stockmod.build_view(_with_zones(_raw()), TRACK, balance=100_000_000, risk_pct=0.01)
     z = v["zones"]

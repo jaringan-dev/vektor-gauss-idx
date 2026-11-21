@@ -107,7 +107,7 @@ flowchart LR
 | Recorder trade | 08:55, Sen-Jum | `scripts/record_trades.sh` → `vg record-trades` | cron VPS; melewati hari libur bursa |
 | Status pagi | 08:00 harian | `scripts/status.sh` → `vg status` | cron VPS; bisa memberi tahu bila EOD tidak jalan |
 | Backup | tiap pagi bila jatuh tempo (6 hari), lewat `status.sh`; juga Minggu di EOD | `scripts/backup.sh --if-due` | `pg_dump` + artefak mentah BARU (inkremental), dienkripsi gpg AES256, ke GitHub release (`backup-*` 8 terakhir; `artifacts-*` tidak pernah dihapus). Kunci `~/.config/vg/backup.key` (simpan salinan di luar VPS dan PC). Cek ruang disk dulu |
-| Uji restore | backup pertama tiap bulan | `scripts/restore_check.sh` | restore ke DB `vg_restore_check` + hitung baris vs live + sampel sha256 arsip; DILEWATI (exit 3, `run_log`) bila disk kurang dari 2× ukuran DB + 8 GB |
+| Uji restore | backup pertama tiap bulan; tidak pernah DIMULAI Senin-Jumat 07:00-16:45 WIB (exit 4, `run_log` 'deferred': dump diparkir di `~/.local/state/vg/`, dicek `weekly.sh` hari Minggu lewat `--pending`) | `scripts/restore_check.sh` | restore ke DB `vg_restore_check`; jumlah baris dinilai terhadap hitungan SAAT DUMP (`<dump>.counts`, ditulis `backup.sh` sebelum dan sesudah `pg_dump`), tanpa file itu kedua sisi dipotong di tanggal dump; sampel sha256 arsip; output juga ke `~/restore_check.log`. Run terakhir gagal = BAD di status (`watch.PERIODIC`). DILEWATI (exit 3) bila disk kurang |
 | Dashboard | selalu hidup | `vg-web.service` → `vg serve` di VPS | Port 8787 di belakang Caddy (`https://vektorgauss.biz.id`); kata sandi wajib (`VG_WEB_PASSWORD`); `/healthz` untuk cek |
 | Salinan ke VPS (tidak dipakai lagi) | dulu setelah EOD `done` | `scripts/sync_replica.sh` | Hanya bila `VG_REPLICA_SSH` diisi; di VPS-master tidak diisi, jadi tidak jalan. Dipertahankan untuk rollback |
 | Relay IDX rumah (satu-satunya Task PC yang tersisa) | Sen–Jum 19:00–22:30 | Task Windows `VektorGauss-Relay` → `C:\Users\NUC 11ATKC4\vg-relay\relay.ps1` (`ssh -R 127.0.0.1:1080` ke VPS) | VPS memakai `VG_IDX_PROXY=socks5h://127.0.0.1:1080` untuk 5 request IDX/hari; tunnel dibuka ulang bila putus; key khusus dibatasi `permitlisten` |
@@ -280,6 +280,10 @@ dibuka ke jaringan (`auth.py`). Pengerasan BL-33 (13 Nov 2026): `/docs`, `/redoc
   `disclosure_rules`; komentar dibuang). `compute` menulis versi + hash ke setiap baris BARU `signal_snapshot` (`ruleset_version`,
   `ruleset_hash`; insert-only). `tests/test_ruleset_frozen.py` membuat CI merah bila aturan berubah tanpa versi baru: aturan baru = TAG baru.
   Register hipotesis forward bertanggal: `FORWARD-REGISTER.md` (jam forward 2026-11-09, evaluasi paling awal ±12 Feb 2027).
+  Batch 4 (21 Nov 2026, tanpa perubahan ruleset): `risk_eval` hanya membaca sinyal sebelum `FREEZE_SINCE` (seperti research dan
+  edge-inference); `edge.load_cur` hanya in-sample (seperti `load_stats`); riwayat pola di halaman saham memakai `ret2_h5` dan menandai
+  sampel tiap hari. `sql_baca` (opsmcp) dibatasi 201 baris di sisi server; `db/vg_ro_hardening.sql` (temp_file_limit, tanpa TEMP untuk
+  PUBLIC); index CONCURRENTLY di `db/indexes_concurrent.sql` (dibangun `vg init-db` di luar transaksi).
   Amandemen di tempat (A1, 21 Nov 2026, versi 2026-11-21.1): `FORWARD_RESTARTS` = tag yang aturannya berubah; di bagian forward
   `engine.EVAL_SOURCE` hanya menghitung baris snapshot dengan versi itu atau sesudahnya. `VERDICT_RETIRED` (KSEI-* v1) = tag yang
   tetap dihitung tetapi tidak dinilai di mana pun (`EVAL_SOURCE`, `risk_eval`). Return `price_chg_5d`/`rs_ihsg_*` disesuaikan dengan
