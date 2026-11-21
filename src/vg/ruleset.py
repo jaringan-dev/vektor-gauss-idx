@@ -32,21 +32,58 @@ import re
 import tokenize
 from datetime import date
 
-RULESET_VERSION = "2026-11-12.1"
+RULESET_VERSION = "2026-11-21.1"
 
 # (version, sha256 fingerprint, date, reason). The LAST entry must equal RULESET_VERSION and fingerprint(): tests/test_ruleset_frozen.py.
 RULESET_HISTORY: tuple[tuple[str, str, str, str], ...] = (
     ("2026-11-12.1", "e8eecae4fae9a0161e71433e68ccce08e045b7c5f6b2c01ede1c50e39e7d820a", "2026-11-12",
      "Baseline recorded by BL-01: the rules of commit b7e5025 (the 11 Nov 2026 rules of e70a0ab plus BL-14: ATR skips untraded days). "
      "Snapshot rows captured before this version carry no ruleset id."),
+    ("2026-11-21.1", "cc77e07df648af68ca3a2353f5ac85049282317d41182250299370318cb2921c", "2026-11-21",
+     "Audit batch 3, an amendment in place (owner's decision 21 Nov 2026): price_chg_5d / rs_ihsg_* adjusted by IDX reference-price resets "
+     "instead of the corp_actions 'split:' notes; dormant foreign houses (ML, DB, MS, CG; CS from 11 Oct 2023) no longer padded in the "
+     "certain foreign bounds. The tags in FORWARD_RESTARTS restart their forward clock at this version."),
 )
+
+# Tags whose rule changed IN PLACE at a version (an amendment, FORWARD-REGISTER.md "Amendments", instead of the usual new tag). In
+# the forward record (signal_snapshot from engine.FREEZE_SINCE) such a tag counts only on rows stamped with that version or a later
+# one: its forward clock starts again (engine.EVAL_SOURCE). Versions compare as text ("YYYY-MM-DD.n").
+FORWARD_RESTARTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("2026-11-21.1", (
+        # read the 5-session price direction (price_chg_5d)
+        "AKUM-ASING", "DISTRIBUSI-ASING", "MARKUP", "MARKDOWN", "KSEI-KONFIRM", "KSEI-DIVERGEN", "KSEI2-KONFIRM", "KSEI2-DIVERGEN",
+        "TIKET-BESAR-AKUM", "TIKET-KECIL-MARKUP", "BROKER-ASING-AKUM", "BROKER-ASING-DIST",
+        # read the certain foreign bounds (and, for BROKER2-ASING-*, the direction too)
+        "BROKER2-ASING-AKUM", "BROKER2-ASING-DIST", "BROKER2-DOMISILI-KONFIRM", "BROKER2-DOMISILI-DIVERGEN", "FOREIGN-INST2",
+    )),
+)
+
+
+# Tags left out of every verdict (engine.EVAL_SOURCE and risk_eval read no row of them): still computed and stored, so their history does not
+# break, but no longer judged anywhere. KSEI-* v1 (audit stage 1 #3, retired 21 Nov 2026): they could read a monthly KSEI file before it was
+# published (18.5-24.9% of their rows) and jump when old shares are deposited at KSEI; the KSEI2-* tags replaced them on 7 Nov 2026.
+VERDICT_RETIRED: tuple[str, ...] = ("KSEI-INST-AKUM", "KSEI-RITEL-EXIT", "KSEI-KONFIRM", "KSEI-DIVERGEN")
+
+
+def verdict_retired_sql(column: str = "tag") -> str:
+    """SQL condition (no user input) that keeps the retired tags out of a verdict query."""
+    return f"{column} NOT IN ({', '.join(repr(t) for t in VERDICT_RETIRED)})" if VERDICT_RETIRED else "TRUE"
+
+
+def forward_restart_sql(alias: str = "ss") -> str:
+    """SQL condition (no user input) that drops forward rows of a restarted tag stamped before its restart version."""
+    parts = []
+    for version, tags in FORWARD_RESTARTS:
+        names = ", ".join(f"'{t}'" for t in tags)
+        parts.append(f"NOT ({alias}.tag IN ({names}) AND COALESCE({alias}.ruleset_version, '') < '{version}')")
+    return " AND ".join(parts) or "TRUE"
 
 # Modules whose module-level constants are part of the ruleset ("*" = all of them), and the exceptions that are not rules.
 _CONSTANT_MODULES: dict[str, tuple[str, ...] | None] = {
     "vg.engine": None,
     "vg.engine.scoring": None,
     "vg.disclosure_rules": None,
-    "vg.sources.vektorgauss": ("FOREIGN_BROKERS", "RETAIL_BROKERS"),
+    "vg.sources.vektorgauss": ("FOREIGN_BROKERS", "RETAIL_BROKERS", "FOREIGN_DORMANT_FROM"),
 }
 # Long strings (SQL text) and the like are not thresholds.
 _MAX_STR = 120
@@ -57,6 +94,7 @@ _CODE: tuple[tuple[str, tuple[str, ...] | None], ...] = (
     ("vg.engine", ("_components", "_classify", "is_wash")),
     ("vg.engine.scoring", None),
     ("vg.disclosure_rules", None),
+    ("vg.sources.vektorgauss", ("foreign_bound_cohort",)),
 )
 
 

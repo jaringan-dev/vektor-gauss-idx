@@ -284,17 +284,21 @@ _TAGS = [
             "5-day price down more than 2% and 1-week net foreign flow negative.", "flow"),
     TagInfo("KSEI-KONFIRM", "KSEI data agrees with foreign flow",
             "The monthly foreign ownership trend (KSEI) points the same way as the daily foreign flow that triggered the pattern.",
-            "Appears with AKUM-ASING when the 3-month KSEI foreign share is rising, or with DISTRIBUSI-ASING when it is falling.", "ownership"),
+            "Appears with AKUM-ASING when the 3-month KSEI foreign share is rising, or with DISTRIBUSI-ASING when it is falling.", "ownership",
+            "Old version; see KSEI2-KONFIRM. Retired from the verdict pages on 21 Nov 2026 (still recorded): it could use a KSEI monthly file before it was published."),
     TagInfo("KSEI-DIVERGEN", "KSEI data contradicts foreign flow",
             "The monthly foreign ownership trend (KSEI) points the opposite way from the daily foreign flow: worth caution.",
-            "Appears with AKUM-ASING when the 3-month KSEI foreign share is falling, or with DISTRIBUSI-ASING when it is rising.", "ownership"),
+            "Appears with AKUM-ASING when the 3-month KSEI foreign share is falling, or with DISTRIBUSI-ASING when it is rising.", "ownership",
+            "Old version; see KSEI2-DIVERGEN. Retired from the verdict pages on 21 Nov 2026 (still recorded): it could use a KSEI monthly file before it was published."),
     TagInfo("KSEI-INST-AKUM", "Local institutions raising their share", "The local institutional share rose over three months (KSEI data).",
             "Local institutional share up by more than 0.5 percentage points in 3 months.", "ownership",
             "Monthly and late data. Old version: the share is of the shares registered at KSEI, so it jumps when old paper shares "
-            "are deposited (no trading involved), and it could use a month before it was published. See KSEI2-INST-AKUM."),
+            "are deposited (no trading involved), and it could use a month before it was published. See KSEI2-INST-AKUM. "
+            "Retired from the verdict pages on 21 Nov 2026 (still recorded)."),
     TagInfo("KSEI-RITEL-EXIT", "Local retail holders shrinking", "The local individual investor share fell over three months (KSEI data).",
             "Local individual share down by more than 0.5 percentage points in 3 months.", "ownership",
-            "Monthly and late data. Old version: can fire when old shares are deposited at KSEI, with no selling. See KSEI2-RITEL-EXIT."),
+            "Monthly and late data. Old version: can fire when old shares are deposited at KSEI, with no selling. See KSEI2-RITEL-EXIT."
+            " Retired from the verdict pages on 21 Nov 2026 (still recorded): it could use a KSEI monthly file before it was published."),
     TagInfo("KSEI2-INST-AKUM", "Local institutions raising their share (checked)",
             "Same as the old version, but only from monthly files that were already published, and never across a month when a "
             "block of old shares was newly deposited at KSEI (which moves every percentage without any trading).",

@@ -65,7 +65,7 @@ def test_components_accumulation_shape():
     bars = {d: _bar(d, close=1000.0, fnet=4000.0) for d in cal}
     ihsg = {d: 100.0 for d in cal}
 
-    c = _components("BBRI", cal, bars, ihsg, splits=[])
+    c = _components("BBRI", cal, bars, ihsg)
     assert c is not None
     assert c.nff_d0 == 4000.0 * 1000.0
     assert c.nff_w1 == 5 * 4000.0 * 1000.0
@@ -93,8 +93,8 @@ def test_atr_skips_days_without_trades():
     active = {d: _bar(d, close=1000.0, fnet=100.0) for d in cal}                   # 2% high-low span every day
     # the same stock trading only every other session, the last session included
     sparse = {d: (_bar(d, close=1000.0, fnet=100.0) if (len(cal) - 1 - i) % 2 == 0 else _no_trade_bar(d)) for i, d in enumerate(cal)}
-    ca = _components("AAAA", cal, active, ihsg, splits=[])
-    cs = _components("SSSS", cal, sparse, ihsg, splits=[])
+    ca = _components("AAAA", cal, active, ihsg)
+    cs = _components("SSSS", cal, sparse, ihsg)
     assert abs(ca.atr14 - 20.0) < 1e-6
     assert abs(cs.atr14 - ca.atr14) < 1e-6          # the old code counted |0 - 1000| = 1000 for every no-trade day: an ATR near 500 here
 
@@ -104,22 +104,67 @@ def test_atr_needs_ten_traded_days_not_ten_sessions():
     ihsg = {d: 100.0 for d in cal}
     # one traded session in four: only 7 traded days fall inside the 28-session window -> no ATR rather than a made-up one
     rare = {d: (_bar(d, close=1000.0, fnet=100.0) if (len(cal) - 1 - i) % 4 == 0 else _no_trade_bar(d)) for i, d in enumerate(cal)}
-    assert _components("RARE", cal, rare, ihsg, splits=[]).atr14 is None
+    assert _components("RARE", cal, rare, ihsg).atr14 is None
 
 
-def test_components_split_adjusted_return():
-    cal = _calendar(10, date(2026, 9, 1))
-    d0, d5 = cal[-1], cal[-6]
-    bars = {d: _bar(d, close=1000.0, fnet=0.0) for d in cal}
-    # a 10:1 split with ex_date between d5 and d0 halves... no, /10 the raw price
-    for d in cal:
-        if d <= d5:
-            bars[d] = _bar(d, close=10000.0, fnet=0.0)   # pre-split price 10x
-    ex = d5 + timedelta(days=1)
-    c = _components("X", cal, bars, {d: 1.0 for d in cal}, splits=[(ex, 10.0)])
+def _split_bars(cal, ex_i, old=10000.0, new=1000.0, tier=0):
+    """Close `old` before session index `ex_i`, `new` from it on; on the ex session IDX resets the reference price `prev` to `new`."""
+    bars = {}
+    for i, d in enumerate(cal):
+        b = _bar(d, close=old if i < ex_i else new, fnet=0.0)
+        if i == ex_i:
+            b.source_tier = tier
+        bars[d] = b
+    return bars
+
+
+def test_components_return_adjusted_by_idx_reference_reset():
+    """Audit stage 1 #1: a 10:1 split with NO corp_actions note (136 of 208 resets had none; MEGA 2:1, 10 Apr 2026) is read from IDX's
+    reference price on the ex session, so the 5-day change is ~0%, not -90%."""
+    cal = _calendar(25, date(2026, 9, 1))
+    bars = _split_bars(cal, ex_i=len(cal) - 3)
+    c = _components("X", cal, bars, {d: 1.0 for d in cal})
     assert c is not None
-    # adjusted: pre-split 10000 / 10 == 1000 == today -> ~0% change, not -90%
-    assert abs(c.price_chg_5d) < 1e-6
+    assert abs(c.price_chg_5d) < 1e-9
+    assert abs(c.rs_ihsg_20d) < 1e-9
+
+
+def test_reference_reset_outside_the_window_is_not_applied():
+    cal = _calendar(25, date(2026, 9, 1))
+    bars = _split_bars(cal, ex_i=len(cal) - 8)          # 7 sessions back: inside 10d/20d, outside 5d
+    c = _components("X", cal, bars, {d: 1.0 for d in cal})
+    assert abs(c.price_chg_5d) < 1e-9                    # both closes already post-split
+    assert abs(c.rs_ihsg_10d) < 1e-9 and abs(c.rs_ihsg_20d) < 1e-9
+
+
+def test_reference_reset_on_a_fallback_bar_is_ignored():
+    """Only an IDX (Tier-0) `prev` is the exchange's reference price; a Tier-3 fallback bar's `prev` is not trusted (outcomes2 does the same)."""
+    cal = _calendar(25, date(2026, 9, 1))
+    bars = _split_bars(cal, ex_i=len(cal) - 3, tier=3)
+    c = _components("X", cal, bars, {d: 1.0 for d in cal})
+    assert abs(c.price_chg_5d - (1000.0 / 10000.0 - 1)) < 1e-9
+
+
+def test_small_reference_gap_is_a_price_move_not_a_reset():
+    """A prev within REF_JUMP (2%) of the previous close is ordinary rounding/auction noise: no adjustment."""
+    cal = _calendar(25, date(2026, 9, 1))
+    bars = {d: _bar(d, close=1000.0, fnet=0.0) for d in cal}
+    bars[cal[-1]] = _bar(cal[-1], close=1050.0, fnet=0.0)
+    bars[cal[-1]].prev = 1015.0                          # 1.5% above yesterday's close
+    c = _components("X", cal, bars, {d: 1.0 for d in cal})
+    assert abs(c.price_chg_5d - 0.05) < 1e-9
+
+
+def test_reference_reset_matches_outcomes2_day_factor():
+    """The engine and the outcome calculation must read a corporate action the same way."""
+    from vg.outcomes2 import day_factor
+
+    cal = _calendar(25, date(2026, 9, 1))
+    bars = _split_bars(cal, ex_i=len(cal) - 2, old=5050.0, new=2950.0)
+    bars[cal[-2]].prev = 2525.0                          # MEGA-like 2:1: reference 5050 / 2
+    c = _components("X", cal, bars, {d: 1.0 for d in cal})
+    f = day_factor(2525.0, 5050.0)
+    assert abs(c.price_chg_5d - (2950.0 / (5050.0 * f) - 1)) < 1e-9
 
 
 def test_bar_avg_ticket():
@@ -139,7 +184,7 @@ def test_components_phase125_fields():
                        frequency=freq, tradable_shares=100_000.0, listed_shares=125_000.0)
     bars[d0] = _bar(d0, 1000.0, fnet=1000.0, volume=1_000_000, value=1e9,
                     frequency=200, tradable_shares=100_000.0, listed_shares=125_000.0)
-    c = _components("X", cal, bars, {d: 1.0 for d in cal}, splits=[])
+    c = _components("X", cal, bars, {d: 1.0 for d in cal})
     assert c is not None
     assert abs(c.avg_ticket - 1e9 / 200) < 1e-6           # 5M today
     assert c.avg_ticket_z is not None and c.avg_ticket_z > TICKET_Z_HIGH

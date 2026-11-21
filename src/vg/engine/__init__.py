@@ -9,8 +9,8 @@ Design choices:
 - NFF (net foreign flow) is computed in IDR = foreign_net_shares * VWAP. This is
   split-robust (share count x10, VWAP /10 cancel), so the rolling sums need no
   corporate-action adjustment.
-- Price returns / RS DO need adjustment: split-adjusted closes via
-  corp_actions(type='share_count_change') rows whose note starts 'split:'.
+- Price returns / RS DO need adjustment: closes rescaled by IDX's reference-price
+  resets (Tier-0 `prev` vs the previous close; `_components.ref_factor`).
 - Foreign buy/sell coverage (all-boards vs regular-only) is UNVERIFIED
   (PRINSIP-DATA §A). High negotiated-board days are flagged CROSSING-TINGGI
   rather than netted out.
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import pairwise
 from decimal import Decimal
 
 import psycopg
@@ -27,7 +28,7 @@ import psycopg
 from .. import ruleset
 from ..broker_bounds import cohort_net_bounds
 from ..db import connect, upsert_many
-from ..sources.vektorgauss import FOREIGN_BROKERS, is_retail
+from ..sources.vektorgauss import foreign_bound_cohort, is_retail
 from .scoring import TickerScore, score_ticker
 
 # -- tunables (all guesses — the forward test decides) -----------------------
@@ -61,16 +62,19 @@ V2_TAGS = frozenset({"KSEI2-INST-AKUM", "KSEI2-RITEL-EXIT", "KSEI2-KONFIRM", "KS
 V2_TAGS_SINCE = FREEZE_SINCE
 # The rows every evaluation reads (eval_tags, tag_monthly_edge, the pattern page, the expectancy panel): one definition, so
 # the numbers cannot disagree. Columns: session_date, ticker, tag, ret2_h1/h3/h5/h10 (outcome v2), ret_h5 (v1, comparison).
-# The date literal comes from the constant above, never from input.
+# The date literal comes from the constant above, never from input. A tag amended in place (ruleset.FORWARD_RESTARTS) counts in the
+# forward part only from rows stamped with its restart version; a retired tag (ruleset.VERDICT_RETIRED) is in neither part.
 EVAL_SOURCE = f"""(
     SELECT session_date, ticker, tag, ret2_h1, ret2_h3, ret2_h5, ret2_h10, ret_h5
-    FROM signal_log WHERE session_date < DATE '{FREEZE_SINCE.isoformat()}'
+    FROM signal_log WHERE session_date < DATE '{FREEZE_SINCE.isoformat()}' AND {ruleset.verdict_retired_sql("tag")}
     UNION ALL
     SELECT ss.session_date, ss.ticker, ss.tag, ss.ret2_h1, ss.ret2_h3, ss.ret2_h5, ss.ret2_h10, sl.ret_h5
     FROM signal_snapshot ss
     LEFT JOIN signal_log sl USING (session_date, ticker, tag)
     WHERE ss.session_date >= DATE '{FREEZE_SINCE.isoformat()}'
       AND ss.captured_at <= ((ss.session_date + 1)::timestamp + interval '8 hours') AT TIME ZONE 'Asia/Jakarta'
+      AND {ruleset.forward_restart_sql("ss")}
+      AND {ruleset.verdict_retired_sql("ss.tag")}
 )"""
 
 # Phase 1.25 tunables (guesses — the forward test decides)
@@ -124,6 +128,7 @@ class _Bar:
     offer_volume: float | None = None
     tradable_shares: float | None = None
     listed_shares: float | None = None
+    source_tier: int = 0          # 0 = IDX/KSEI; only a Tier-0 `prev` is IDX's reference price (see _components.ref_factor)
 
     @property
     def avg_ticket(self) -> float | None:
@@ -358,14 +363,14 @@ def _bars(cur: psycopg.Cursor, ticker: str, cal: list[date]) -> dict[date, _Bar]
         """
         SELECT session_date, close, prev, high, low, volume, value,
                foreign_buy_vol, foreign_sell_vol, nonreg_value,
-               frequency, bid_volume, offer_volume, tradable_shares, listed_shares
+               frequency, bid_volume, offer_volume, tradable_shares, listed_shares, source_tier
         FROM price_bars
         WHERE ticker = %s AND session_date = ANY(%s)
         """,
         (ticker, cal),
     )
     out: dict[date, _Bar] = {}
-    for d, c, p, hi, lo, vol, val, fb, fs, nrv, freq, bv, ov, tsh, lsh in cur.fetchall():
+    for d, c, p, hi, lo, vol, val, fb, fs, nrv, freq, bv, ov, tsh, lsh, tier in cur.fetchall():
         def f(x):
             return float(x) if x is not None else None
 
@@ -373,7 +378,7 @@ def _bars(cur: psycopg.Cursor, ticker: str, cal: list[date]) -> dict[date, _Bar]
             d=d, close=f(c), prev=f(p), high=f(hi), low=f(lo), volume=f(vol),
             value=f(val), fbuy=f(fb), fsell=f(fs), nonreg_value=f(nrv),
             frequency=f(freq), bid_volume=f(bv), offer_volume=f(ov),
-            tradable_shares=f(tsh), listed_shares=f(lsh),
+            tradable_shares=f(tsh), listed_shares=f(lsh), source_tier=int(tier) if tier is not None else 0,
         )
     return out
 
@@ -609,8 +614,9 @@ def _broker_metrics(cur: psycopg.Cursor, ticker: str, cal: list[date]) -> _Broke
             (ticker, d0),
         )
         levels = cur.fetchall()
+        seen = {r[0] for r in rows} | {lv[1] for lv in levels}
         bnd = cohort_net_bounds(
-            [(r[0], r[3], r[5]) for r in rows], levels, FOREIGN_BROKERS) if levels else None
+            [(r[0], r[3], r[5]) for r in rows], levels, foreign_bound_cohort(d0, seen)) if levels else None
         if bnd is not None:
             snap.foreign_net_lo, snap.foreign_net_hi = bnd.lo, bnd.hi
 
@@ -651,7 +657,6 @@ def _components(
     cal: list[date],
     bars: dict[date, _Bar],
     ihsg: dict[date, float],
-    splits: list[tuple[date, float]],
     share_change_in_window: bool = False,
 ) -> Components | None:
     d0 = cal[-1]
@@ -711,13 +716,25 @@ def _components(
         if c.nonreg_ratio > NONREG_HIGH:
             c.data_flags.append("CROSSING-TINGGI")
 
-    # split-adjusted returns
+    # Returns adjusted for corporate actions by IDX's own reference price (audit stage 1 #1, ruleset 2026-11-21.1). On the session a split,
+    # reverse split, bonus or rights issue takes effect, IDX resets the reference price `prev` away from the previous close; the product of
+    # those resets after cal[-1-k] up to d0 rescales the old close (the same rule as outcomes2.day_factor, Tier-0 bars only, whose `prev` is
+    # IDX's). The old 'split:' notes in corp_actions missed 136 of 208 resets (MEGA 2:1 on 10 Apr 2026: price_chg_5d -0.50, a false MARKDOWN)
+    # and 64 of them were private placements. No dividend factor: a cash dividend is not a reference reset, as before.
+    def ref_factor(k: int) -> float:
+        seq = [b for b in (bars.get(d) for d in cal[len(cal) - 1 - k:]) if b is not None]
+        f = 1.0
+        for pb, b in pairwise(seq):
+            if (b.source_tier == 0 and b.prev and pb.close and b.prev > 0 and pb.close > 0
+                    and abs(b.prev / pb.close - 1) > REF_JUMP):
+                f *= b.prev / pb.close
+        return f
+
     def adj_ret(k: int) -> float | None:
         bk = back(k)
-        if bk is None or bk.close is None or not b0.close:
+        if bk is None or not bk.close or not b0.close:
             return None
-        adj = bk.close / _split_factor(splits, bk.d, d0)
-        return (b0.close / adj) - 1 if adj else None
+        return b0.close / (bk.close * ref_factor(k)) - 1
 
     def ihsg_ret(k: int) -> float | None:
         dk = cal[-1 - k] if len(cal) > k else None
@@ -1029,8 +1046,8 @@ def compute_day(session_date: date) -> ComputeSummary:
         log_rows: list[tuple] = []
         for t in tickers:
             bars = _bars(cur, t, cal)
-            splits, changed = _share_changes(cur, t, cal[0], session_date)
-            c = _components(t, cal, bars, ihsg, splits, changed)
+            _splits, changed = _share_changes(cur, t, cal[0], session_date)
+            c = _components(t, cal, bars, ihsg, changed)
             if c is None:
                 continue
             snap = _ksei_metrics(cur, t, session_date)

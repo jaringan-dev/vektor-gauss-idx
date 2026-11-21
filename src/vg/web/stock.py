@@ -14,7 +14,7 @@ from .. import broker_bounds, risk, zones
 from ..disclosure_rules import non_market_reason
 from ..engine import BPI_HIGH, WASH_OVERLAP_MIN
 from ..engine.scoring import SCORING_COLUMNS
-from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS
+from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS, foreign_bound_cohort
 from . import bpi_window, brokermap, charts, edge, fmt, live_scores
 from .fmt import corp_detail  # noqa: F401  (also imported from here by the tests)
 from .glossary import plain_tag, quad_key, quad_word
@@ -511,7 +511,8 @@ def group_series(raw: dict) -> dict | None:
             if sig == prev_sig:
                 out["hidden"] += 1
             else:
-                res = broker_bounds.group_net_bounds(rows, lv, FOREIGN_BROKERS, RETAIL_BROKERS)
+                cohort = foreign_bound_cohort(d, {r[0] for r in rows} | {x[1] for x in lv})
+                res = broker_bounds.group_net_bounds(rows, lv, cohort, RETAIL_BROKERS)
                 floor = broker_bounds.roundtrip_floor(rows, lv)
             prev_sig = sig
         for name in ("foreign", "retail", "other"):

@@ -82,6 +82,20 @@ FOREIGN_BROKERS: frozenset[str] = frozenset({
     "AI",   # UOB Kay Hian Sekuritas (SG) — confirmed "KAY HIAN SEKURITAS" in feed
     "DP",   # DBS Vickers Sekuritas Indonesia (SG)
 })
+
+# Foreign houses that no longer trade, and the first session they count as gone (audit stage 2 #5, ruleset 2026-11-21.1). A code
+# here stays in FOREIGN_BROKERS (`side_flag` 'F' whenever it does show up), but from this date the certain broker bounds stop
+# padding it as an UNSEEN cohort member worth [0, ladder cut-off] on each side. Checked on production 21 Nov 2026: ML, DB, MS and
+# CG never appear in broker_levels or broker_flows_full (data from 2 Jan 2023); CS last appears 22 Sep 2023 in the ladder and
+# 10 Oct 2023 in the full table (merged into UBS). Padding them added 1.69% of day value to the 3.17% average width of the foreign
+# interval. A dormant code that is seen on a day (broker_flows still has CS on SRIL and MS on TRAM, 15 Oct 2026) is counted.
+FOREIGN_DORMANT_FROM: tuple[tuple[str, date], ...] = (
+    ("CG", date(2023, 1, 2)),
+    ("CS", date(2023, 10, 11)),
+    ("DB", date(2023, 1, 2)),
+    ("ML", date(2023, 1, 2)),
+    ("MS", date(2023, 1, 2)),
+)
 # ---------------------------------------------------------------------------
 
 # STATIC broker -> cohort map. Codes here are treated as RETAIL-dominated order
@@ -104,6 +118,13 @@ RETAIL_BROKERS: frozenset[str] = frozenset({
 
 def is_retail(broker_code: str) -> bool:
     return broker_code.upper() in RETAIL_BROKERS
+
+
+def foreign_bound_cohort(day: date, seen=()) -> frozenset[str]:
+    """The foreign cohort for the certain broker bounds on `day`: FOREIGN_BROKERS without the houses dormant by then
+    (FOREIGN_DORMANT_FROM), plus any of those that appear in `seen` (the broker codes in that day's rows)."""
+    dormant = {code for code, since in FOREIGN_DORMANT_FROM if day >= since}
+    return (FOREIGN_BROKERS - dormant) | (FOREIGN_BROKERS & set(seen))
 
 
 _PATH = "/api/broker-summary/{ticker}"

@@ -280,6 +280,11 @@ dibuka ke jaringan (`auth.py`). Pengerasan BL-33 (13 Nov 2026): `/docs`, `/redoc
   `disclosure_rules`; komentar dibuang). `compute` menulis versi + hash ke setiap baris BARU `signal_snapshot` (`ruleset_version`,
   `ruleset_hash`; insert-only). `tests/test_ruleset_frozen.py` membuat CI merah bila aturan berubah tanpa versi baru: aturan baru = TAG baru.
   Register hipotesis forward bertanggal: `FORWARD-REGISTER.md` (jam forward 2026-11-09, evaluasi paling awal ±12 Feb 2027).
+  Amandemen di tempat (A1, 21 Nov 2026, versi 2026-11-21.1): `FORWARD_RESTARTS` = tag yang aturannya berubah; di bagian forward
+  `engine.EVAL_SOURCE` hanya menghitung baris snapshot dengan versi itu atau sesudahnya. `VERDICT_RETIRED` (KSEI-* v1) = tag yang
+  tetap dihitung tetapi tidak dinilai di mana pun (`EVAL_SOURCE`, `risk_eval`). Return `price_chg_5d`/`rs_ihsg_*` disesuaikan dengan
+  reset harga acuan IDX (`_components.ref_factor`, sama dengan `outcomes2.day_factor`); bounds asing memakai
+  `sources.vektorgauss.foreign_bound_cohort(hari, kode terlihat)` yang membuang broker dorman (`FOREIGN_DORMANT_FROM`).
 - `audit.py` (`vg audit-data`): audit integritas data (read-only, dari audit 2026-11-07): hari aksi korporasi yang belum disesuaikan
   (dideteksi dari harga acuan `prev` IDX), "split" yang tidak dihargai BEI, kolom free float, lompatan basis scripless KSEI, salinan tabel
   broker, kesegaran `adj_factor`, return 5 hari ekstrem, kewajaran bar harga, ukuran broker sepihak. Exit 1 bila ada temuan BAD.

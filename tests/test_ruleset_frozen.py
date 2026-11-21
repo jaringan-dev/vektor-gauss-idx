@@ -3,6 +3,8 @@
 If `test_the_registered_fingerprint_is_the_current_one` fails, a threshold, a window or the code that produces tags changed. The forward test
 (FORWARD-REGISTER.md) is only valid if the rules do not move underneath it. Do NOT just paste the new fingerprint in. A new rule is a NEW TAG
 with its own start date; then bump RULESET_VERSION, append a line to RULESET_HISTORY (date + reason) and describe it in FORWARD-REGISTER.md.
+The only other way is an amendment in place that the owner approves in writing (FORWARD-REGISTER.md A1, 21 Nov 2026): the changed tags then
+go into ruleset.FORWARD_RESTARTS and their forward clock starts again at the new version.
 """
 
 from __future__ import annotations

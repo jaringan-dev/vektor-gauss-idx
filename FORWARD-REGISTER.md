@@ -5,7 +5,7 @@
 | Ditulis | **2026-11-12** (WIB), di `main` setelah `b7e5025` |
 | Status | **Terdaftar sebagai draf teknis**. Butir bertanda **[DRAF]** ditetapkan oleh Claude pada hari penulisan dan boleh diamandemen sampai evaluasi forward PERTAMA, hanya lewat bagian "Amandemen" dengan tanggal dan alasan. Setelah evaluasi pertama dijalankan, tidak ada yang boleh diubah. Disarankan ditinjau reviewer kedua (D22) sebelum evaluasi pertama |
 | Jam forward | mulai **2026-11-09** (`engine.FREEZE_SINCE`) |
-| Id aturan | `RULESET_VERSION = 2026-11-12.1`, sidik jari sha256 `e8eecae4fae9a0161e71433e68ccce08e045b7c5f6b2c01ede1c50e39e7d820a` (`src/vg/ruleset.py`; dijaga oleh `tests/test_ruleset_frozen.py` di CI) |
+| Id aturan | `RULESET_VERSION = 2026-11-21.1`, sidik jari sha256 `cc77e07df648af68ca3a2353f5ac85049282317d41182250299370318cb2921c` (`src/vg/ruleset.py`; dijaga oleh `tests/test_ruleset_frozen.py` di CI). Versi sebelumnya: `2026-11-12.1` (`e8eecae4fae9a0161e71433e68ccce08e045b7c5f6b2c01ede1c50e39e7d820a`); lihat Amandemen A1 |
 | Dasar | Register pra-registrasi Fase 4 audit (`EVIDENCE/p04_HYPOTHESIS_REGISTER.md`, sha256 `6f353dcd5811de0e…`, 2026-11-11 08:30) dan hasilnya (`PHASE_04`) |
 
 ## 0. Yang harus jujur dinyatakan di muka
@@ -18,14 +18,14 @@
 ## 1. Yang dibekukan
 
 Aturan = semua ambang, jendela, dan kode penentu tag yang tercakup sidik jari `ruleset.fingerprint()` (konstanta `vg.engine`, `vg.engine.scoring`, `vg.disclosure_rules`, himpunan broker asing/ritel, dan teks `engine._components`, `engine._classify`, `engine.is_wash`, seluruh `engine/scoring.py` dan `disclosure_rules.py`; komentar dibuang). Tidak tercakup: sumber data, perhitungan hasil (return), dashboard.
-**Cara mengubah aturan (satu-satunya):** aturan baru = **tag baru** dengan tanggal mulai sendiri; naikkan `RULESET_VERSION`, tambahkan satu baris `RULESET_HISTORY`, catat di "Amandemen". Mengubah tag yang sudah ada di catatan forward tidak diizinkan. Baris `signal_snapshot` tidak pernah ditimpa; `compute` mengisi `ruleset_version` dan `ruleset_hash` pada baris baru.
+**Cara mengubah aturan (satu-satunya):** aturan baru = **tag baru** dengan tanggal mulai sendiri; naikkan `RULESET_VERSION`, tambahkan satu baris `RULESET_HISTORY`, catat di "Amandemen". Mengubah tag yang sudah ada di catatan forward tidak diizinkan, kecuali lewat amandemen tertulis yang disetujui pemilik; tag yang diubah di tempat **memulai ulang jam forward-nya** pada versi itu (`ruleset.FORWARD_RESTARTS`, lihat A1). Baris `signal_snapshot` tidak pernah ditimpa; `compute` mengisi `ruleset_version` dan `ruleset_hash` pada baris baru.
 
 ## 2. Hipotesis (keluarga 17 tag, sama dengan Fase 4)
 
 Untuk tiap tag *i*: **H0**: rata-rata return 5 sesi (`r5` v2) saham bertag sama dengan rata-rata saham pembanding pada hari yang sama (edge = 0). **H1**: edge ≠ 0 (dua sisi). **Uji ekonomi** (hanya arah beli): batas bawah selang 95% edge > rata-rata biaya skenario B.
 
 `AKUM-ASING`, `DISTRIBUSI-ASING`, `MARKUP`, `MARKDOWN`, `FLOAT-ASING-PADAT`, `TIKET-BESAR-AKUM`, `TIKET-KECIL-MARKUP`, `CROSSING-TINGGI`, `KSEI2-INST-AKUM`, `KSEI2-RITEL-EXIT`, `BROKER2-ASING-AKUM`, `BROKER2-DOMISILI-KONFIRM`, `FOREIGN-INST2`, `DOM-RETAIL2`, `AKUM-NETRAL-WASH`, `BANDAR-CANDIDATE`, `INSIDER2-AKUM`.
-**Di luar keluarga (hanya lampiran eksploratif; ukuran sudah dinyatakan cacat, BL-04):** `KSEI-INST-AKUM`, `KSEI-RITEL-EXIT`, `BROKER-ASING-AKUM`, `FOREIGN-INST`, `DOM-RETAIL`, `INSIDER-AKUM`. Tag dihentikan tetap dihitung dan disimpan supaya riwayat forward tidak putus.
+**Di luar keluarga (hanya lampiran eksploratif; ukuran sudah dinyatakan cacat, BL-04):** `KSEI-INST-AKUM`, `KSEI-RITEL-EXIT`, `BROKER-ASING-AKUM`, `FOREIGN-INST`, `DOM-RETAIL`, `INSIDER-AKUM`. Tag dihentikan tetap dihitung dan disimpan supaya riwayat forward tidak putus. Sejak A1 (21 Nov 2026) `KSEI-INST-AKUM`, `KSEI-RITEL-EXIT`, `KSEI-KONFIRM`, dan `KSEI-DIVERGEN` tidak dinilai sama sekali (`ruleset.VERDICT_RETIRED`), juga tidak di lampiran.
 
 ## 3. Sampel, universe, hasil
 
@@ -72,4 +72,18 @@ Edge negatif yang konsisten dicatat sebagai "informasi untuk menghindari", bukan
 
 ## Amandemen
 
-(belum ada)
+### A1 — 2026-11-21: audit batch 3, `RULESET_VERSION` 2026-11-12.1 → 2026-11-21.1
+
+**Keputusan pemilik (21 Nov 2026):** perbaikan dilakukan **di tempat** (bukan tag baru), dan tag yang aturannya berubah memulai ulang jam forward. Ini menyimpang dari aturan §1 "aturan baru = tag baru"; alasannya: perubahan menyentuh `price_chg_5d`, yang dibaca 14 tag sekaligus, sehingga tag baru berarti menggandakan lebih dari separuh keluarga, sementara catatan forward baru berumur 2 minggu dan evaluasi pertama paling awal ±12 Feb 2027. Belum ada hasil forward yang dilihat sebelum keputusan ini.
+
+Sidik jari baru: `cc77e07df648af68ca3a2353f5ac85049282317d41182250299370318cb2921c`.
+
+1. **Return 5/10/20 sesi disesuaikan dengan reset harga acuan IDX** (audit tahap 1 #1). `engine._components` dulu membagi harga lama dengan catatan `split:` di `corp_actions`, yang tidak menutup 136 dari 208 reset harga acuan (contoh MEGA, split 2:1 tanpa catatan pada 10 Apr 2026: `price_chg_5d` −0,50 dan MARKDOWN palsu 13–17 Apr), dan 64 catatannya ternyata private placement. Sekarang faktornya = hasil kali `prev / close kemarin` pada sesi Tier-0 yang selisihnya > `REF_JUMP` (2%), aturan yang sama dengan `outcomes2.day_factor`. Dampak ke catatan forward s.d. 20 Nov: **0 baris** (sejak 2 Nov hanya ada satu reset, PPGL 3 Nov, tanpa tag).
+2. **Broker asing yang sudah tidak aktif tidak lagi diberi rentang di bounds asing** (audit tahap 2 #5). ML, DB, MS, CG (tidak pernah terlihat di ladder maupun tabel lengkap sejak data mulai 2 Jan 2023) dan CS (terakhir 10 Okt 2023) dulu dianggap bernilai [0, cut-off] di kedua sisi setiap hari, yang menambah rata-rata 1,69% nilai transaksi pada lebar interval asing 3,17%. Mulai versi ini mereka keluar dari kohort bounds sejak tanggal di `FOREIGN_DORMANT_FROM`, kecuali bila muncul di data hari itu; `side_flag` tidak berubah. In-sample: saham-hari yang lolos ambang 5% naik dari 1.585 ke 1.691.
+3. **Jam forward diulang** untuk tag berikut: di bagian forward (`signal_snapshot`) tag itu hanya dihitung dari baris dengan `ruleset_version` ≥ 2026-11-21.1 (`engine.EVAL_SOURCE`). Baris lama tetap tersimpan, tidak dihapus.
+   - membaca arah harga 5 sesi: `AKUM-ASING`, `DISTRIBUSI-ASING`, `MARKUP`, `MARKDOWN`, `KSEI-KONFIRM`, `KSEI-DIVERGEN`, `KSEI2-KONFIRM`, `KSEI2-DIVERGEN`, `TIKET-BESAR-AKUM`, `TIKET-KECIL-MARKUP`, `BROKER-ASING-AKUM`, `BROKER-ASING-DIST`;
+   - membaca bounds asing: `BROKER2-ASING-AKUM`, `BROKER2-ASING-DIST`, `BROKER2-DOMISILI-KONFIRM`, `BROKER2-DOMISILI-DIVERGEN`, `FOREIGN-INST2`.
+
+   Tidak terdampak: `FLOAT-ASING-PADAT`, `CROSSING-TINGGI`, `KSEI2-INST-AKUM`, `KSEI2-RITEL-EXIT`, `DOM-RETAIL2`, `AKUM-NETRAL-WASH`, `BANDAR-CANDIDATE`, `INSIDER2-AKUM`, dan tag di luar keluarga yang tidak disebut di atas. Konsekuensi: untuk 9 dari 17 tag keluarga (`AKUM-ASING`, `DISTRIBUSI-ASING`, `MARKUP`, `MARKDOWN`, `TIKET-BESAR-AKUM`, `TIKET-KECIL-MARKUP`, `BROKER2-ASING-AKUM`, `BROKER2-DOMISILI-KONFIRM`, `FOREIGN-INST2`), sampel minimum §5 (≥300 sinyal, ≥60 hari bersinyal) dihitung mulai tanggal deploy versi ini, sehingga evaluasi pertama tag-tag itu bergeser ±2 minggu.
+4. **KSEI-* v1 dipensiunkan dari semua verdict** (audit tahap 1 #3): `KSEI-INST-AKUM`, `KSEI-RITEL-EXIT`, `KSEI-KONFIRM`, `KSEI-DIVERGEN` bisa membaca file bulanan KSEI sebelum file itu terbit (18,5–24,9% barisnya) dan melonjak saat saham lama disetor ke KSEI. Penggantinya, KSEI2-*, berjalan sejak 7 Nov 2026. Tag v1 tetap dihitung dan disimpan; `EVAL_SOURCE` dan `risk_eval` tidak membacanya lagi (`ruleset.VERDICT_RETIRED`).
+5. **Riwayat sebelum freeze** (in-sample) akan dihitung ulang dengan aturan baru setelah deploy, dengan izin pemilik (`compute` sesi pra-freeze yang tidak menulis `signal_snapshot`, lalu `backfill-outcomes`, `backfill-outcomes2 --all`, `flag-signals`, dan snapshot riset), sehingga riwayat dan forward memakai definisi yang sama.

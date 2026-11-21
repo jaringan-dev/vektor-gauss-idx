@@ -35,7 +35,7 @@ def _run_compute(monkeypatch, day):
         "_calendar": lambda cur, sd, n: [sd], "_ihsg_series": lambda cur, cal: {}, "_disclosure_counts": lambda cur, sd, cal: {},
         "_disclosure_direction": lambda cur, sd: {}, "_tickers_on": lambda cur, sd: ["AAAA"], "_bars": lambda cur, t, cal: {},
         "_share_changes": lambda cur, t, lo, hi: ([], False),
-        "_components": lambda t, cal, bars, ihsg, sp, ch: Components(ticker=t, close=100.0),
+        "_components": lambda t, cal, bars, ihsg, ch: Components(ticker=t, close=100.0),
         "_ksei_metrics": lambda cur, t, sd: engine._KseiSnap(), "_ksei_metrics2": lambda cur, t, sd: ("nodata", None, None),
         "_broker_metrics": lambda cur, t, cal: engine._BrokerSnap(),
         "_classify": lambda c: ["MARKUP", "FOREIGN-INST2", "KSEI2-INST-AKUM"],

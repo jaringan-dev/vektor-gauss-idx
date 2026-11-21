@@ -157,7 +157,7 @@ def test_compute_day_stores_scores_and_logs_the_wash_tag_as_probation(monkeypatc
     monkeypatch.setattr(engine, "_tickers_on", lambda cur, sd: ["AAAA", "BBBB"])
     monkeypatch.setattr(engine, "_bars", lambda cur, t, cal: {})
     monkeypatch.setattr(engine, "_share_changes", lambda cur, t, lo, hi: ([], False))
-    monkeypatch.setattr(engine, "_components", lambda t, cal, bars, ihsg, splits, ch: Components(ticker=t, close=100.0))
+    monkeypatch.setattr(engine, "_components", lambda t, cal, bars, ihsg, ch: Components(ticker=t, close=100.0))
     monkeypatch.setattr(engine, "_ksei_metrics", lambda cur, t, sd: engine._KseiSnap())
     monkeypatch.setattr(engine, "_broker_metrics", lambda cur, t, cal: engine._BrokerSnap(has_d0=(t == "AAAA")))
 

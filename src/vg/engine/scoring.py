@@ -36,7 +36,7 @@ from typing import Literal
 import psycopg
 
 from ..broker_bounds import group_net_bounds
-from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS
+from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS, foreign_bound_cohort
 
 # The signal_components columns that hold these measures (db/schema.sql). One list, used by the dashboard query and the
 # post-EOD reminder; tests pin it to the schema and to the engine's column list.
@@ -326,8 +326,10 @@ def score_ticker(cur: psycopg.Cursor, ticker: str, session_date: date) -> Ticker
             [(c, v) for s, c, v in levels if s == "B"], [(c, v) for s, c, v in levels if s == "S"], day_value)
         if out.bandar is None:
             out.missing["bandar"] = "ladder incomplete or inconsistent with price_bars.value"
+        seen = {f[0] for f in flows} | {lv[1] for lv in levels}
         out.divergence = retail_divergence(
-            [(c, b, s) for c, b, s, _n in flows], levels, day_value)
+            [(c, b, s) for c, b, s, _n in flows], levels, day_value,
+            institutions=foreign_bound_cohort(session_date, seen) - RETAIL_BROKERS)
         if out.divergence is None:
             out.missing["divergence"] = "no certain bounds available"
 

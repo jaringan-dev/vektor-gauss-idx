@@ -33,7 +33,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
-from . import research, risk
+from . import research, risk, ruleset
 
 HORIZON = 10                  # trading days a trade may stay open
 ROUND_TRIP_COST = 0.017       # same assumption as the forward-test gate (web/status.py)
@@ -490,7 +490,8 @@ def _iter_inputs(since, with_baseline, cost_mode, entry_mode, batch, horizon, pa
                     "SELECT sl.session_date, sl.ticker, sl.tag, sc.atr14, pb.value FROM signal_log sl "
                     "JOIN signal_components sc ON sc.session_date = sl.session_date AND sc.ticker = sl.ticker "
                     "JOIN price_bars pb ON pb.session_date = sl.session_date AND pb.ticker = sl.ticker "
-                    "WHERE sl.session_date >= %s AND sl.ticker = ANY(%s) AND sc.atr14 IS NOT NULL", (since, chunk))
+                    f"WHERE sl.session_date >= %s AND sl.ticker = ANY(%s) AND sc.atr14 IS NOT NULL AND {ruleset.verdict_retired_sql('sl.tag')}",
+                    (since, chunk))
                 raw = [(d, tk, tag, float(atr), float(val or 0)) for d, tk, tag, atr, val in cur.fetchall()]
             if with_baseline:
                 cur.execute(
