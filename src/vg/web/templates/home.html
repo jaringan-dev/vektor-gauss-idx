@@ -213,6 +213,9 @@
       </div>
       {% if p.view == 'uptrend' %}<p class="note" role="status">{{ chips | selectattr('label', 'equalto', 'Uptrend with accumulation signs') | map(attribute='title') | first }}
         {% if v.uptrend_error %}The uptrend flags could not be read ({{ v.uptrend_error }}), so this list is empty; the rest of the page is unaffected.{% endif %}</p>{% endif %}
+      {% if v.sample %}<p class="note" role="status"><span class="badge {{ 'probation' if v.sample.key == 'forward' else 'warn-pill' }}" title="{{ v.sample.text }}">{{ v.sample.word }}</span>
+        Session {{ v.session_date }}. {{ v.sample.text }}</p>{% endif %}
+      {% if p.view == 'fbound' %}<p class="note" role="status">{{ v.n_fbound }} stock{{ '' if v.n_fbound == 1 else 's' }} where even the lower bound of the foreign houses' net is a net buy and the interval is at most {{ v.foreign_narrow }} of the day's traded value wide. It describes this session's flow; it has not been tested as a signal.</p>{% endif %}
       <p class="note">
         {% if pg.total %}Showing {{ pg.start + 1 }}–{{ pg.end }} of {{ pg.total }}{% if filtered %} (filtered from {{ v.n_rows }}){% endif %}.{% else %}No stock matches these filters.{% endif %}
         <span aria-hidden="true">★</span> = on your watchlist · <span aria-hidden="true">📌</span> = currently held.
@@ -230,6 +233,8 @@
             {{ sh('evidence', 'Evidence') }}
             {{ sh('overlap', 'Same houses', 'overlap3') }}
             {% if v.show_aggr %}{{ sh('aggr', 'Aggressor ratio', 'aggressor') }}{% endif %}
+            {{ sh('fbound', 'Foreign net (bounds)') }}
+            {{ sh('cost', 'Est. cost') }}
             {{ sh('signals', 'Signals', none, true) }}
           </tr>
         </thead>
@@ -252,6 +257,10 @@
               <span class="split-t">{{ r.haka.haka }}% / {{ r.haka.haki }}%</span>{% else %}N/A{% endif -%}
             </td>
             {% endif %}
+            <td role="cell" data-label="Foreign net (bounds)" class="fbound {{ r.fb.c if r.fb else 'na' }}"{% if r.fb %} title="{{ r.fb.title }}"{% endif %}>
+              {%- if r.fb %}{{ r.fb.t }}{% if r.fb_certain %} <span class="badge acc5" title="Lower bound above zero, interval narrow">certain</span>{% elif r.fb.narrow %} <span class="sub">narrow</span>{% endif %}{% else %}N/A{% endif -%}
+            </td>
+            <td role="cell" data-label="Est. cost" class="cost{{ ' warnfg' if r.cost.warn else '' }}" title="{{ r.cost.title }}">{{ r.cost.t }}{% if not r.liquid %} <span class="sub muted">illiquid</span>{% endif %}</td>
             <td role="cell" data-label="Signals" class="wrap">
               {#- Plain words, code in the tooltip. Not green: green is the "passed the forward test" colour, and no pattern has. Accumulation patterns come first. -#}
               {%- if r.wash %}<a class="badge wash" href="/pattern/AKUM-NETRAL-WASH" data-term="tag:AKUM-NETRAL-WASH" title="AKUM-NETRAL-WASH">{{ plain_tag('AKUM-NETRAL-WASH') }}</a> {% endif -%}
@@ -270,6 +279,12 @@
         {% if pg_next %}<a class="fchip" href="{{ pg_next }}" rel="next">Next →</a>{% else %}<span class="fchip off">Next →</span>{% endif %}
       </nav>
       {% endif %}
+      <p class="wide-note">
+        <b>Foreign net (bounds)</b>: the foreign houses' net as a share of the day's traded value; only the top 25 houses a side are stored, so it is an
+        interval, "certain" when even its lower bound is a net buy and it is at most {{ v.foreign_narrow }} wide.
+        <b>Est. cost</b>: one round trip (buy, then sell) of a {{ v.cost_order }} order by the cost model every edge verdict uses (commission and tax,
+        one tick, market impact); an estimate, not an order-book quote. Hover a cell for the breakdown.
+      </p>
       <p class="wide-note">
         <a class="t" href="/guide#bpi" data-term="bpi">BPI</a> compares how concentrated the buying and the selling were: positive means a few houses bought while many sold.
         {% if v.show_aggr %}{{ term('aggressor', 'Aggressor ratio') }} is N/A when no order-flow data was collected for the stock (it is collected for watchlist stocks only).

@@ -13,18 +13,33 @@ def _norm(sql: str) -> str:
 
 def test_broker_list_has_no_correlated_subquery_on_broker_levels():
     sql = _norm(stalker.BROKERS_SQL)
-    # the old shape: a scalar subquery in the SELECT list that references the outer row, run once per broker code
+    # the 12 Nov shape: a scalar subquery on broker_levels referencing the outer row, run once per broker code (±200 s)
     assert not re.search(r"select max\(\w+\.broker_name\) from broker_levels \w+ where \w+\.broker_code = \w+\.broker_code", sql)
     assert "where l.broker_code = f.broker_code" not in sql
-    # the names are aggregated ONCE (GROUP BY inside a derived table) and joined on the code
-    assert "from broker_levels group by broker_code" in sql and "left join" in sql and "using (broker_code)" in sql
+    # names are aggregated ONCE (GROUP BY in a CTE) and joined on the code
+    assert "from broker_levels where session_date >=" in sql and "group by broker_code" in sql and "left join n on n.broker_code = c.code" in sql
+
+
+def test_broker_list_reads_no_table_in_full():
+    """21 Nov 2026: the one-pass aggregates over all of broker_flows (6M rows) and broker_levels (13.9M) took 14.5 s on the VPS."""
+    sql = _norm(stalker.BROKERS_SQL)
+    assert "from broker_flows group by" not in sql and "from broker_levels group by" not in sql
+    # codes: a loose index scan over broker_flows_full (the table the page reads), one probe per code
+    assert "with recursive c as" in sql and "select min(broker_code) from broker_flows_full where broker_code > c.code" in sql
+    # names: a bounded date range of broker_levels (primary key on session_date)
+    assert f"(select max(session_date) from broker_levels) - {stalker.NAME_DAYS}" in sql and stalker.NAME_DAYS == 14
 
 
 def test_broker_list_keeps_every_code_house_flag_and_name_shape():
     sql = _norm(stalker.BROKERS_SQL)
-    assert "bool_or(side_flag = 'f') as foreign_house" in sql          # the foreign-house flag still comes from broker_flows
-    assert "from broker_flows group by broker_code" in sql             # every code in broker_flows, not a window of it
-    assert sql.endswith("order by g.broker_code")
+    assert "bool_or(z.side_flag = 'f')" in sql and "as foreign_house" in sql      # the foreign-house flag still comes from the stored rows
+    assert sql.endswith("order by c.code")
+
+
+def test_the_window_days_come_from_a_loose_index_scan():
+    sql = _norm(stalker.DAYS_SQL)
+    assert "with recursive d as" in sql and "where session_date < d.s" in sql and sql.endswith("limit %s")
+    assert "select distinct session_date" not in sql
 
 
 def test_load_brokers_uses_that_query_and_blanks_a_missing_name(monkeypatch):

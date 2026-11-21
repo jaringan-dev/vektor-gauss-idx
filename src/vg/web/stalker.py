@@ -29,14 +29,35 @@ DEFAULT_WINDOW = 5
 LIMIT = 20
 _CODE = re.compile(r"^[A-Z]{2}$")
 
-# Every broker code with its house flag and a name. The name comes from ONE aggregate over broker_levels, joined on. It used to be a correlated
-# subquery (`SELECT max(broker_name) FROM broker_levels WHERE broker_code = f.broker_code`) that PostgreSQL ran once per broker code: 99 full
-# scans of a 2.6 GB table, ±200 s on the 4 GB VPS (12 Nov 2026; 1,738 s before the first ANALYZE). The same result now takes ~8 s.
+# Every broker code in the complete table (the one this page reads) with its house flag and a name, without a full scan (21 Nov 2026):
+#   * codes: a loose index scan over broker_flows_full (broker_code, session_date): one index probe per code, ~4 ms for ~100 codes;
+#   * house flag: the code's newest rows in that same index (side_flag = 'F' on any of the last 5);
+#   * name: broker_levels over the last NAME_DAYS calendar days only (primary key range on session_date, ~0.1 s).
+# Before, one aggregate over all of broker_flows (6M rows) and one over all of broker_levels (13.9M rows) took 14.5 s on the VPS
+# (EXPLAIN ANALYZE 21 Nov 2026; ±200 s with the correlated subquery it replaced on 12 Nov). The cost of the name window: a code that has not
+# appeared in any top-25 ladder for NAME_DAYS shows as its code alone (9 rare houses on 21 Nov: AN, CS, DM, GW, IP, LH, MK, PS, SC).
+NAME_DAYS = 14
 BROKERS_SQL = (
-    "SELECT g.broker_code, g.foreign_house, n.name "
-    "FROM (SELECT broker_code, bool_or(side_flag = 'F') AS foreign_house FROM broker_flows GROUP BY broker_code) g "
-    "LEFT JOIN (SELECT broker_code, max(broker_name) AS name FROM broker_levels GROUP BY broker_code) n USING (broker_code) "
-    "ORDER BY g.broker_code"
+    "WITH RECURSIVE c AS ("
+    "  SELECT min(broker_code) AS code FROM broker_flows_full"
+    "  UNION ALL"
+    "  SELECT (SELECT min(broker_code) FROM broker_flows_full WHERE broker_code > c.code) FROM c WHERE c.code IS NOT NULL"
+    "), n AS ("
+    "  SELECT broker_code, max(broker_name) AS name FROM broker_levels"
+    f"  WHERE session_date >= (SELECT max(session_date) FROM broker_levels) - {NAME_DAYS} GROUP BY broker_code"
+    ") "
+    "SELECT c.code, (SELECT bool_or(z.side_flag = 'F') FROM (SELECT side_flag FROM broker_flows_full f WHERE f.broker_code = c.code "
+    "ORDER BY f.session_date DESC LIMIT 5) z) AS foreign_house, n.name "
+    "FROM c LEFT JOIN n ON n.broker_code = c.code WHERE c.code IS NOT NULL ORDER BY c.code"
+)
+# The newest `window` sessions of the complete table, by a loose index scan backwards over broker_flows_full (session_date): one probe per
+# session instead of reading every row of the window (SELECT DISTINCT ... LIMIT read 291k index entries, 447 ms; this takes ~0.2 ms).
+DAYS_SQL = (
+    "WITH RECURSIVE d AS ("
+    "  SELECT max(session_date) AS s FROM broker_flows_full"
+    "  UNION ALL"
+    "  SELECT (SELECT max(session_date) FROM broker_flows_full WHERE session_date < d.s) FROM d WHERE d.s IS NOT NULL"
+    ") SELECT s FROM d WHERE s IS NOT NULL LIMIT %s"
 )
 
 
@@ -71,7 +92,7 @@ def load(broker: str, window: int) -> dict:
     from ..db import connect
 
     with connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT DISTINCT session_date FROM broker_flows_full ORDER BY session_date DESC LIMIT %s", (int(window),))
+        cur.execute(DAYS_SQL, (int(window),))
         days = [r[0] for r in cur.fetchall()]
         rows: list[tuple] = []
         n_pairs = n_complete = 0
@@ -85,7 +106,8 @@ def load(broker: str, window: int) -> dict:
                 cur.execute(
                     "WITH ok AS (SELECT session_date, ticker FROM broker_flows_full WHERE session_date = ANY(%s) GROUP BY session_date, ticker "
                     "            HAVING " + COMPLETE_HAVING + ") "
-                    "SELECT f.ticker, sum(f.buy_val), sum(f.sell_val), sum(f.buy_vol), sum(f.sell_vol) FROM broker_flows_full f "
+                    "SELECT f.ticker, sum(f.buy_val), sum(f.sell_val), sum(f.buy_vol), sum(f.sell_vol), "
+                    "count(*) FILTER (WHERE f.buy_val > f.sell_val), count(*) FROM broker_flows_full f "
                     "JOIN ok USING (session_date, ticker) WHERE f.broker_code = %s AND f.session_date = ANY(%s) GROUP BY f.ticker",
                     (days, broker, days))
                 rows = cur.fetchall()
@@ -93,18 +115,30 @@ def load(broker: str, window: int) -> dict:
 
 
 def shape(rows: list[tuple]) -> list[dict]:
+    """Per stock: net, bought, sold, average prices, and (when the query counted them) on how many of the sessions it traded the stock the
+    broker was a net buyer: 5 of 5 is a steady accumulation, 1 of 5 one big day."""
     out = []
-    for ticker, bval, sval, bvol, svol in rows:
+    for row in rows:
+        ticker, bval, sval, bvol, svol = row[:5]
+        up, traded = (int(row[5] or 0), int(row[6] or 0)) if len(row) >= 7 else (None, None)
         bval, sval, bvol, svol = (_f(bval) or 0.0), (_f(sval) or 0.0), (_f(bvol) or 0.0), (_f(svol) or 0.0)
         out.append({"ticker": ticker, "net": bval - sval, "buy": bval, "sell": sval,
-                    "avg_buy": bval / bvol if bvol > 0 else None, "avg_sell": sval / svol if svol > 0 else None})
+                    "avg_buy": bval / bvol if bvol > 0 else None, "avg_sell": sval / svol if svol > 0 else None,
+                    "days_up": up, "days": traded})
     return out
 
 
 def _row(r: dict) -> dict:
+    days = r.get("days")
+    up = r.get("days_up")
+    side_days = None if not days else (up if r["net"] > 0 else days - up)          # days on the side of the window's net
     return {"ticker": r["ticker"], "net": fmt.idr(r["net"]), "buy": fmt.idr(r["buy"]).lstrip("+"), "sell": fmt.idr(r["sell"]).lstrip("+"),
             "avg_buy": "n/a" if r["avg_buy"] is None else f"{r['avg_buy']:,.0f}",
-            "avg_sell": "n/a" if r["avg_sell"] is None else f"{r['avg_sell']:,.0f}", "cls": fmt.signcls(r["net"])}
+            "avg_sell": "n/a" if r["avg_sell"] is None else f"{r['avg_sell']:,.0f}", "cls": fmt.signcls(r["net"]),
+            "days": "n/a" if side_days is None else f"{side_days}/{days}",
+            "days_title": "" if side_days is None else (f"Net {'buyer' if r['net'] > 0 else 'seller'} on {side_days} of the {days} sessions it traded "
+                                                         "this stock in the window"),
+            "steady": bool(days and days >= 3 and side_days == days)}
 
 
 def build_view(raw: dict, brokers: list[dict], broker: str | None, window: int, foreign_only: bool) -> dict:

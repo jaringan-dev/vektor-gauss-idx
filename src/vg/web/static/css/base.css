@@ -222,6 +222,10 @@ td.bpi .bar i { display:block; height:100%; background:var(--pos); }
 td.bpi .bar.neg i { background:var(--neg); }
 td.bpi5d .sub { display:block; font-size:.78em; color:var(--muted); white-space:nowrap; }
 td.bpi5d .sub.muted { font-style:italic; }
+/* foreign-bound and execution-cost cells (screener): a short number, a quiet qualifier under it */
+td.fbound, td.cost { white-space:nowrap; }
+td.fbound .sub, td.cost .sub { display:block; font-size:.78em; color:var(--muted); }
+td.fbound.na { color:var(--muted); }
 /* evidence reading + quick-scan clusters: blue / amber / grey, never the green of a tested signal */
 .ev { display:inline-block; font-size:.8em; padding:1px 8px; border-radius:9px; white-space:nowrap; border:1px solid var(--border); }
 .ev-agree { color:var(--link); border-color:var(--link); background:color-mix(in srgb, var(--link) 10%, transparent); }

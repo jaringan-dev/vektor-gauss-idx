@@ -140,8 +140,8 @@ def test_query_strings_keep_state_and_drop_defaults():
 
 def test_chips_toggle_and_views_are_a_single_choice_group():
     pills = home.chips(home.clean({"view": "wash"}))
-    assert [c["label"] for c in pills] == ["All", "Liquid Only", "Accumulation signs agree", "Uptrend with accumulation signs", "Warnings",
-                                          "Top Accumulation", "Haka Dominant", "Wash Alert", "My Watchlist"]
+    assert [c["label"] for c in pills] == ["All", "Liquid Only", "Accumulation signs agree", "Uptrend with accumulation signs",
+                                          "Foreign net buy (certain)", "Warnings", "Top Accumulation", "Haka Dominant", "Wash Alert", "My Watchlist"]
     assert {c["label"]: c for c in pills}["Accumulation signs agree"]["href"] == "?view=agree"
     chips = {c["label"]: c for c in pills}
     assert chips["Wash Alert"]["on"] and chips["Wash Alert"]["href"] == "?" and not chips["All"]["on"]

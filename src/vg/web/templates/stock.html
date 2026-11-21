@@ -23,7 +23,7 @@
 
     <div class="grid kpis">
       <div class="kpi"><div class="k">Price (session {{ v.latest }})</div><div class="v">{{ v.close }}</div>
-        <div class="s {{ v.chg.c }}">{{ v.chg.t }} today</div></div>
+        <div class="s {{ v.chg.c }}">{{ v.chg.t }} today{% if v.sample %} · <span class="badge {{ 'probation' if v.sample.key == 'forward' else 'warn-pill' }}" title="{{ v.sample.text }}">{{ v.sample.word }}</span>{% endif %}</div></div>
       {% if v.comp %}
       <div class="kpi"><div class="k">{{ term('quadrant', 'Quadrant') }}</div>
         <div class="v">{% if v.comp.quad_key %}{{ term(v.comp.quad_key, v.comp.quad_word) }}{% else %}—{% endif %}</div>
@@ -345,6 +345,40 @@
       </details>
       {% endif %}
     </div>
+
+    {% set ex = v.execution %}
+    {% if ex %}
+    <div class="panel" id="execution">
+      <h2>Liquidity and execution cost <span class="badge probation">estimate</span></h2>
+      <p class="note">Traded value on {{ v.latest }}: <b>{{ ex.day_value }}</b> (median of the last {{ ex.n_value_days }} sessions {{ ex.median_value }});
+        {% if ex.liquid %}above{% else %}<b>below</b>{% endif %} the {{ ex.liquid_cut }} cut the screener and the research call liquid.
+        {% if ex.tick %}One tick at {{ ex.price }} is {{ ex.tick }}.{% endif %}
+        {% if ex.fb %}Foreign houses' net that session: <span class="{{ ex.fb.c }}" title="{{ ex.fb.title }}">{{ ex.fb.t }}</span> of the traded value
+          ({% if ex.fb.certain_buy %}a net buy even at the lower bound{% elif ex.fb.certain_sell %}a net sell even at the upper bound{% else %}the interval spans zero{% endif %}{% if ex.fb.narrow %}, narrow interval{% endif %}).{% endif %}</p>
+      {% if ex.rows %}
+      <div class="table-scroll" role="region" aria-label="Execution cost by order size, scrolls inside this box" tabindex="0">
+      <table class="cards" role="table" aria-label="Estimated round-trip cost by order size">
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" style="text-align:left">Order</th><th scope="col" role="columnheader">Share of the day's value</th>
+          <th scope="col" role="columnheader">Commission + tax</th><th scope="col" role="columnheader">One tick</th><th scope="col" role="columnheader">Market impact</th>
+          <th scope="col" role="columnheader">Round trip</th><th scope="col" role="columnheader">In rupiah</th></tr></thead>
+        <tbody role="rowgroup">{% for r in ex.rows %}
+          <tr role="row"{% if r.own %} class="own"{% endif %}>
+            <td role="cell" class="key" style="text-align:left">{{ r.label }}<span class="sub">{{ r.order }}</span></td>
+            <td role="cell" data-label="Share of the day's value" class="{{ 'warnfg' if r.high else '' }}">{{ r.participation }}</td>
+            <td role="cell" data-label="Commission + tax">{{ r.fee }}</td><td role="cell" data-label="One tick">{{ r.tick }}</td>
+            <td role="cell" data-label="Market impact">{{ r.impact }}</td>
+            <td role="cell" data-label="Round trip"><b>{{ r.total }}</b>{% if r.capped %} <span class="sub">model cap</span>{% endif %}</td>
+            <td role="cell" data-label="In rupiah">{{ r.total_idr }}</td>
+          </tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <p class="note">A round trip is a buy and a later sell: the price has to move by at least the round-trip figure before such a trade breaks even. Same cost model as every
+        edge verdict on this site (commission and tax, crossing one tick, square-root market impact from the stock's daily range). An order above 5% of the day's value
+        (amber) would move the price more than any model says. An estimate, not a quote from the order book.</p>
+      {% else %}<p class="note">No estimate: the stock did not trade on its latest session.</p>{% endif %}
+    </div>
+    {% endif %}
 
     <div class="panel" id="risk">
       <h2>Price zones <span class="badge probation">Not tested</span> <span class="badge probation">history, not a forecast</span></h2>

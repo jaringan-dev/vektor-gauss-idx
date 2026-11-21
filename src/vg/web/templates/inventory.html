@@ -46,11 +46,16 @@
       {{ chart_lwc('inventory', none, v.chart, v.chart_m, 'Line chart: running net position of the five biggest net-buying and five biggest net-selling brokers of ' ~ v.ticker ~ ', ' ~ v.first ~ ' to ' ~ v.last ~ ', with the closing price underneath. The table below lists each broker.', none, none, none, v.lwc) }}
       <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
       <script src="{{ static_url('js/chart.js') }}" defer></script>
-      <table aria-label="Biggest net buyers and sellers of {{ v.ticker }}">
-        <thead><tr><th scope="col" style="text-align:left">Broker</th><th scope="col">Role</th><th scope="col">Origin</th><th scope="col">Net over the period</th></tr></thead>
-        <tbody>{% for r in v.table %}<tr>
-          <td style="text-align:left"><span aria-hidden="true" style="display:inline-block;width:22px;height:0;border-top:3px {{ 'dashed' if r.dash else 'solid' }} {{ r.color }};vertical-align:middle;margin-right:6px"></span>{{ r.code }}</td>
-          <td>{{ r.kind }}</td><td>{{ r.side }}</td><td class="{{ r.cls }}">{{ r.net }}</td></tr>{% endfor %}</tbody>
+      <table class="cards" role="table" aria-label="Biggest net buyers and sellers of {{ v.ticker }}">
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" style="text-align:left">Broker</th><th scope="col" role="columnheader">Role</th>
+          <th scope="col" role="columnheader">Origin</th><th scope="col" role="columnheader">Net over the period</th>
+          <th scope="col" role="columnheader" title="Sessions on the side of the period's net, of the sessions the broker traded the stock">Days on that side</th>
+          <th scope="col" role="columnheader" title="The highest running position of a net buyer, the lowest of a net seller">Furthest point</th></tr></thead>
+        <tbody role="rowgroup">{% for r in v.table %}<tr role="row">
+          <td role="cell" class="key" style="text-align:left"><span aria-hidden="true" style="display:inline-block;width:22px;height:0;border-top:3px {{ 'dashed' if r.dash else 'solid' }} {{ r.color }};vertical-align:middle;margin-right:6px"></span>{{ r.code }}</td>
+          <td role="cell" data-label="Role">{{ r.kind }}</td><td role="cell" data-label="Origin">{{ r.side }}</td>
+          <td role="cell" data-label="Net over the period" class="{{ r.cls }}">{{ r.net }}</td>
+          <td role="cell" data-label="Days on that side">{{ r.days }}</td><td role="cell" data-label="Furthest point">{{ r.extreme }}</td></tr>{% endfor %}</tbody>
       </table>
       <p class="wide-note">{{ v.n_brokers }} brokers traded {{ v.ticker }} in this period. See also <a href="/stock/{{ v.ticker }}">the {{ v.ticker }} page</a>.</p>
     </div>

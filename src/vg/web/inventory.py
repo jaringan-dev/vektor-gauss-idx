@@ -104,13 +104,20 @@ def running(days: list[date], rows: list[tuple], *, unit: str, investor: str) ->
         net = (_f(bval) - _f(sval)) if unit == "value" else (_f(bvol) - _f(svol)) / charts.SHARES_PER_LOT
         daily.setdefault(code, [0.0] * len(days))[i] += net
         side[code] = flag
+    traded: dict[str, set] = {}
+    for d, code, flag, *_r in rows:
+        if (not want or flag == want) and d in index:
+            traded.setdefault(code, set()).add(index[d])
     out = {}
     for code, nets in daily.items():
         run, vals = 0.0, []
         for v in nets:
             run += v
             vals.append(run)
-        out[code] = {"side": side.get(code), "vals": vals}
+        days = traded.get(code, set())
+        out[code] = {"side": side.get(code), "vals": vals, "days": len(days),
+                     "days_up": sum(1 for i in days if nets[i] > 0), "days_down": sum(1 for i in days if nets[i] < 0),
+                     "peak": max(vals) if vals else 0.0, "trough": min(vals) if vals else 0.0}
     return out
 
 
@@ -139,9 +146,18 @@ def build_view(raw: dict, ticker: str, rng: str, unit: str, investor: str) -> di
     chart = charts.inventory_chart(days, lines, closes, unit=unit, uid="inv")
     chart_m = charts.inventory_chart(days, lines, closes, unit=unit, width=charts.W_MOBILE, uid="inv-m", tips=False)
     flag = {"F": "Foreign", "D": "Domestic"}
-    table = [{"code": ln["code"], "kind": "Net buyer" if ln["kind"] == "buy" else "Net seller", "dash": ln["kind"] == "sell",
-              "color": ln["color"], "side": flag.get(series[ln["code"]]["side"], "?"), "net": _money(ln["vals"][-1], unit),
-              "cls": fmt.signcls(ln["vals"][-1])} for ln in lines]
+    table = []
+    for ln in lines:
+        sr = series[ln["code"]]
+        buy = ln["kind"] == "buy"
+        on_side = sr["days_up"] if buy else sr["days_down"]
+        table.append({"code": ln["code"], "kind": "Net buyer" if buy else "Net seller", "dash": not buy,
+                      "color": ln["color"], "side": flag.get(sr["side"], "?"), "net": _money(ln["vals"][-1], unit),
+                      "cls": fmt.signcls(ln["vals"][-1]),
+                      # on how many of the sessions it traded the stock it was on the side of its period net (steady vs one big day)
+                      "days": f"{on_side}/{sr['days']}" if sr["days"] else "n/a",
+                      # the furthest the running position got on that side (a seller that first bought shows how much it gave back)
+                      "extreme": _money(sr["peak"] if buy else sr["trough"], unit)})
     lwc = {"unit": unit, "days": [d.isoformat() for d in days], "closes": closes,
            "lines": [{"code": ln["code"], "kind": ln["kind"], "color": ln["color"], "dash": ln["kind"] == "sell", "vals": ln["vals"]} for ln in lines]} if chart else None
     return {

@@ -10,14 +10,15 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 
-from .. import broker_bounds, risk, zones
+from .. import broker_bounds, research, risk, zones
 from ..disclosure_rules import non_market_reason
-from ..engine import BPI_HIGH, FREEZE_SINCE, WASH_OVERLAP_MIN
+from ..engine import BPI_HIGH, FREEZE_SINCE, LIQUID_VALUE_IDR, WASH_OVERLAP_MIN
 from ..engine.scoring import SCORING_COLUMNS
 from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS, foreign_bound_cohort
-from . import bpi_window, brokermap, charts, edge, fmt, live_scores
+from . import bpi_window, brokermap, charts, edge, fmt, friction, live_scores
 from .fmt import corp_detail  # noqa: F401  (also imported from here by the tests)
 from .glossary import plain_tag, quad_key, quad_word
+from .home import foreign_bound, sample_state
 from .narrative import broker_summary, stock_summary
 
 TICKER_RE = re.compile(r"^[A-Z0-9]{3,6}$")
@@ -655,7 +656,7 @@ def zones_view(raw: dict, balance: float | None, risk_pct: float, fee: float, ev
     if z10 and balance:
         lp = risk.lot_size(balance, risk_pct, ref, z10.lows[0].price, fee=fee)
         if lp is not None:
-            lots = {"lots": lp.lots, "shares": f"{lp.shares:,}", "value": f"{lp.position_value:,.0f}",
+            lots = {"lots": lp.lots, "shares": f"{lp.shares:,}", "value": f"{lp.position_value:,.0f}", "value_raw": lp.position_value,
                     "max_loss": f"{lp.max_loss:,.0f}", "capped": lp.capped_by_balance, "stop": fmt.price(z10.lows[0].price)}
     bpi = raw.get("bpi5")
     return {
@@ -667,6 +668,30 @@ def zones_view(raw: dict, balance: float | None, risk_pct: float, fee: float, ev
             "lo": fmt.price(band["lo"]), "hi": fmt.price(band["hi"]), "where": band["where"], "gap": fmt.pct_plain(abs(band["gap"]), 1)},
         "bpi5": None if bpi is None else f"{float(bpi) * 100:+.1f}%",
     }
+
+
+def execution_view(raw: dict, close: float | None, day_value: float | None, atr: float | None, lo: float | None, hi: float | None,
+                   plan_idr: float | None) -> dict:
+    """'Liquidity and execution cost' panel: is the stock liquid by the screener's cut, the foreign houses' net bound, and what one round trip
+    of a few order sizes would cost by the research cost model (friction.py), next to the price. Descriptive; nothing is recommended."""
+    values = sorted(_f(b[6]) for b in raw["bars"] if b[6] is not None and _f(b[6]) > 0)
+    median = values[len(values) // 2] if values else None
+    return {
+        "day_value": fmt.idr(day_value).lstrip("+") if day_value else "N/A",
+        "median_value": fmt.idr(median).lstrip("+") if median else "N/A", "n_value_days": len(values),
+        "liquid": bool(day_value and day_value >= LIQUID_VALUE_IDR), "liquid_cut": fmt.idr(LIQUID_VALUE_IDR).lstrip("+"),
+        "fb": foreign_bound(lo, hi, day_value),
+        "rows": friction.rows(close, day_value, atr, plan_idr),
+        "price": fmt.price(close), "tick": research_tick(close),
+    }
+
+
+def research_tick(price: float | None) -> str | None:
+    """One tick at this price, as rupiah and as a share of the price (the spread crossed once per round trip in the cost model)."""
+    if not price or price <= 0:
+        return None
+    t = research.tick_size(price)
+    return f"Rp{t} ({t / price * 100:.2f}% of the price)"
 
 
 def build_view(raw: dict, track: dict | None = None, *, balance: float | None = None,
@@ -735,6 +760,11 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
     own = [_ownership_row(o) for o in raw["ownership"]]
 
     zv = zones_view(raw, balance, risk_pct, fee, zone_evidence)
+    c_atr = c_lo = c_hi = None
+    if comp:
+        c_atr, c_lo, c_hi = _f(comp[5]), _f(comp[8]), _f(comp[9])
+    execution = execution_view(raw, close, day_value, c_atr, c_lo, c_hi,
+                               zv["lots"]["value_raw"] if zv and zv.get("lots") else None)
 
     groups = group_series(raw)
     charts_view = _build_charts(raw, zv["levels"] if zv else None, groups)
@@ -750,6 +780,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "band_summary": range_summary([(_f(r[2]), _f(r[3])) for r in raw.get("chart_flow") or []]),
         "group_summary": group_summary(groups),
         "ticker": t, "name": name, "sector": sector, "latest": raw["latest"].isoformat(),
+        "sample": sample_state(raw["latest"]), "execution": execution,
         "close": fmt.price(close), "chg": fmt.cell(chg, 1), "comp": comp_view, "tags_today": tags_today_view,
         "summary": stock_summary(summary_in), "recent": recent, "history": history, "buyers": buyers,
         "sellers": sellers, "levels_day": raw["levels_day"].isoformat() if raw["levels_day"] else None,

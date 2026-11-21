@@ -9,7 +9,8 @@
     <thead role="rowgroup">
       <tr role="row"><th scope="col" role="columnheader" style="text-align:left">Stock</th><th scope="col" role="columnheader">Net</th>
         <th scope="col" role="columnheader">Bought</th><th scope="col" role="columnheader">Sold</th>
-        <th scope="col" role="columnheader">Avg buy</th><th scope="col" role="columnheader">Avg sell</th></tr>
+        <th scope="col" role="columnheader">Avg buy</th><th scope="col" role="columnheader">Avg sell</th>
+        <th scope="col" role="columnheader" title="Sessions on the side of the window's net, of the sessions the broker traded the stock">Days on that side</th></tr>
     </thead>
     <tbody role="rowgroup">
       {% for r in rows %}
@@ -18,6 +19,7 @@
         <td role="cell" data-label="Net" class="{{ r.cls }}">{{ r.net }}</td>
         <td role="cell" data-label="Bought">{{ r.buy }}</td><td role="cell" data-label="Sold">{{ r.sell }}</td>
         <td role="cell" data-label="Avg buy">{{ r.avg_buy }}</td><td role="cell" data-label="Avg sell">{{ r.avg_sell }}</td>
+        <td role="cell" data-label="Days on that side"{% if r.days_title %} title="{{ r.days_title }}"{% endif %}>{{ r.days }}{% if r.steady %} <span class="badge acc5" title="On the same side on every session it traded this stock (at least 3)">every day</span>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -74,6 +76,7 @@
 
 {% block footer %}
   <p>Summed from the complete broker table, which is collected from the day it was switched on, so a long window only fills up gradually. Average price is value divided by
-     shares, so it can differ a little from the exchange's own figure.</p>
+     shares, so it can differ a little from the exchange's own figure. "Days on that side" counts the sessions the broker was a net buyer (for a net buy) or a net seller
+     (for a net sell) among the sessions it traded the stock: 5/5 is a steady run, 1/5 one large day. It describes what happened, not what comes next.</p>
   {{ disclaimer() }}
 {% endblock %}

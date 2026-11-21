@@ -19,8 +19,20 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlencode
 
-from ..engine import is_wash
-from . import bpi_window, evidence, fmt, foreignflow, glossary, listing, live_scores, patterns, retailflow, uptrend
+from ..engine import FREEZE_SINCE, is_wash
+from . import (
+    bpi_window,
+    evidence,
+    fmt,
+    foreignflow,
+    friction,
+    glossary,
+    listing,
+    live_scores,
+    patterns,
+    retailflow,
+    uptrend,
+)
 
 WASH_TAG = "AKUM-NETRAL-WASH"
 # "Accumulation" = any pattern named *-AKUM / AKUM-*. The wash flag is excluded on purpose: its own description says
@@ -41,12 +53,16 @@ PER_PAGE = listing.PER_PAGE
 # sort key -> (row field, natural first direction)
 SORTS = {"ticker": ("ticker", "asc"), "price": ("price_raw", "desc"), "change": ("chg_raw", "desc"), "bpi": ("bpi_raw", "desc"),
          "bpi5d": ("bpi5d_raw", "desc"), "evidence": ("evidence_raw", "desc"), "overlap": ("overlap_raw", "desc"),
-         "aggr": ("aggr_raw", "desc"), "signals": ("n_tags", "desc")}
+         "aggr": ("aggr_raw", "desc"), "signals": ("n_tags", "desc"), "cost": ("cost_raw", "asc"), "fbound": ("fb_share", "desc")}
 # The quick pills, in the order they are drawn. `acc` stays a valid address (the Total-accumulation card links to it) but has no pill.
 VIEWS = (("acc", "Accumulation"), ("agree", "Accumulation signs agree"), ("warn", "Warnings"), ("surge", "Volume surge"),
          ("net", "Broker net buy"), ("top", "Top Accumulation"), ("haka", "Haka Dominant"), ("wash", "Wash Alert"),
-         ("uptrend", "Uptrend with accumulation signs"))
-PILL_VIEWS = ("agree", "uptrend", "warn", "top", "haka", "wash")
+         ("uptrend", "Uptrend with accumulation signs"), ("fbound", "Foreign net buy (certain)"))
+PILL_VIEWS = ("agree", "uptrend", "fbound", "warn", "top", "haka", "wash")
+# Foreign broker-cohort net bounds (signal_components.bkr_foreign_net_lo/hi, broker_bounds.cohort_net_bounds): the stored ladders only show the
+# top 25 houses a side, so the foreign houses' net is an interval. "Certain" = even its LOWER bound is a net buy; "narrow" = the interval is at
+# most this share of the day's traded value wide, so the unseen houses could not have changed the picture much. Descriptive, not tested.
+FOREIGN_NARROW = 0.10
 HAKA_DOMINANT = 0.55      # buyers lifted the offer on at least 55% of the volume whose aggressor is known
 AGGR_MIN_SHARE = 0.10     # show the Aggressor-ratio column only when at least 10% of the session's rows have order-flow data
 DEFAULTS = {"q": "", "view": "", "liquid": 0, "wl": 0, "sort": "bpi", "dir": "desc", "page": 1}
@@ -70,7 +86,7 @@ def load(session_date: date) -> dict:
         scored = "OR sc.bpi3 IS NOT NULL" if "bpi3" in have else ""
         cur.execute(
             f"""
-            SELECT pb.ticker, pb.close, pb.prev, pb.value, sc.quadrant, {select}, tg.tags
+            SELECT pb.ticker, pb.close, pb.prev, pb.value, sc.quadrant, {select}, sc.atr14, sc.bkr_foreign_net_lo, sc.bkr_foreign_net_hi, tg.tags
             FROM price_bars pb
             LEFT JOIN signal_components sc ON sc.session_date = pb.session_date AND sc.ticker = pb.ticker
             LEFT JOIN (SELECT ticker, string_agg(DISTINCT tag, ', ' ORDER BY tag) AS tags
@@ -162,6 +178,32 @@ def win_cell(w) -> dict:
     return {"bpi": _pts(w.bpi3), "raw": w.bpi3, "sub": sub, "short": False, "confirmed": bpi_window.is_confirmed(w), "title": title}
 
 
+def foreign_bound(lo: float | None, hi: float | None, value: float | None) -> dict | None:
+    """The foreign houses' net as an interval [lo, hi] (rupiah) read against the day's traded value. None without bounds or value."""
+    if lo is None or hi is None or not value or value <= 0:
+        return None
+    lo, hi = float(lo), float(hi)
+    width = (hi - lo) / value
+    mid = (lo + hi) / 2
+    text = f"{lo / value * 100:+.1f}% .. {hi / value * 100:+.1f}%"
+    return {"lo": lo, "hi": hi, "share": mid / value, "width": width, "narrow": width <= FOREIGN_NARROW,
+            "certain_buy": lo > 0, "certain_sell": hi < 0, "t": text,
+            "c": "pos" if lo > 0 else ("neg" if hi < 0 else ""),
+            "title": (f"Foreign houses' net between {fmt.idr(lo)} and {fmt.idr(hi)} ({text} of the day's traded value); the interval is "
+                      f"{width * 100:.1f}% of the value wide" + (" (narrow)." if width <= FOREIGN_NARROW else ".")
+                      + " Only the top 25 houses a side are stored, so the rest is bounded, not known.")}
+
+
+def sample_state(session_date: date) -> dict:
+    """In-sample or forward: which part of the record a session's signals belong to (engine.FREEZE_SINCE)."""
+    if session_date >= FREEZE_SINCE:
+        return {"key": "forward", "word": "Forward period",
+                "text": (f"Signals on sessions from {FREEZE_SINCE.isoformat()} are in the forward test: only their first-seen capture counts, "
+                         "and no pattern has passed it yet.")}
+    return {"key": "in-sample", "word": "In-sample",
+            "text": f"Sessions before {FREEZE_SINCE.isoformat()} are the history the rules were built on: results there flatter a pattern."}
+
+
 def _row(r: dict, wl: set, held: set) -> dict:
     tags = glossary.split_tags(r.get("tags"))
     close, prev = r.get("close"), r.get("prev")
@@ -172,6 +214,8 @@ def _row(r: dict, wl: set, held: set) -> dict:
     pat = r.get("pat") or {}
     ev = evidence.read(r.get("win"), pat.get("net"), haka=haka, retail_div=r.get("retail_div_state"), tags=tags,
                        crossing=pat.get("cross"))
+    cost = friction.cell(friction.estimate(close, r.get("value"), r.get("atr14")))
+    fb = foreign_bound(r.get("bkr_foreign_net_lo"), r.get("bkr_foreign_net_hi"), r.get("value"))
     return {
         "win": win, "bpi5d_raw": win["raw"], "badges": patterns.badges(r.get("pat")),
         # the badge facts as numbers (None when the badge is not drawn), for the Volume surge / Broker net buy boxes and views
@@ -199,6 +243,9 @@ def _row(r: dict, wl: set, held: set) -> dict:
         # raw values for server-side filtering and sorting
         "price_raw": close, "chg_raw": chg, "bpi_raw": bpi, "overlap_raw": overlap, "aggr_raw": ratio, "haka_raw": haka,
         "value_raw": r.get("value"), "n_tags": len(tags),
+        "liquid": (r.get("value") or 0) >= listing.LIQUID_VALUE_IDR,
+        "cost": cost, "cost_raw": cost["raw"],
+        "fb": fb, "fb_share": fb["share"] if fb else None, "fb_certain": bool(fb and fb["certain_buy"] and fb["narrow"]),
         "search": " ".join([r["ticker"], r.get("tags") or "", *[glossary.plain_tag(t) for t in tags],
                             glossary.quad_word(r.get("quadrant"))]).upper(),
     }
@@ -276,6 +323,8 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
     n_aggr = sum(r["haka_raw"] is not None for r in rows)
     return {
         "session_date": raw["session_date"], "rows": rows, "n_rows": len(rows), "notice": notice,
+        "sample": sample_state(raw["session_date"]), "cost_order": f"Rp{friction.DEFAULT_ORDER_IDR / 1e6:,.0f} juta",
+        "n_fbound": sum(r["fb_certain"] for r in rows), "foreign_narrow": f"{FOREIGN_NARROW * 100:.0f}%",
         "clusters": clusters(rows), "tested_note": evidence.TESTED_NOTE,
         # A column that is N/A on (nearly) every row is noise: hide it and say why in the note under the table instead.
         "n_aggr": n_aggr, "show_aggr": bool(rows) and n_aggr / len(rows) >= AGGR_MIN_SHARE,
@@ -334,6 +383,8 @@ def apply(rows: list[dict], p: dict) -> list[dict]:
         out = [r for r in out if r["wash"]]
     elif p["view"] == "uptrend":
         out = [r for r in out if r["up_acc"]]
+    elif p["view"] == "fbound":
+        out = [r for r in out if r["fb_certain"]]
     if p["liquid"]:
         out = [r for r in out if (r.get("value_raw") or 0) >= listing.LIQUID_VALUE_IDR]
     if p["wl"]:
@@ -376,6 +427,8 @@ PILL_TITLES = {
     "Haka Dominant": "Buyers lifted the offer on at least 55% of the volume whose aggressor is known (needs order-flow data).",
     "Uptrend with accumulation signs": uptrend.TITLE,
     "Wash Alert": "Concentrated buying, but the same houses also sell (AKUM-NETRAL-WASH).",
+    "Foreign net buy (certain)": (f"Even the lower bound of the foreign houses' net is a net buy, and the interval is at most {FOREIGN_NARROW * 100:.0f}% "
+                                  "of the day's traded value wide. A description of one session's flow, not a tested signal."),
     "My Watchlist": "Your watchlist and your holdings.",
 }
 
