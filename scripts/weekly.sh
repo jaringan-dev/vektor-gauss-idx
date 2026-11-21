@@ -14,6 +14,10 @@ flock -n 9 || { echo "$(date -Is) another weekly run holds the lock; skip"; exit
 
 echo "===================== WEEKLY $(date -Is) ====================="
 echo "-- backup if due (encrypted pg_dump + new raw files -> GitHub Releases; also tried every morning by status.sh) --"
+# Restore-check disk margin on this host (21 Nov 2026): ~18 GB free for a ~10 GB database, so the default 8 GB margin would skip every check.
+# 5 GB still leaves room for the WAL (max_wal_size 1 GB, no archiving, no slots) while the scratch copy is restored, and nothing else runs on a
+# Sunday evening. Used by the backup's own check below and by --pending. Only restore_check.sh reads it.
+export VG_RESTORE_MIN_FREE_GB="${VG_RESTORE_MIN_FREE_GB:-5}"
 bash "$VG_HOME/scripts/backup.sh" --if-due || true
 echo "-- restore check of a dump the morning backup parked during the market hours (no-op when none; ~/restore_check.log) --"
 if bash "$VG_HOME/scripts/restore_check.sh" --pending; then

@@ -9,7 +9,9 @@
 #   3. both uploaded as GitHub Release assets (gh CLI). The repo is PUBLIC (the user's decision), so NOTHING leaves unencrypted.
 #        backup-YYYY-MM-DD     the DB dump; only the newest VG_BACKUP_KEEP are kept (each one is complete on its own)
 #        artifacts-YYYY-MM-DD  the new raw files of that run; NEVER pruned (together they are the whole archive)
-#   4. the first backup of each month also runs scripts/restore_check.sh (restore into a scratch DB + row counts + sha256 sample)
+#   4. EVERY backup is restore-checked (scripts/restore_check.sh: restore into a scratch DB + row counts + sha256 sample); on a weekday
+#      morning or when the disk is short the dump is parked and scripts/weekly.sh checks it on Sunday evening (weekly since 21 Nov 2026,
+#      it was the first backup of each month: status warns when no check has passed for 8 days, watch.PERIODIC)
 #
 # Key: VG_BACKUP_KEY_FILE (default ~/.config/vg/backup.key). Created on the first run if missing. KEEP A COPY OFF THIS PC
 # (password manager): without it no backup can be read. Decrypt by hand:
@@ -19,7 +21,7 @@
 # Run by: scripts/status.sh every morning with --if-due (weekly, independent of the EOD), scripts/eod.sh on Sunday, or by hand.
 #
 #   --if-due               do nothing when the last good backup is younger than VG_BACKUP_DUE_DAYS (default 6)
-#   --restore-check        run the restore check this time even if it is not the first backup of the month
+#   --restore-check        run the restore check even when VG_BACKUP_NO_RESTORE_CHECK=1 (every backup is checked by default)
 #   VG_HOME                repo checkout with .venv + .env          (default: parent of this script)
 #   VG_BACKUP_REPO         "owner/repo" for `gh release`            (default: jaringan-dev/vektor-gauss-idx)
 #   VG_BACKUP_KEEP         DB dumps to keep                          (default: 8)
@@ -49,6 +51,13 @@ STATE_DIR="${VG_STATE_DIR:-$HOME/.local/state/vg}"
 KEY_FILE="${VG_BACKUP_KEY_FILE:-$HOME/.config/vg/backup.key}"
 STAMP=$(date +%F)
 DB_URL="${VG_DATABASE_URL:-postgresql://vg:vg@localhost:5432/vektorgauss}"
+# The password travels in PGPASSWORD (readable only by this user under /proc), never in an argument: `ps` shows every process's arguments
+# to every user, and the 21 Nov 2026 restore showed the vg password in pg_restore's command line. URL-encoded passwords are not decoded.
+if [[ "$DB_URL" =~ ^([a-z]+://[^:/@]+):([^@]*)@(.*)$ ]]; then
+  export PGPASSWORD="${BASH_REMATCH[2]}"
+  DB_URL="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
+fi
+
 ARTIFACT_DIR="${VG_ARTIFACT_DIR:-$VG_HOME/data/artifacts}"
 LAST_OK="$STATE_DIR/backup_last_ok"
 MANIFEST="$STATE_DIR/backup_artifacts.manifest"
@@ -173,13 +182,15 @@ done
 echo "$STAMP" > "$LAST_OK"
 
 month=$(date +%Y-%m)
-if [ "$FORCE_CHECK" = 1 ] || [ "$(cat "$CHECKED" 2>/dev/null)" != "$month" ]; then
-  echo "-- monthly restore check --"
+if [ "${VG_BACKUP_NO_RESTORE_CHECK:-0}" != 1 ] || [ "$FORCE_CHECK" = 1 ]; then
+  echo "-- restore check --"
   bash "$VG_HOME/scripts/restore_check.sh" "$DUMP"
-  case $? in
+  rc_check=$?
+  case $rc_check in
     0) echo "$month" > "$CHECKED" ;;
-    3) notify "ℹ️ Vektor Gauss: uji restore backup ${STAMP} DILEWATI - ruang kosong kurang (lihat ~/restore_check.log). Backup-nya sendiri tetap terunggah." ;;
-    4) # market hours (the morning run of status.sh): park the dump; scripts/weekly.sh checks it on Sunday evening (restore_check.sh --pending)
+    3|4) # 3 = not enough room (status shows WARN), 4 = market hours (the morning run of status.sh). Either way park the dump: scripts/weekly.sh
+       # checks it on Sunday evening with its smaller disk margin (restore_check.sh --pending).
+       [ "$rc_check" = 3 ] && notify "ℹ️ Vektor Gauss: uji restore backup ${STAMP} DILEWATI - ruang kosong kurang (lihat ~/restore_check.log). Dump diparkir untuk dicoba lagi Minggu malam."
        mv -f "$DUMP" "$STATE_DIR/restore_pending.dump.gpg" && { [ -f "$DUMP.counts" ] && mv -f "$DUMP.counts" "$STATE_DIR/restore_pending.dump.gpg.counts"; }
        echo "   restore check deferred to the weekly job (dump parked in $STATE_DIR)" ;;
     *) notify "⚠️ Vektor Gauss: uji restore backup ${STAMP} GAGAL - lihat ~/restore_check.log." ;;

@@ -27,6 +27,12 @@ STATE_DIR="${VG_STATE_DIR:-$HOME/.local/state/vg}"
 PENDING="$STATE_DIR/restore_pending.dump.gpg"
 KEY_FILE="${VG_BACKUP_KEY_FILE:-$HOME/.config/vg/backup.key}"
 SCRATCH="vg_restore_check"
+# The password travels in PGPASSWORD (readable only by this user under /proc), never in an argument: `ps` shows every process's arguments
+# to every user, and the 21 Nov 2026 restore showed the vg password in pg_restore's command line. URL-encoded passwords are not decoded.
+if [[ "$DB_URL" =~ ^([a-z]+://[^:/@]+):([^@]*)@(.*)$ ]]; then
+  export PGPASSWORD="${BASH_REMATCH[2]}"
+  DB_URL="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
+fi
 SCRATCH_URL="${DB_URL%/*}/$SCRATCH"
 TABLES="price_bars broker_flows broker_flows_full broker_levels ownership_monthly disclosure_holdings free_float_monthly signal_log raw_artifacts trade_flow_1m"
 # the day column each table is cut at when there is no counts file (rows of the dump's own day and later are left out on both sides)
@@ -74,7 +80,8 @@ fi
 # file that grows on the HOST drive, so `df /` inside WSL (hundreds of GB "free") says nothing; measure the host drive instead and
 # demand 2x the live DB (the vhdx does not shrink back). On a plain Linux disk (the VPS, 20 Nov 2026: /mnt/c does not exist there, so
 # the guard used to be skipped) measure `/`, where Postgres keeps its data, and demand 1x the live DB: the dump streams through gpg
-# into pg_restore and the scratch DB is dropped at the end. Always + VG_HOST_MIN_FREE_GB (default 8). Not enough room: skip loudly.
+# into pg_restore and the scratch DB is dropped at the end. Always + a margin: VG_RESTORE_MIN_FREE_GB, else VG_HOST_MIN_FREE_GB, else 8 GB
+# (weekly.sh sets 5: the VPS has ~18 GB free for a ~10 GB database, 21 Nov 2026). Not enough room: skip loudly (run_log 'skipped').
 if [ -n "${VG_HOST_DRIVE:-}" ]; then HOST_DIR="$VG_HOST_DRIVE"
 elif [ -d /mnt/c ]; then HOST_DIR=/mnt/c
 else HOST_DIR=/
@@ -82,7 +89,8 @@ fi
 case "$HOST_DIR" in /mnt/*) copies=2 ;; *) copies=1 ;; esac
 copies="${VG_RESTORE_DB_COPIES:-$copies}"
 db_bytes=$(q "$DB_URL" "SELECT pg_database_size(current_database())" 2>/dev/null || echo 0)
-need_kb=$(( db_bytes * copies / 1024 + ${VG_HOST_MIN_FREE_GB:-8} * 1024 * 1024 ))
+margin_gb="${VG_RESTORE_MIN_FREE_GB:-${VG_HOST_MIN_FREE_GB:-8}}"
+need_kb=$(( db_bytes * copies / 1024 + margin_gb * 1024 * 1024 ))
 free_kb=$(df -Pk "$HOST_DIR" 2>/dev/null | awk 'NR==2 {print $4}')
 if [ -z "$free_kb" ] || [ "$free_kb" -lt "$need_kb" ]; then
   msg="skipped: $HOST_DIR has $(( ${free_kb:-0} / 1048576 )) GB free, a restore needs ~$(( need_kb / 1048576 )) GB"

@@ -28,25 +28,56 @@ def test_the_v2_outcomes_and_the_flags_are_daily_collections():
     assert out[0][0] == "warn" and "signal outcomes v2 (last good run 19 Nov)" in out[0][2]
 
 
+def _restore(out):
+    return [o for o in out if o[1] == "Collector: backup restore check"]
+
+
 def test_a_failed_restore_check_is_bad_at_once():
-    assert ("restore_check", "backup restore check", 35, 45, True) in watch.PERIODIC
-    out = watch.assess(_inputs(ok={"restore_check": date(2026, 11, 1)},
+    assert ("restore_check", "backup restore check", 8, 15, True) in watch.PERIODIC
+    out = watch.assess(_inputs(ok={"restore_check": date(2026, 11, 18)},
                                last={"restore_check": ("error", date(2026, 11, 20), "vg_2026-11-20.dump.gpg: trade_flow_1m 903673/988825")}))
-    bad = [o for o in out if o[1] == "Collector: backup restore check"]
-    assert bad and bad[0][0] == "bad" and "trade_flow_1m 903673/988825" in bad[0][2]
+    r = _restore(out)
+    assert r and r[0][0] == "bad" and "did not pass" in r[0][2] and "trade_flow_1m 903673/988825" in r[0][2]
 
 
-def test_a_restore_check_skipped_for_room_is_bad_but_a_deferred_one_is_not():
-    skipped = watch.assess(_inputs(last={"restore_check": ("skipped", SESSION, "skipped: / has 9 GB free")}))
-    assert any(o[1] == "Collector: backup restore check" and o[0] == "bad" for o in skipped)
-    deferred = watch.assess(_inputs(last={"restore_check": ("deferred", SESSION, "skipped: market hours")}))
-    assert not any(o[1] == "Collector: backup restore check" for o in deferred)          # last good run 1 day ago: nothing to say
+def test_skipped_for_disk_warns_at_once_even_after_a_recent_pass():
+    out = watch.assess(_inputs(ok={"restore_check": date(2026, 11, 19)},
+                               last={"restore_check": ("skipped", SESSION, "skipped: / has 12 GB free, a restore needs ~15 GB")}))
+    r = _restore(out)
+    assert r == [("warn", "Collector: backup restore check",
+                  "last run on 20 Nov was skipped: skipped: / has 12 GB free, a restore needs ~15 GB")]
+
+
+def test_deferred_is_silent_while_a_pass_is_recent():
+    out = watch.assess(_inputs(ok={"restore_check": date(2026, 11, 15)},
+                               last={"restore_check": ("deferred", SESSION, "skipped: market hours")}))
+    assert _restore(out) == []                                            # 6 days since the last pass: the Sunday job will do it
+
+
+def test_deferred_does_not_hide_that_no_check_passed_for_more_than_8_days():
+    out = watch.assess(_inputs(ok={"restore_check": date(2026, 11, 12)},
+                               last={"restore_check": ("deferred", SESSION, "skipped: market hours")}))
+    r = _restore(out)
+    assert r and r[0][0] == "warn" and "last good run 9 days ago" in r[0][2] and "deferred" in r[0][2]
+    out = watch.assess(_inputs(ok={"restore_check": date(2026, 11, 13)}))      # exactly 8 days: not yet
+    assert _restore(out) == []
+    out = watch.assess(_inputs(ok={"restore_check": date(2026, 11, 5)}))       # 16 days: bad
+    assert _restore(out)[0][0] == "bad"
 
 
 def test_a_restore_check_that_never_passed_warns():
     inp = _inputs()
     inp.last_ok.pop("restore_check")
-    assert ("warn", "Collector: backup restore check", "has never run") in watch.assess(inp)
+    assert ("warn", "Collector: backup restore check", "has never passed") in watch.assess(inp)
+
+
+def test_the_warning_reaches_the_telegram_status():
+    checks = st.build_checks({"now": datetime(2026, 11, 21, 8, 0, tzinfo=timezone(timedelta(hours=7))), "errors": [], "strip": [],
+                              "failed_24h": {}, "blocked_24h": 0,
+                              "watch": [("warn", "Collector: backup restore check", "last run on 20 Nov was skipped: / has 12 GB free")]})
+    level, text = st.telegram_text({"now": datetime(2026, 11, 21, 8, 0, tzinfo=timezone(timedelta(hours=7)))}, checks, "morning")
+    assert level == st.WARN and "backup restore check" in text and "12 GB free" in text
+    assert not st.should_be_silent(level, "evening")
 
 
 def test_corporate_actions_keep_their_age_rule_only():

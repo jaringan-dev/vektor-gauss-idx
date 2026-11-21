@@ -207,3 +207,41 @@ def test_backup_counts_rows_around_the_dump_and_parks_it_in_market_hours():
     i_before, i_dump, i_after = (sh.index("--count-tables \"$WORKDIR/before_"), sh.index("pg_dump -Fc"), sh.index("--count-tables \"$WORKDIR/after_"))
     assert i_before < i_dump < i_after and '> "$DUMP.counts"' in sh
     assert 'restore_pending.dump.gpg' in sh and 'restore_check.sh" --pending' in (ROOT / "scripts" / "weekly.sh").read_text(encoding="utf-8")
+
+
+def test_the_password_never_appears_in_a_command_line_and_the_restore_margin_is_its_own(tmp_path):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "psql.log"
+    (bindir / "psql").write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "ARGS $* PGPASSWORD=${{PGPASSWORD:-}}" >> "{log}"\n'
+        f'case "$*" in *pg_database_size*) echo {9 * GB} ;; esac\nexit 0\n')
+    (bindir / "df").write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "Filesystem 1024-blocks Used Available Capacity Mounted"\n'
+        f'echo "/dev/x 99999999 1 {16 * 1024 * 1024} 1% $3"\n')
+    for f in ("psql", "df"):
+        (bindir / f).chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VG_")}
+    env.update(PATH=f"{bindir}:{env['PATH']}", VG_HOME=str(tmp_path), VG_HOST_DRIVE="/", VG_RESTORE_CLOCK="6 1200",
+               VG_RESTORE_LOG=str(tmp_path / "r.log"), VG_DATABASE_URL="postgresql://vg:s3cretPW99@localhost:5432/vektorgauss",
+               VG_HOST_MIN_FREE_GB="8", VG_RESTORE_MIN_FREE_GB="5")                 # 16 GB free: 9 + 8 would skip, 9 + 5 goes on
+    p = subprocess.run(["bash", str(ROOT / "scripts" / "restore_check.sh"), str(tmp_path / "x.dump")], env=env,
+                       capture_output=True, text=True, timeout=30, check=False)
+    assert "needs ~14 GB" in p.stdout and "-- restore" in p.stdout
+    text = log.read_text()
+    calls = text.count("ARGS ")
+    assert calls >= 2 and text.count("PGPASSWORD=s3cretPW99") == calls     # every call gets the password in its environment ...
+    assert text.count("s3cretPW99") == calls                                # ... and nowhere else (never an argument)
+    assert "postgresql://vg@localhost:5432/vektorgauss" in text
+
+
+def test_backup_hands_the_password_over_the_same_way_and_checks_every_backup():
+    sh = (ROOT / "scripts" / "backup.sh").read_text(encoding="utf-8")
+    assert 'export PGPASSWORD="${BASH_REMATCH[2]}"' in sh
+    assert '"$(cat "$CHECKED" 2>/dev/null)" != "$month"' not in sh             # no longer only the first backup of the month
+    assert "3|4)" in sh                                                          # a space skip is parked for Sunday too
+    weekly = (ROOT / "scripts" / "weekly.sh").read_text(encoding="utf-8")
+    assert 'export VG_RESTORE_MIN_FREE_GB="${VG_RESTORE_MIN_FREE_GB:-5}"' in weekly
+    assert weekly.index("export VG_RESTORE_MIN_FREE_GB") < weekly.index("backup.sh\" --if-due") < weekly.index("restore_check.sh\" --pending")

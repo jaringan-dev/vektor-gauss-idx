@@ -42,14 +42,20 @@ DAILY = (
 # (phase, label, warn after days, bad after days). Not part of the per-session check above (a failed run here never blocks a session).
 # Corporate actions run every trading day since 17 Nov 2026 (were 1st-5th of the month, with a 10-day warning that therefore fired every
 # month from about the 15th): 4 days covers a weekend plus a holiday, 10 days a long holiday break.
-# (phase, label, warn after days, bad after days, a failed LAST run is BAD at once). restore_check (scripts/restore_check.sh) runs with the
-# first backup of each month; until 21 Nov 2026 it had never passed and a failure only counted as one "collector error" in the last 24 h.
+# (phase, label, warn after days, bad after days, react to the LAST run's status). restore_check (scripts/restore_check.sh) checks every
+# backup since 21 Nov 2026 (weekdays: parked and checked by weekly.sh on Sunday), so a pass is expected about once a week: no pass for 8 days
+# is a warning. Until 21 Nov 2026 it had never passed, and a failure only counted as one "collector error" in the last 24 h.
+#   last run 'error'    -> BAD at once (the backup could not be restored)
+#   last run 'skipped'  -> WARN at once (not enough disk for a restore: the room is shrinking, never hidden)
+#   last run 'deferred' -> nothing by itself (the weekday morning backup waits for Sunday); the age rule still applies
 PERIODIC = (
     ("collect_corpactions", "corporate actions", 4, 10, False),
-    ("restore_check", "backup restore check", 35, 45, True),
+    ("restore_check", "backup restore check", 8, 15, True),
 )
 GOOD = ("ok", "no_data")
-FAILED = ("error", "skipped", "blocked")    # 'deferred' (restore check parked outside the market hours) is neither good nor a failure
+FAILED = ("error", "blocked")                # last run of a PERIODIC phase with fail_is_bad: BAD at once
+SKIPPED = ("skipped",)                       # ... could not run (restore check: disk too small): WARN at once
+DEFERRED = ("deferred",)                     # ... postponed on purpose (restore check: weekday -> Sunday): neither good nor a failure
 STILL_DUE_UNTIL = time(20, 30)       # the nightly job is done well before this
 RECORDER_PHASE = "trade_record"
 RECORDER_DONE_AT = time(16, 30)      # the market closes 16:00 (pre-close to 16:05), the recorder stops with it
@@ -110,14 +116,19 @@ def assess(inp: WatchInputs) -> list[tuple[str, str, str]]:
             why = (last[2] or last[0])[:140]
             out.append((BAD, f"Collector: {label}", f"last run on {_d(last[1])} did not pass: {why}"))
             continue
+        if fail_is_bad and last and last[0] in SKIPPED:
+            why = (last[2] or last[0])[:140]
+            out.append((WARN, f"Collector: {label}", f"last run on {_d(last[1])} was skipped: {why}"))
+            continue
+        waiting = f" (latest run on {_d(last[1])} deferred: {(last[2] or '')[:100]})" if fail_is_bad and last and last[0] in DEFERRED else ""
         if ok_day is None:
-            out.append((WARN, f"Collector: {label}", "has never run"))
+            out.append((WARN, f"Collector: {label}", "has never passed" + waiting if fail_is_bad else "has never run"))
             continue
         age = (today - ok_day).days
         if age > bad_d:
-            out.append((BAD, f"Collector: {label}", f"last good run {age} days ago"))
+            out.append((BAD, f"Collector: {label}", f"last good run {age} days ago{waiting}"))
         elif age > warn_d:
-            out.append((WARN, f"Collector: {label}", f"last good run {age} days ago"))
+            out.append((WARN, f"Collector: {label}", f"last good run {age} days ago{waiting}"))
     return out
 
 
