@@ -851,3 +851,17 @@ def test_an_unknown_stock_still_gets_the_plain_page_title(client, monkeypatch):
     monkeypatch.setattr(stockmod, "load", lambda t: None)
     t = client.get("/stock/ZZZZ").text
     assert '<header class="pagehead"><h1>ZZZZ' in t and 'class="stock-head' not in t
+
+
+def test_the_stock_page_shows_the_holders_above_1pct_panel_and_the_largest_holder(client, monkeypatch):
+    from tests.test_holders1pct import _db_rows
+    monkeypatch.setattr(stockmod, "load", lambda t: {**_raw(), "holders1": _db_rows()})
+    t = client.get("/stock/BBCA").text
+    panel = re.search(r'<div class="panel" id="holders1pct">.*?</div>\s*{%|<div class="panel" id="holders1pct">.*?Months on file', t, re.DOTALL)
+    assert panel and "Shareholders above 1%" in t and "677.3M lot" in t and "Controller" in t
+    assert "Changes since 2026-09-30" in t and "New above 1%" in t and "No longer above 1%" in t
+    assert "Largest holder" in t and "PT DWIMURIA INVESTAMA ANDALAN 54.94%" in t
+    assert 'href="https://www.idx.co.id/Media/w/oct.xlsx"' in t
+    webapp._STOCK_CACHE.clear()
+    monkeypatch.setattr(stockmod, "load", lambda t: _raw())
+    assert 'id="holders1pct"' not in client.get("/stock/BBCA").text                # no data: no panel

@@ -103,6 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("collect-hsc",
                    help="official HSC list (high shareholding concentration, IDX page, whole history) -> hsc_events; dashboard risk badge only")
 
+    h1 = sub.add_parser("collect-holders1pct",
+                        help="shareholders above 1%% (KSEI data, monthly IDX workbooks) -> holders_1pct; stock page only, not read by the engine")
+    h1.add_argument("--pending", action="store_true", help="only months not stored yet (the default; kept for the EOD script's wording)")
+    h1.add_argument("--refetch", action="store_true", help="download and replace every listed month again")
+
     bf = sub.add_parser(
         "collect-broker-full",
         help="COMPLETE broker tables (every broker that traded, feed all_data=true) -> broker_flows_full; feeds the stalker / inventory pages only",
@@ -539,6 +544,13 @@ def main(argv: list[str] | None = None) -> int:
             ok = sum(1 for o in outs if o.status == "ok")
             print(f"done: {ok}/{len(outs)} days with filings")
         return 0
+
+    if args.cmd == "collect-holders1pct":
+        from . import holders1pct as _h1
+
+        status, n, detail = _h1.collect(refetch=args.refetch)
+        print(f"collect-holders1pct: {status} - {n} rows stored; {detail}")
+        return 0 if status in ("ok", "no_data") else 1
 
     if args.cmd == "collect-hsc":
         from . import hsc as _hsc

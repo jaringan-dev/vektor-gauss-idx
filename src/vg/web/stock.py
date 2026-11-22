@@ -32,6 +32,7 @@ CHART_SESSIONS = 90
 RANGE_SESSIONS = 250      # "52 weeks" on the stock page: about one year of trading sessions
 RANGE_MIN = 120           # fewer stored sessions than this: no 52-week line (it would describe a shorter period under a 52-week label)
 PEERS_MAX = 6
+HOLDERS_MONTHS_1PCT = 12  # months of the >1% holder list read for one stock (the table shows the newest, the changes the last two)
 
 def _f(v):
     return None if v is None else float(v)
@@ -183,6 +184,17 @@ def load(ticker: str) -> dict | None:
             "WHERE b.ticker = %s AND b.close > 0 AND b.high > 0 AND b.low > 0 ORDER BY b.session_date DESC LIMIT %s",
             (ticker, RANGE_SESSIONS))
         range_rows = cur.fetchall()[::-1]
+        holders1 = []
+        try:                                             # shareholders above 1% (holders1pct.py); absent table (init-db not run yet) = no panel
+            cur.execute("SAVEPOINT h1")
+            cur.execute(
+                "SELECT month_end, row_seq, investor, classification, controller, origin, scripless, scrip, total, pct, source_url "
+                "FROM holders_1pct WHERE ticker = %s AND month_end >= (SELECT coalesce(max(month_end), DATE '1900-01-01') "
+                "- INTERVAL '13 months' FROM holders_1pct WHERE ticker = %s) ORDER BY month_end DESC, row_seq", (ticker, ticker))
+            holders1 = cur.fetchall()
+            cur.execute("RELEASE SAVEPOINT h1")
+        except Exception:  # noqa: BLE001
+            cur.execute("ROLLBACK TO SAVEPOINT h1")
         peers = []
         if meta and meta[1]:                             # the most traded stocks of the same sector on the latest session (not this one)
             cur.execute(
@@ -190,7 +202,7 @@ def load(ticker: str) -> dict | None:
                 "WHERE pb.session_date = %s AND t.sector = %s AND pb.ticker <> %s AND pb.value > 0 "
                 "ORDER BY pb.value DESC LIMIT %s", (latest, meta[1], ticker, PEERS_MAX))
             peers = cur.fetchall()
-    return {"range_rows": range_rows, "peers": peers, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
+    return {"range_rows": range_rows, "peers": peers, "holders1": holders1, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
             "chart_bars": chart_bars, "chart_flow": chart_flow, "chart_brokers": chart_brokers,
             "bpi_levels": bpi_levels, "bpi_values": bpi_values, "research": research_verdicts(flagged_today),
             "bmap_day": bmap_day, "bmap_rows": bmap_rows,
@@ -743,6 +755,80 @@ def peers_view(rows, ticker: str, n: int = PEERS_MAX) -> list[dict]:
     return out[:n]
 
 
+def _lots(shares) -> str:
+    """Shares as lots (100 shares), short: 677.3M lot, 14.2M lot, 950K lot. '—' for nothing."""
+    if not shares:
+        return "—"
+    lots = float(shares) / 100
+    for div, suf in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if lots >= div:
+            return f"{lots / div:.1f}{suf} lot"
+    return f"{lots:,.0f} lot"
+
+
+CONTROLLER_WORD = {"CONTROLLER": "Controller", "AFFILIATE OF THE CONTROLLER": "Controller's affiliate"}
+
+
+def holders_changes(prev: list[dict], cur: list[dict], min_step: float = 0.01) -> list[dict]:
+    """Who entered, left, or moved between two monthly lists (each [{investor, pct}], one stock). Holders are matched by name (the
+    file has no stable id); a name listed twice in one month is summed. A move smaller than `min_step` percentage points is not a
+    change. Largest absolute change first. Pure."""
+    def by_name(rows):
+        out: dict[str, float] = {}
+        for r in rows:
+            out[r["investor"]] = out.get(r["investor"], 0.0) + float(r["pct"] or 0)
+        return out
+
+    a, b = by_name(prev), by_name(cur)
+    out = []
+    for name in set(a) | set(b):
+        before, after = a.get(name), b.get(name)
+        if before is None:
+            kind = "new"
+        elif after is None:
+            kind = "exit"
+        elif abs(after - before) >= min_step:
+            kind = "up" if after > before else "down"
+        else:
+            continue
+        delta = (after or 0.0) - (before or 0.0)
+        out.append({"investor": name, "kind": kind, "before": None if before is None else f"{before:.2f}%",
+                    "after": None if after is None else f"{after:.2f}%", "delta": f"{delta:+.2f} pts",
+                    "c": fmt.signcls(delta), "_abs": abs(delta)})
+    out.sort(key=lambda r: (-r["_abs"], r["investor"]))
+    for r in out:
+        del r["_abs"]
+    return out
+
+
+def holders1pct_view(rows) -> dict | None:
+    """The >1% holder panel. rows = [(month_end, row_seq, investor, classification, controller, origin, scripless, scrip, total,
+    pct, source_url)], any order, one stock. Newest month as the table, the change against the month before, and the months on
+    file. Pure. None without data."""
+    if not rows:
+        return None
+    months: dict = {}
+    for r in rows:
+        months.setdefault(r[0], []).append(r)
+    order = sorted(months, reverse=True)
+    latest = sorted(months[order[0]], key=lambda r: (-(float(r[9] or 0)), r[1]))
+
+    def item(r):
+        pct = float(r[9]) if r[9] is not None else None
+        return {"investor": r[2], "classification": r[3] or "—", "controller": CONTROLLER_WORD.get(r[4] or "", ""),
+                "origin": {"L": "Local", "F": "Foreign"}.get(r[5] or "", "—"), "pct": f"{pct:.2f}%" if pct is not None else "—",
+                "pct_raw": pct, "scripless": _lots(r[6]), "scrip": _lots(r[7]), "scripless_raw": r[6] or 0, "scrip_raw": r[7] or 0}
+
+    items = [item(r) for r in latest]
+    total = sum(i["pct_raw"] or 0 for i in items)
+    changes = None
+    if len(order) > 1:
+        prev = [{"investor": r[2], "pct": r[9]} for r in months[order[1]]]
+        changes = {"since": order[1].isoformat(), "rows": holders_changes(prev, [{"investor": r[2], "pct": r[9]} for r in latest])}
+    return {"month": order[0].isoformat(), "rows": items, "total": f"{total:.2f}%", "n": len(items), "source_url": latest[0][10],
+            "largest": items[0] if items else None, "months": [m.isoformat() for m in order], "changes": changes}
+
+
 def build_view(raw: dict, track: dict | None = None, *, balance: float | None = None,
                risk_pct: float = 0.01, fee: float = risk.DEFAULT_FEE, zone_evidence: dict | None = None) -> dict:
     """Template context for one stock. `track` maps tag -> forward-test row ({status, n, edge_h5, edge_after_cost})."""
@@ -843,4 +929,5 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "holders": holders_view(raw.get("holders")),
         "disclosures": disclosure_view(raw.get("disclosures")),
         "range52": range52(raw.get("range_rows")), "peers": peers_view(raw.get("peers"), t),
+        "holders1": holders1pct_view(raw.get("holders1")),
     }

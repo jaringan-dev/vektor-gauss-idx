@@ -2,7 +2,7 @@
    does not need scrolling. Colours, blur and radii come from the shared tokens (glass look unchanged); no rule here removes a focus outline. */
 /* Hub (22 Nov 2026, after chartloom.com/c): a big search box, the market in three numbers, every screen as a card. Chips are neutral on
    purpose: green is kept for patterns that passed the forward test, and none has. */
-.hero { text-align:center; padding:28px 16px 18px; }
+.hero { text-align:center; padding:18px 16px 14px; }
 .hero-title { margin:0; font:700 clamp(26px,4vw,40px)/1.15 var(--font-head); letter-spacing:-.02em; }
 .hero-sub { margin:8px auto 18px; max-width:620px; color:var(--muted); }
 .hero-form { display:flex; gap:8px; max-width:640px; margin:0 auto; }

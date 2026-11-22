@@ -3,7 +3,7 @@
   var toc = document.getElementById("toc"); if (!toc) return;
   var LABELS = { "price": "Overview", "summary": "Summary", "broker-map": "Broker map", "flow": "Foreign flow", "broker-days": "Broker days", "groups": "By group", "bounds": "Bounds",
                  "broker-scoring": "Scoring", "historical-edge": "Edge history", "patterns": "Patterns", "risk": "Price zones",
-                 "recent": "Last 10", "brokers": "Top brokers", "ownership": "Ownership", "filings": "Filings", "corp": "Corp. actions" };
+                 "recent": "Last 10", "brokers": "Top brokers", "holders1pct": "Holders >1%", "ownership": "Ownership", "filings": "Filings", "corp": "Corp. actions" };
   var secs = [].filter.call(document.querySelectorAll("main .panel[id]"), function (s) { return LABELS[s.id]; });
   if (secs.length < 3) return;
   var ul = document.createElement("ul"), links = {}, hold = 0;

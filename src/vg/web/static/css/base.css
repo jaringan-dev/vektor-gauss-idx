@@ -694,3 +694,29 @@ footer { font-size:12.5px; line-height:1.55; }
 .lwc-legend { margin:6px 0 0; min-height:1.4em; font-size:12px; line-height:1.4; color:var(--fg); font-variant-numeric:tabular-nums; }
 @media (pointer:coarse) { .lwc-tools button { min-width:44px; min-height:44px; font-size:13px; } }
 @media (max-width:640px) { .lwc { height:280px; } .lwc-legend { min-height:2.8em; } }
+
+/* ---- density layer (22 Nov 2026): the owner found pages "not dense". Measured on a 1869-px screen: main stopped at 1500 px on the left,
+   leaving a ~290-px empty strip on every page, with 20-px gaps between cards. Now the content takes the full width (centred only on very
+   wide screens), cards sit 14 px apart with 14/16-px padding, and table rows are a little tighter. Prose keeps its reading width. ---- */
+main { max-width:none; padding:14px 18px; }
+@media (min-width:2100px) { main { max-width:1880px; margin:0 auto; } }
+.panel { padding:14px 16px; margin-bottom:14px; }
+.panel h2 { font-size:16px; margin-bottom:6px; }
+.panel h3 { margin-top:12px; }
+.grid { gap:12px; margin-bottom:14px; }
+th, td { padding:6px 10px; }
+.pagehead { margin:4px 0 12px; }
+.pagehead h1 { font-size:clamp(20px, 1vw + 14px, 26px); }
+@media (max-width:640px) { main { padding:var(--s-3) var(--s-4); } .panel { padding:var(--s-3) var(--s-4); } }
+/* A card that only holds a filter form and its hint (Seasonality, Indices, ...): one row, not two lines and an empty card. */
+.panel:has(> form.filterbar:first-child):not(:has(table, svg, canvas, .lwc, .ccards, details)) { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; }
+.panel:has(> form.filterbar:first-child):not(:has(table, svg, canvas, .lwc, .ccards, details)) > form.filterbar { margin:0; max-width:none; flex:0 1 auto; align-items:center; }
+.panel:has(> form.filterbar:first-child):not(:has(table, svg, canvas, .lwc, .ccards, details)) > .note { margin:0; flex:1 1 280px; }
+/* Today: the add box and the list of watchlist stocks on one row on a wide screen. */
+@media (min-width:860px) {
+  #watchlist { display:grid; grid-template-columns:minmax(260px,420px) minmax(0,1fr); gap:6px 18px; align-items:center; }
+  #watchlist > h2, #watchlist > .note, #watchlist > .wl-msg, #watchlist > .err { grid-column:1 / -1; }
+  #watchlist > form.filterbar { margin:0; }
+  #watchlist > .wl-chips, #watchlist > p.note:last-child { margin:0; }
+}
+.panel:has(> form.filterbar:first-child):not(:has(table, svg, canvas, .lwc, .ccards, details)) > form.filterbar input:not([type=hidden]) { min-width:16ch; flex:0 0 auto; }

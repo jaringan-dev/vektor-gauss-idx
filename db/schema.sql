@@ -810,6 +810,35 @@ CREATE TABLE IF NOT EXISTS hsc_events (
     PRIMARY KEY (ticker, action, event_at)
 );
 
+-- Shareholders above 1% of every listed stock, monthly (KSEI data published by IDX on the "Data Kepemilikan Saham" page since
+-- 3 Mar 2026; `vg collect-holders1pct`, src/vg/holders1pct.py). One row per line of the workbook; row_seq (order within the stock)
+-- is the key because investor names are not guaranteed unique. controller = 'CONTROLLER' / 'AFFILIATE OF THE CONTROLLER' (from the
+-- issuer's LBRE of the month before, in the file since Nov 2026), origin = 'L' / 'F' / NULL (special scrip account). Shares, not lots.
+-- Shown on the stock page only; nothing in the engine reads it.
+CREATE TABLE IF NOT EXISTS holders_1pct (
+    month_end       DATE NOT NULL,
+    ticker          TEXT NOT NULL,
+    row_seq         INT NOT NULL,
+    issuer          TEXT,
+    investor        TEXT NOT NULL,
+    classification  TEXT,
+    controller      TEXT,
+    origin          TEXT,
+    nationality     TEXT,
+    domicile        TEXT,
+    scripless       BIGINT,
+    scrip           BIGINT,
+    total           BIGINT,
+    pct             NUMERIC,
+    source_url      TEXT,
+    raw_sha         TEXT,
+    source          TEXT NOT NULL,
+    source_tier     SMALLINT NOT NULL,
+    fetched_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (month_end, ticker, row_seq)
+);
+CREATE INDEX IF NOT EXISTS idx_holders_1pct_ticker ON holders_1pct (ticker, month_end DESC);
+
 
 -- Feed REST calls actually sent, per WIB day, `vg` command and endpoint (src/vg/feedcalls.py). Retries count (the feed counts each request).
 -- Written when a command ends; read by `vg feed-calls`. Measures the quota use that was only estimated before (decision due before 1 Dec 2026).

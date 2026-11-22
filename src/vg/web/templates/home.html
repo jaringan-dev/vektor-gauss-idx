@@ -2,6 +2,7 @@
 {% from "_macros.html" import term, ticker, tag_chips, db_error, disclaimer, hsc_badge %}
 {% block title %}Screener — Vektor Gauss{% endblock %}
 {% block subtitle %}Screener{% endblock %}
+{% block pagehead %}{% if not v or error or not session_date %}{{ super() }}{% endif %}{% endblock %}
 
 {% block head_extra %}
   <link rel="stylesheet" href="{{ static_url('css/home.css') }}">
@@ -16,6 +17,32 @@
 {%- endmacro %}
 
 {% block content %}
+  {#- The hub first (22 Nov 2026, owner's request): search box, then the market, then Top movers and everything else. -#}
+  {% if v and not error and session_date %}
+    {#- Hub (22 Nov 2026, laid out after chartloom.com/c): one big search box, the codes most likely to be opened, and the market in three numbers. -#}
+    <section class="hero" aria-label="Search">
+      <h1 class="hero-title">What are you researching today?</h1>
+      <p class="hero-sub">Search a stock code or name, or a term, to open its page: charts, broker flow, ownership and the tests behind every pattern.</p>
+      <form method="get" action="/search" class="hero-form" role="search" aria-label="Search, main box">
+        <label for="q-hero" class="sr-only">Search a stock or a term</label>
+        <input id="q-hero" name="q" type="search" autocomplete="off" placeholder="Search a stock (e.g. BBCA, Bank Central Asia) or a term (e.g. CR3)">
+        <button type="submit">Search</button>
+      </form>
+      {% if v.popular %}<p class="hero-pop"><span class="note">Popular:</span>{% for t in v.popular %} {{ ticker(t) }}{% endfor %}
+        <span class="note">(your watchlist, then the most traded)</span></p>{% endif %}
+    </section>
+
+    {% set eod = v.eod %}
+    <section class="panel market-sum" aria-label="Market summary, session {{ session_date }}">
+      <div class="ms-head"><span class="eyebrow">Market summary</span>
+        <span class="badge {{ 'ready' if eod.state == 'scored' else ('warn-pill' if eod.state in ('behind', 'computed') else 'probation') }}" title="{{ eod.sub }}">{{ eod.word }}</span>
+        <span class="note">session {{ session_date }} · <a href="/market">Market</a></span></div>
+      {% if v.market_cells %}
+      <ul class="ms-cells">{% for c in v.market_cells %}<li><span class="ms-l">{{ c.label }}</span><b>{{ c.value }}</b> <span class="ms-chip {{ c.c }}">{{ c.chip }}</span></li>{% endfor %}</ul>
+      {% elif v.market_error %}<p class="note">The market numbers could not be read ({{ v.market_error }}); the rest of the page is unaffected.</p>
+      {% else %}<p class="note">No market numbers for this session.</p>{% endif %}
+    </section>
+  {% endif %}
   {% if tape and tape.boards %}
     
     <section class="tape" aria-label="Top movers, end of day {{ tape.session_date }}" style="--dur:{{ tape.seconds }}s">
@@ -65,29 +92,6 @@
   {% else %}
     {#- Market line + where the quick-scan lists meet (home.overlap, 22 Nov 2026; replaced the four header cards). -#}
     {% set eod = v.eod %}
-    {#- Hub (22 Nov 2026, laid out after chartloom.com/c): one big search box, the codes most likely to be opened, and the market in three numbers. -#}
-    <section class="hero" aria-label="Search">
-      <h2 class="hero-title">What are you researching today?</h2>
-      <p class="hero-sub">Search a stock code or name, or a term, to open its page: charts, broker flow, ownership and the tests behind every pattern.</p>
-      <form method="get" action="/search" class="hero-form" role="search" aria-label="Search, main box">
-        <label for="q-hero" class="sr-only">Search a stock or a term</label>
-        <input id="q-hero" name="q" type="search" autocomplete="off" placeholder="Search a stock (e.g. BBCA, Bank Central Asia) or a term (e.g. CR3)">
-        <button type="submit">Search</button>
-      </form>
-      {% if v.popular %}<p class="hero-pop"><span class="note">Popular:</span>{% for t in v.popular %} {{ ticker(t) }}{% endfor %}
-        <span class="note">(your watchlist, then the most traded)</span></p>{% endif %}
-    </section>
-
-    {% set eod = v.eod %}
-    <section class="panel market-sum" aria-label="Market summary, session {{ session_date }}">
-      <div class="ms-head"><span class="eyebrow">Market summary</span>
-        <span class="badge {{ 'ready' if eod.state == 'scored' else ('warn-pill' if eod.state in ('behind', 'computed') else 'probation') }}" title="{{ eod.sub }}">{{ eod.word }}</span>
-        <span class="note">session {{ session_date }} · <a href="/market">Market</a></span></div>
-      {% if v.market_cells %}
-      <ul class="ms-cells">{% for c in v.market_cells %}<li><span class="ms-l">{{ c.label }}</span><b>{{ c.value }}</b> <span class="ms-chip {{ c.c }}">{{ c.chip }}</span></li>{% endfor %}</ul>
-      {% elif v.market_error %}<p class="note">The market numbers could not be read ({{ v.market_error }}); the rest of the page is unaffected.</p>
-      {% else %}<p class="note">No market numbers for this session.</p>{% endif %}
-    </section>
 
     {% set ov = v.overlap %}
     {#- The stored quadrant (5-session price direction x 5-session foreign net) next to every stock shown above the table. -#}

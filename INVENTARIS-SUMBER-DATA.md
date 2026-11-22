@@ -216,3 +216,13 @@ Skenario A + langganan **broker summary per emiten EOD** dari redistributor IDX 
 
 **Langkah berikut yang saya sarankan (masih tanpa kode):**
 kirim email/pertanyaan ke: (a) IDX Data Services, (b) 1–2 redistributor lokal, (c) KSEI (soal ORCHiD / frekuensi kepemilikan), (d) Invezgo + Sectors.app. Bawa daftar pertanyaan §6. Setelah jawaban masuk → putuskan Skenario A vs B → baru desain skema & pipeline.
+
+## Tambahan 22 Nov 2026: pemegang saham di atas 1% (dipakai)
+- **Sumber:** idx.co.id → Perusahaan Tercatat → Data Kepemilikan Saham, file "Pemegang Saham di Atas 1% per <tanggal>" (XLSX bulanan,
+  data KSEI, publik sejak 3 Mar 2026; status pengendali/afiliasi sejak Kep-00160/BEI/11-2026). Daftar file ada di state Nuxt halaman,
+  sama dengan halaman HSC. Di halaman yang sama: "Pemegang Saham di Atas 5%" harian dan "Data Klasifikasi Investor" (belum dikumpulkan).
+- **Format (dicek pada file 30 Okt 2026):** satu sheet, penafian KSEI di baris 1-3, header di baris 5: DATE (serial Excel), SHARE_CODE,
+  ISSUER_NAME, INVESTOR_NAME, INVESTOR_CLASSIFICATION, CONTROLLER_OR_AFFILIATE, LOCAL_FOREIGN, NATIONALITY, DOMICILE, HOLDINGS_SCRIPLESS,
+  HOLDINGS_SCRIP, TOTAL_HOLDING_SHARES (lembar), PERCENTAGE. 7.149 baris, 961 saham.
+- **Akses:** curl biasa ditolak Cloudflare (403); klien browser `curl_cffi` yang sama dengan kolektor IDX lain berhasil dari IP rumah.
+  Di VPS lewat relay `VG_IDX_PROXY`. Kolektor: `vg collect-holders1pct` → `holders_1pct` (ARCHITECTURE.md §3).

@@ -56,18 +56,22 @@
     <div class="panel" id="price">
       <h2>Price, last 90 sessions</h2>
       <p class="px-line"><b>{{ v.close }}</b> <span class="{{ v.chg.c }}">{{ v.chg.t }} today</span>{% if v.sample %} · <span class="badge {{ 'probation' if v.sample.key == 'forward' else 'warn-pill' }}" title="{{ v.sample.text }}">{{ v.sample.word }}</span>{% endif %}</p>
+      {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price',
+         {'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'patterns': '/api/chart/patterns/' ~ ticker}) }}
+      <details class="howto"><summary>How to read this chart</summary>
       <p class="note">Candles: hollow = closed above the open, solid = closed below. {% if v.zone_note.drawn %}Dashed lines are the past 10-session {{ term('excursion', 'lows') }} (red) and
          {{ term('excursion', 'highs') }} (green) of the price zones below, labelled with the share of past windows that reached them. {% endif %}Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
          Hover a candle for its numbers (with scripts on, the chart has the buttons 1M to All, zoom and drag, and shows the whole history; the plain picture shows the last 90 sessions).
          Prices are adjusted for splits and bonus issues.</p>
-      {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price',
-         {'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'patterns': '/api/chart/patterns/' ~ ticker}) }}
+      </details>
       {{ range52_block() }}
       {% if v.charts.bpi %}
       <h3 class="subhead">{{ term('bpi', 'Bandar Power Index') }} per day, under the same candles</h3>
+      <details class="howto"><summary>How to read the BPI bars</summary>
       <p class="note">One bar per session, lined up with the candle above it: green above +10 points (a few houses did the buying),
          red below -10 (the selling was the concentrated side), grey between. No bar = no broker table that day.
          Read it as a description: a run of green under a rising price is buying concentration, not a forecast.</p>
+      </details>
       <p class="note" data-lwc-note="bpi" hidden>Drawn as the second pane of the price chart above, on the same days.</p>
       <div data-lwc-part="bpi">{{ chart(v.charts.bpi, v.charts.bpi_m) }}</div>
       {% endif %}
@@ -113,6 +117,7 @@
             <div><dt>Traded value, {{ v.latest }}</dt><dd>{{ ex.day_value if ex else '—' }}</dd></div>
             <div><dt>Median value ({{ ex.n_value_days if ex else 0 }} sessions)</dt><dd>{{ ex.median_value if ex else '—' }}</dd></div>
             <div><dt>Round trip, {{ (own_row or first_row).label if (own_row or first_row) else 'order' }}</dt><dd>{{ (own_row or first_row).total if (own_row or first_row) else '—' }} <span class="note">estimate</span></dd></div>
+            {% if v.holders1 and v.holders1.largest %}<div><dt>Largest holder <span class="note">({{ v.holders1.month }})</span></dt><dd>{{ v.holders1.largest.investor }} {{ v.holders1.largest.pct }}</dd></div>{% endif %}
             <div><dt>Shareholders</dt><dd>{% if v.holders %}{{ v.holders.latest.holders }} <span class="note">{{ v.holders.latest.month }}</span>{% else %}—{% endif %}</dd></div>
           </dl>
         </div>
@@ -533,6 +538,42 @@
       <p class="note">Broker data is not available for this stock. Per-broker coverage is limited to about 200 liquid stocks.</p>
       {% endif %}
     </details>
+
+    {#- Shareholders above 1% (holders1pct.py): KSEI's monthly list, published by IDX. A description of who holds the stock, not a signal. -#}
+    {% if v.holders1 %}{% set h1 = v.holders1 %}
+    <div class="panel" id="holders1pct">
+      <h2>Shareholders above 1% <span class="note">data per {{ h1.month }} · {{ h1.n }} holder{{ 's' if h1.n != 1 else '' }}, together {{ h1.total }}</span></h2>
+      <p class="note">KSEI's monthly list, published by IDX{% if h1.source_url %} (<a href="{{ h1.source_url }}" rel="noopener">the workbook</a>){% endif %}.
+        Scripless = held in KSEI accounts, scrip = paper certificates held at the registrar. The controller column is what the company
+        itself reported in its registry report of the month before. One lot = 100 shares.</p>
+      <div class="table-scroll" role="region" aria-label="Shareholders above 1%, scrolls inside this box" tabindex="0">
+      <table aria-label="Shareholders above 1%">
+        <thead><tr><th scope="col" style="text-align:left">Investor</th><th scope="col">Holding</th><th scope="col">Scrip</th><th scope="col">Scripless</th>
+          <th scope="col" style="text-align:left">Type</th><th scope="col" style="text-align:left">Local / foreign</th><th scope="col" style="text-align:left">Status</th></tr></thead>
+        <tbody>{% for r in h1.rows %}
+          <tr><td style="text-align:left"><b>{{ r.investor }}</b></td><td><span class="h1-pct">{{ r.pct }}</span></td>
+            <td>{{ r.scrip }}</td><td>{{ r.scripless }}</td><td style="text-align:left">{{ r.classification }}</td>
+            <td style="text-align:left">{{ r.origin }}</td><td style="text-align:left">{% if r.controller %}<span class="badge probation">{{ r.controller }}</span>{% endif %}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% if h1.changes %}
+      <h3 class="subhead">Changes since {{ h1.changes.since }}</h3>
+      {% if h1.changes.rows %}
+      <table aria-label="Changes in the shareholders above 1% since the month before">
+        <thead><tr><th scope="col" style="text-align:left">Investor</th><th scope="col" style="text-align:left">Change</th><th scope="col">Before</th><th scope="col">Now</th><th scope="col">Difference</th></tr></thead>
+        <tbody>{% for c in h1.changes.rows %}
+          <tr><td style="text-align:left">{{ c.investor }}</td>
+            <td style="text-align:left">{{ {'new': 'New above 1%', 'exit': 'No longer above 1%', 'up': 'Raised', 'down': 'Lowered'}[c.kind] }}</td>
+            <td>{{ c.before or '—' }}</td><td>{{ c.after or '—' }}</td><td class="{{ c.c }}">{{ c.delta }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="note">No holder entered, left or moved by 0.01 points or more.</p>{% endif %}
+      <p class="note">Matched by investor name between the two monthly files. A holder falling under 1% only leaves the list; it does not
+        mean the shares were sold to anyone on this list. Months on file: {{ h1.months|join(', ') }}.</p>
+      {% endif %}
+    </div>
+    {% endif %}
 
     <details class="panel fold" id="ownership">
       <summary><h2>Ownership (KSEI, monthly)</h2></summary>

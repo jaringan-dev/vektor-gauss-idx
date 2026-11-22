@@ -105,6 +105,7 @@ run_or_alert "IDX halts"            vg collect-halts       --backfill "$BACK" "$
 vg collect-free-float --recent 10 || true
 # Official HSC list (one IDX page, whole history; dashboard risk badge only, nothing computed reads it). Best-effort.
 vg collect-hsc || true
+vg collect-holders1pct --pending || true   # shareholders >1% (IDX/KSEI monthly workbook, through the relay like collect-hsc): 1 page read a day, a workbook only for a new month
 # Corporate-action schedule from KSEI (dividends, rights, bonus; one request, ~3 s, no feed quota). EVERY trading day since 17 Nov 2026:
 # it used to run on the 1st-5th of the month only, so actions announced after the 5th (KSEI adds a few a day) were missing for up to
 # four weeks (0 upcoming ex-dates stored on 17 Nov, 11 after a catch-up) and compute-adj below missed their factors. Best-effort.

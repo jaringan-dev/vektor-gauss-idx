@@ -70,3 +70,11 @@ dl.perf3 dt { font-size:12px; color:var(--muted); } dl.perf3 dd { margin:2px 0 0
            text-decoration:none; background:var(--prob-bg); }
 .peers a:hover { border-color:var(--accent); }
 .peers .px { margin-left:auto; font-size:12px; font-variant-numeric:tabular-nums; }
+/* "How to read" notes fold under the chart (22 Nov 2026): the price card stays short, the words are one click away. */
+details.howto { margin:8px 0 4px; font-size:13px; }
+details.howto > summary { cursor:pointer; color:var(--link); font-size:12.5px; }
+details.howto > p { margin:6px 0 0; }
+/* The right-hand column follows the reader down the long left-hand price card on a tall wide screen (it is shorter than the screen there). */
+@media (min-width:1100px) and (min-height:820px) {
+  .ov-right { position:sticky; top:calc(var(--topnav-h, 0px) + 104px); }
+}

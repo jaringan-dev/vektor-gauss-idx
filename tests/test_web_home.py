@@ -677,3 +677,13 @@ def test_long_track_record_tables_fold_on_a_phone_without_splitting_a_pattern(cl
     t = inline_assets(client.get("/").text)
     assert "table[data-fold]" in t and "table.cut tbody tr.m-more { display:none; }" in t
     assert "the start of the next group" in t                                        # the fold moves to a row whose first cell has content
+
+
+def test_the_search_hub_is_the_first_thing_on_the_page_and_carries_the_only_title(client):
+    t = client.get("/?fresh=1").text
+    main = t[t.index('<main id="main"'):]
+    assert main.index('class="hero"') < main.index("market-sum")
+    if 'class="tape"' in main:
+        assert main.index("market-sum") < main.index('class="tape"')
+    assert main.count("<h1") == 1 and '<h1 class="hero-title">What are you researching today?</h1>' in main
+    assert '<header class="pagehead">' not in main
