@@ -69,6 +69,8 @@ def test_every_sidebar_item_has_an_icon_a_tooltip_and_a_text_label_that_stays_re
 def test_the_active_item_is_a_filled_pill_with_enough_contrast():
     assert _contrast("#ffffff", "#0369a1") >= 4.5 and _contrast("#ffffff", "#4f46e5") >= 4.5   # --accent-fg on --accent, Azure Slate and Indigo (light)
     assert _contrast("#0b1220", "#38bdf8") >= 4.5 and _contrast("#0e0d1f", "#818cf8") >= 4.5   # and their dark sets
+    assert _contrast("#ffffff", "#27272a") >= 4.5 and _contrast("#ffffff", "#334155") >= 4.5   # Light and Slate
+    assert _contrast("#18181b", "#e4e4e7") >= 4.5 and _contrast("#0f141b", "#94a3b8") >= 4.5   # and their dark sets
     assert _contrast("#ffffff", "#15803d") >= 4.5 and _contrast("#ffffff", "#b91c1c") >= 4.5   # the HAKA / HAKI bar labels
 
 

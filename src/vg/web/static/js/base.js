@@ -74,15 +74,17 @@ try {
 } catch (e) { if (window.console) console.error(e); }
 
 try {
-  /* Palette button: Azure Slate (default) <-> Indigo, kept in localStorage "vg-palette"; the <head> script applies it before paint. */
+  /* Palette button: Azure Slate (default) -> Indigo -> Light -> Slate, kept in localStorage "vg-palette"; the <head> script applies it
+     before paint. "Light" is stored as "neutral" so it never reads like the theme's light mode. */
   (function () {
     var btn = document.getElementById("palette-btn"); if (!btn) return;
     var root = document.documentElement;
-    var names = { azure: "Azure Slate", indigo: "Indigo" };
-    function current() { return root.getAttribute("data-palette") === "indigo" ? "indigo" : "azure"; }
+    var order = ["azure", "indigo", "neutral", "slate"];
+    var names = { azure: "Azure Slate", indigo: "Indigo", neutral: "Light", slate: "Slate" };
+    function current() { var p = root.getAttribute("data-palette"); return order.indexOf(p) > 0 ? p : "azure"; }
     function show() { var c = current(); btn.textContent = "◆ " + names[c]; btn.setAttribute("aria-label", "Colour palette: " + names[c] + ". Press to change."); }
     btn.addEventListener("click", function () {
-      var next = current() === "azure" ? "indigo" : "azure";
+      var next = order[(order.indexOf(current()) + 1) % order.length];
       if (next === "azure") root.removeAttribute("data-palette"); else root.setAttribute("data-palette", next);
       try { if (next === "azure") localStorage.removeItem("vg-palette"); else localStorage.setItem("vg-palette", next); } catch (e) {}
       show();

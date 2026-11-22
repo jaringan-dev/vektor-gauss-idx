@@ -43,7 +43,7 @@ def test_interactive_chips_and_badges_meet_the_24px_target_size():
 
 def test_plain_links_use_a_theme_aware_colour_instead_of_the_browser_default():
     assert "a:not([class]) { color:var(--link)" in BASE
-    assert BASE.count("--link:") == 6                                   # each palette (Azure Slate, Indigo): light, system dark, picked dark
+    assert BASE.count("--link:") == 12                                  # each of the 4 palettes: light, system dark, picked dark
 
 
 def test_every_input_has_a_label_or_aria_label():
@@ -78,8 +78,10 @@ def _ratio(a, b):
 _PARSE = lambda block: dict(re.findall(r"--([a-z-]+):\s*(#[0-9a-fA-F]{3,6})", block))  # noqa: E731
 _BLOCK = lambda sel: re.search(re.escape(sel) + r" \{(.*?)\}", BASE, re.S).group(1)  # noqa: E731
 _MEDIA = re.search(r"@media \(prefers-color-scheme: dark\) \{(.*?)\n\}", BASE, re.S).group(1)
-_SYSTEM = {"azure": ':root:not([data-theme="light"]):not([data-palette="indigo"])', "indigo": ':root[data-palette="indigo"]:not([data-theme="light"])'}
-_PICKED = {"azure": ':root[data-theme="dark"]', "indigo": ':root[data-theme="dark"][data-palette="indigo"]'}
+PALETTES = ("azure", "indigo", "neutral", "slate")          # neutral = "Light" on the button
+_SYSTEM = {"azure": ':root:not([data-theme="light"]):not([data-palette])',
+           **{p: f':root[data-palette="{p}"]:not([data-theme="light"])' for p in PALETTES[1:]}}
+_PICKED = {"azure": ':root[data-theme="dark"]', **{p: f':root[data-theme="dark"][data-palette="{p}"]' for p in PALETTES[1:]}}
 
 
 def _in_media(sel):
@@ -87,14 +89,16 @@ def _in_media(sel):
 
 
 def _tokens():
-    """The four palettes as the browser resolves them: Azure Slate (`:root`) and Indigo (`[data-palette="indigo"]` over it), each light and dark."""
+    """Every palette as the browser resolves it: Azure Slate (`:root`) and the others (`[data-palette="..."]` over it), each light and dark."""
     azure = _PARSE(re.search(r":root \{(.*?)\}", BASE, re.S).group(1))
-    indigo = {**azure, **_PARSE(_BLOCK(':root[data-palette="indigo"]'))}
-    return {"azure-light": azure, "azure-dark": {**azure, **_PARSE(_in_media(_SYSTEM["azure"]))},
-            "indigo-light": indigo, "indigo-dark": {**indigo, **_PARSE(_in_media(_SYSTEM["indigo"]))}}
+    out = {"azure-light": azure, "azure-dark": {**azure, **_PARSE(_in_media(_SYSTEM["azure"]))}}
+    for p in PALETTES[1:]:
+        light = {**azure, **_PARSE(_BLOCK(f':root[data-palette="{p}"]'))}
+        out[p + "-light"], out[p + "-dark"] = light, {**light, **_PARSE(_in_media(_SYSTEM[p]))}
+    return out
 
 
-@pytest.mark.parametrize("palette", ["azure", "indigo"])
+@pytest.mark.parametrize("palette", PALETTES)
 def test_the_two_copies_of_each_dark_palette_are_identical(palette):
     """System dark and an explicit 'Dark' pick must look the same, or the toggle would change colours unexpectedly."""
     system, picked = _PARSE(_in_media(_SYSTEM[palette])), _PARSE(_BLOCK(_PICKED[palette]))
@@ -104,7 +108,8 @@ def test_the_two_copies_of_each_dark_palette_are_identical(palette):
 def test_theme_choice_is_applied_before_first_paint_and_survives_blocked_storage():
     head = (TEMPLATES / "base.html").read_text(encoding="utf-8").split("<link rel=\"stylesheet\"")[0]
     assert 'localStorage.getItem("vg-theme")' in head and 'setAttribute("data-theme"' in head and "catch (e)" in head
-    assert 'localStorage.getItem("vg-palette") === "indigo"' in head and 'setAttribute("data-palette", "indigo")' in head
+    assert 'localStorage.getItem("vg-palette")' in head and 'p === "indigo" || p === "neutral" || p === "slate"' in head
+    assert 'setAttribute("data-palette", p)' in head
     assert 'color-scheme: light dark' in BASE and ':root[data-theme="light"] { color-scheme: light; }' in BASE
 
 
@@ -114,11 +119,13 @@ def test_theme_button_is_a_labelled_button_that_cycles_auto_light_dark():
     assert 'btn.setAttribute("aria-label", "Colour theme: "' in BASE                      # the name always states the current choice
 
 
-def test_palette_button_is_a_labelled_button_that_switches_azure_slate_and_indigo():
+def test_palette_button_is_a_labelled_button_that_cycles_four_palettes():
     assert 'id="palette-btn"' in BASE and 'aria-label="Colour palette: Azure Slate. Press to change."' in BASE
     assert 'localStorage.setItem("vg-palette", next)' in BASE and 'localStorage.removeItem("vg-palette")' in BASE
     assert 'btn.setAttribute("aria-label", "Colour palette: " + names[c]' in BASE
-    assert '{ azure: "Azure Slate", indigo: "Indigo" }' in BASE
+    assert 'var order = ["azure", "indigo", "neutral", "slate"];' in BASE
+    assert '{ azure: "Azure Slate", indigo: "Indigo", neutral: "Light", slate: "Slate" }' in BASE
+    assert "order[(order.indexOf(current()) + 1) % order.length]" in BASE
 
 
 def test_surfaces_are_flat_no_frosted_glass_and_no_neon_left():
@@ -132,7 +139,7 @@ PAIRS = [("fg", "bg"), ("fg", "panel"), ("muted", "bg"), ("muted", "panel"), ("l
          ("pos", "prob-bg"), ("neg", "prob-bg"), ("pos", "bg"), ("neg", "bg")]   # price changes sit on the card tint and the page too
 
 
-@pytest.mark.parametrize("theme", ["azure-light", "azure-dark", "indigo-light", "indigo-dark"])
+@pytest.mark.parametrize("theme", [f"{p}-{m}" for p in PALETTES for m in ("light", "dark")])
 @pytest.mark.parametrize("fg,bg", PAIRS)
 def test_palette_pairs_meet_aa_contrast(theme, fg, bg):
     t = _tokens()[theme]
