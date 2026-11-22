@@ -46,20 +46,13 @@ def test_accumulation_tags_come_from_the_glossary_and_exclude_the_wash_flag():
 
 # ---- view --------------------------------------------------------------------------------------------------
 
-def test_cards_count_accumulation_and_wash_separately_and_average_the_watchlist_bpi():
-    v = home.build_view(_raw(), watchlist=("BBCA", "PRDA", "NOPE"))
-    assert v["cards"]["acc"] == {"n": 2, "of": 4}                                 # BBCA (AKUM-ASING) + RAJA (KSEI-INST-AKUM)
-    assert v["cards"]["wash"] == {"n": 1}
-    avg = v["cards"]["avg"]
-    assert avg["t"] == "+6.0 pts" and avg["c"] == "pos"                           # (0.30 - 0.18) / 2
-    assert avg["sub"] == "2 of 3 watchlist stocks have a BPI."
-
-
-def test_average_bpi_is_na_without_a_watchlist_or_without_scores_never_zero():
-    empty = home.build_view(_raw(), watchlist=())["cards"]["avg"]
-    assert empty["t"] == "N/A" and empty["c"] == "" and "empty" in empty["sub"]
-    unscored = home.build_view(_raw(), watchlist=("ZZZZ",))["cards"]["avg"]
-    assert unscored["t"] == "N/A" and "None of your 1" in unscored["sub"]
+def test_the_four_header_cards_are_gone_and_the_market_line_reads_the_stored_numbers():
+    v = home.build_view({**_raw(), "market": {"ihsg": (Decimal(7100), Decimal(7150)), "breadth": (280, 310, 150, Decimal(9e12)),
+                                              "foreign": (Decimal(-1.2e12), Decimal(-1.0e12))}})
+    assert "cards" not in v
+    assert v["market"][0].startswith("The Jakarta Composite closed at 7,100, down 0.70%") and "280 stocks rose, 310 fell" in v["market"][1]
+    assert "net sellers" in v["market"][2]
+    assert home.build_view(_raw())["market"] == []                                # no market numbers: no line, no error
 
 
 def test_bpi_cell_is_signed_and_coloured_and_na_when_null():
@@ -92,9 +85,82 @@ def test_notice_states_whether_scores_are_missing_and_where_they_stop():
     assert "vg init-db" in absent
 
 
+# ---- "In several lists" (home.overlap) ----------------------------------------------------------------------
+
+def _ov_row(t, value=10e9):
+    return {"ticker": t, "value_raw": value, "price": "1,000", "chg": {"t": "+1.0%", "c": "pos"}}
+
+
+def _ff(*rows, days=5):
+    """foreignflow.load shape: (ticker, net, avg value a session, 5-session price change)."""
+    return {"days": [date(2026, 11, d) for d in range(1, days + 1)],
+            "rows": [{"ticker": t, "net": net, "val": avg * days, "n": days, "chg5": chg, "close": 500.0, "prev": 495.0}
+                     for t, net, avg, chg in rows]}
+
+
+def test_overlap_counts_lists_from_the_complete_lists_and_orders_most_lists_first():
+    nine = [{"ticker": f"N{i}"} for i in range(8)] + [{"ticker": "NINTH"}]        # 9th of a box: past the box's top 5, still a chip
+    cl = {"all_agree": [{"ticker": "AAA"}], "all_warn": [], "all_surge": [{"ticker": "AAA"}, {"ticker": "BBB"}],
+          "all_net": nine + [{"ticker": "AAA"}]}
+    ff = _ff(("AAA", 5e9, 20e9, 0.05), ("BBB", 3e9, 10e9, 0.00), ("NINTH", 2e9, 5e9, -0.03), ("ONE", 9e9, 30e9, 0.0))
+    retail = {"sell": [{"ticker": "NINTH"}], "buy": []}
+    rows = [_ov_row(t) for t in ("AAA", "BBB", "NINTH", "ONE")]
+    ov = home.overlap(rows, cl, ff, retail, min_lists=2)
+    got = [(e["ticker"], e["n"]) for e in ov["rows"]]
+    assert got == [("AAA", 4), ("NINTH", 3), ("BBB", 2)]                           # ONE is in one list only: not listed
+    aaa = ov["rows"][0]
+    assert [c["t"] for c in aaa["chips"]] == ["Signs agree", "Volume surge", "Broker net buy", "Foreign buy"]   # up 5%: not "price not up"
+    ninth = ov["rows"][1]
+    assert [c["t"] for c in ninth["chips"]] == ["Broker net buy", "Foreign buy · price not up", "Non-retail"]
+    bbb = ov["rows"][2]
+    assert bbb["chips"][-1]["t"] == "Foreign buy · price not up" and bbb["avg_value_t"] == "Rp10.0B"            # a size, so unsigned
+
+
+def test_overlap_leaves_out_thin_stocks_and_ties_go_to_the_more_traded_one():
+    cl = {"all_agree": [{"ticker": "THIN"}, {"ticker": "BIG"}, {"ticker": "MID"}], "all_warn": [],
+          "all_surge": [{"ticker": "THIN"}, {"ticker": "BIG"}, {"ticker": "MID"}], "all_net": []}
+    ff = _ff(("THIN", 0.0, 0.5e9, 0.0), ("BIG", 0.0, 50e9, 0.0), ("MID", 0.0, 2e9, 0.0))
+    ov = home.overlap([_ov_row("THIN", 0.5e9), _ov_row("BIG"), _ov_row("MID")], cl, ff, None, min_lists=2)
+    assert [e["ticker"] for e in ov["rows"]] == ["BIG", "MID"]                    # THIN: Rp0.5B a session, under the Rp1B rule
+    # no 5-session row: today's value decides (here enough)
+    ov2 = home.overlap([_ov_row("NEW", 3e9)], {"all_agree": [{"ticker": "NEW"}], "all_surge": [{"ticker": "NEW"}]}, None, None,
+                       min_lists=2)
+    assert [e["ticker"] for e in ov2["rows"]] == ["NEW"]
+
+
+def test_overlap_warning_chip_is_styled_and_the_watchlist_shows_every_stock_with_or_without_chips():
+    cl = {"all_agree": [], "all_warn": [{"ticker": "WWW"}], "all_surge": [{"ticker": "WWW"}], "all_net": []}
+    ov = home.overlap([_ov_row("WWW")], cl, None, None, watchlist=["WWW", "QUIET"], min_lists=2)
+    assert ov["rows"][0]["chips"][0] == {"key": "warn", "t": "Warning", "warn": True}
+    assert [(e["ticker"], len(e["chips"])) for e in ov["watch"]] == [("WWW", 2), ("QUIET", 0)]
+    assert ov["watch"][1]["price"] == "N/A"                                       # not in today's rows: no number is made up
+
+
+def test_the_overlap_note_is_descriptive_says_not_tested_and_has_no_advice_words():
+    from vg.web.narrative import FORBIDDEN
+
+    note = home.OVERLAP_NOTE.lower()
+    assert "not tested" in note and "not a signal" in note and "not supported" in note and "move together" in note
+    assert home.OVERLAP_MIN == 3                                                  # the default the page uses
+    two = {"all_agree": [{"ticker": "TWO"}], "all_surge": [{"ticker": "TWO"}]}
+    assert home.overlap([_ov_row("TWO")], two, None, None)["n"] == 0             # two lists: under the default
+    assert not any(w in note for w in FORBIDDEN)
+
+
+def test_malformed_market_numbers_name_the_error_on_the_line_and_keep_the_page():
+    v = home.build_view({**_raw(), "market": {"ihsg": (date(2026, 9, 3),), "breadth": (date(2026, 9, 3),), "foreign": (None,)}})
+    assert v["market"] == [] and v["market_error"] in ("IndexError", "TypeError", "ValueError") and v["rows"]
+
+
+def test_the_boxes_show_five_cards():
+    rows = [_raw_row(f"S{i:02d}", "AKUM-ASING") for i in range(9)]
+    v = home.build_view(_raw(rows))
+    assert home.CLUSTER_MAX == 5 and all(len(v["clusters"][k]) <= 5 for k, _ in home.CLUSTERS)
+
+
 def test_an_empty_session_still_builds():
     v = home.build_view(_raw([]))
-    assert v["rows"] == [] and v["cards"]["acc"] == {"n": 0, "of": 0} and v["cards"]["avg"]["t"] == "N/A"
+    assert v["rows"] == [] and v["overlap"] == {"rows": [], "n": 0, "watch": []}
 
 
 # ---- filter / sort / paging --------------------------------------------------------------------------------
@@ -188,13 +254,13 @@ def test_the_haka_bar_adds_up_to_one_hundred_and_is_none_without_order_flow():
 
 
 def test_the_eod_card_has_three_honest_states():
-    scored = home.build_view(_raw())["cards"]["eod"]
+    scored = home.build_view(_raw())["eod"]
     assert (scored["state"], scored["word"], scored["t"]) == ("scored", "Scored", "2026-11-05")
     unscored = [_raw_row("AAAA", "MARKUP")]
-    behind = home.build_view(_raw(unscored, last_scored=date(2026, 9, 3)))["cards"]["eod"]
+    behind = home.build_view(_raw(unscored, last_scored=date(2026, 9, 3)))["eod"]
     assert behind["state"] == "behind" and behind["t"] == "2026-09-03" and "63 days" in behind["sub"]
-    assert home.build_view(_raw(unscored))["cards"]["eod"]["state"] == "none"
-    assert home.build_view(_raw(unscored, columns_present=False))["cards"]["eod"]["word"] == "Not set up"
+    assert home.build_view(_raw(unscored))["eod"]["state"] == "none"
+    assert home.build_view(_raw(unscored, columns_present=False))["eod"]["word"] == "Not set up"
 
 
 # ---- load(): scoring columns not in the database yet --------------------------------------------------------
@@ -307,13 +373,13 @@ def test_home_is_the_screener_with_three_header_cards_and_the_scored_table(clien
     r = client.get("/")
     assert r.status_code == 200
     t = r.text
-    for needle in ("Total accumulation", "Wash trading alert", "Average BPI, watchlist", "+6.0 pts", "session 2026-11-05",
-                   'aria-label="Stock screener"', "+30.0 pts", "-18.0 pts", 'href="/stock/BBCA"', "Not investment advice"):
+    for needle in ("session 2026-11-05", 'aria-label="Stock screener"', "+30.0 pts", "-18.0 pts", 'href="/stock/BBCA"',
+                   "Not investment advice", "In several lists"):
         assert needle in t, needle
-    cards = re.search(r'<section class="grid kpis".*?</section>', t, re.DOTALL).group(0)
-    assert re.search(r'<div class="k">Total accumulation</div>\s*<div class="v"><a class="kpi-link" href="\?view=acc">2</a></div>', cards)
-    assert re.search(r'<div class="k">Wash trading alert</div>\s*<div class="v">1</div>', cards)
-    assert len(re.findall(r'<div class="kpi[ "]', cards)) == 4 and "Last scored session" in cards and ">Scored<" in cards       # the fourth card: EOD / scoring status
+    for gone in ("Total accumulation", "Wash trading alert", "Average BPI, watchlist", '<section class="grid kpis"'):
+        assert gone not in t, gone
+    line = re.search(r'<section class="panel market-line".*?</section>', t, re.DOTALL).group(0)
+    assert ">Scored<" in line and "No market numbers for this session." in line          # the EOD state moved into the market line
 
 
 def test_home_colours_bpi_badges_the_wash_stock_and_shows_na(client):
@@ -347,10 +413,10 @@ def test_home_hides_the_aggressor_column_when_almost_no_stock_has_order_flow(cli
     assert "column is hidden: only 0 of 20 stocks have order-flow data" in t and 'href="/today#watchlist"' in t
 
 
-def test_home_empty_watchlist_card_links_to_where_stocks_are_added(client, monkeypatch):
+def test_home_empty_watchlist_line_links_to_where_stocks_are_added(client, monkeypatch):
     monkeypatch.setattr(webapp, "_watchlist", list)
-    cards = re.search(r'<section class="grid kpis".*?</section>', client.get("/?fresh=1").text, re.DOTALL).group(0)
-    assert 'Your watchlist is empty. <a href="/today#watchlist">Add stocks</a>' in cards
+    ov = re.search(r'<section class="panel overlap".*?</section>', client.get("/?fresh=1").text, re.DOTALL).group(0)
+    assert 'empty. <a href="/today#watchlist">Add stocks</a>' in ov
 
 
 def test_home_filters_and_sorting_work_through_the_address(client):
@@ -463,7 +529,8 @@ def test_every_page_carries_the_wide_table_script(client):
 def test_today_breadth_counts_only_stocks_that_traded_like_market():
     import inspect
     from vg.web import today
-    assert "AND value > 0" in inspect.getsource(today.load)     # same population as market.breadth, so /today and /market agree
+    assert "AND value > 0" in inspect.getsource(today.market_raw)   # same population as market.breadth, so /today, / and /market agree
+    assert "market_raw(cur, session_date)" in inspect.getsource(today.load)
 
 
 def test_narrow_screen_css_keeps_mover_cards_swipeable_and_badges_wrappable():

@@ -21,22 +21,30 @@ def _f(v):
     return None if v is None else float(v)
 
 
+def market_raw(cur, session_date: date) -> dict:
+    """The three market numbers behind `market_sentences` (index close, up/down/unchanged + value, foreign net). READ-ONLY.
+    Shared by /today and the market line on `/`."""
+    cur.execute("SELECT close, prev FROM index_bars WHERE index_code = 'COMPOSITE' AND session_date = %s", (session_date,))
+    ihsg = cur.fetchone()
+    # Only stocks that traded (value > 0), the same population /market counts, so both pages show the same up/down/unchanged.
+    cur.execute(
+        "SELECT count(*) FILTER (WHERE close > prev), count(*) FILTER (WHERE close < prev), count(*) FILTER (WHERE close = prev), "
+        "sum(value) FROM price_bars WHERE session_date = %s AND prev > 0 AND close > 0 AND value > 0", (session_date,))
+    breadth = cur.fetchone()
+    cur.execute(
+        "SELECT sum(sc.nff_d0), sum(sc.nff_d0) FILTER (WHERE pb.value >= %s) FROM signal_components sc "
+        "JOIN price_bars pb ON pb.session_date = sc.session_date AND pb.ticker = sc.ticker "
+        "WHERE sc.session_date = %s AND sc.nff_d0 IS NOT NULL", (LIQUID_VALUE_IDR, session_date))
+    foreign = cur.fetchone()
+    return {"ihsg": ihsg, "breadth": breadth, "foreign": foreign}
+
+
 def load(session_date: date, watch: list[str]) -> dict:
     from ..db import connect
 
     with connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT close, prev FROM index_bars WHERE index_code = 'COMPOSITE' AND session_date = %s", (session_date,))
-        ihsg = cur.fetchone()
-        # Only stocks that traded (value > 0), the same population /market counts, so both pages show the same up/down/unchanged.
-        cur.execute(
-            "SELECT count(*) FILTER (WHERE close > prev), count(*) FILTER (WHERE close < prev), count(*) FILTER (WHERE close = prev), "
-            "sum(value) FROM price_bars WHERE session_date = %s AND prev > 0 AND close > 0 AND value > 0", (session_date,))
-        breadth = cur.fetchone()
-        cur.execute(
-            "SELECT sum(sc.nff_d0), sum(sc.nff_d0) FILTER (WHERE pb.value >= %s) FROM signal_components sc "
-            "JOIN price_bars pb ON pb.session_date = sc.session_date AND pb.ticker = sc.ticker "
-            "WHERE sc.session_date = %s AND sc.nff_d0 IS NOT NULL", (LIQUID_VALUE_IDR, session_date))
-        foreign = cur.fetchone()
+        mk = market_raw(cur, session_date)
+        ihsg, breadth, foreign = mk["ihsg"], mk["breadth"], mk["foreign"]
 
         base = """
             SELECT pb.ticker, pb.close, pb.prev, pb.value, sc.nff_d0, sc.nff_w1, sc.quadrant, sc.foreign_consistency_10d,

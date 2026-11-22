@@ -63,34 +63,45 @@
       <p class="note">There are no rows in <code>signal_log</code>. Run <code>vg compute</code> first.</p>
     </div>
   {% else %}
-    <section class="grid kpis" data-density="compact" aria-label="Session summary">
-      <div class="kpi">
-        <div class="k">Total accumulation</div>
-        <div class="v"><a class="kpi-link" href="?view=acc">{{ v.cards.acc.n }}</a></div>
-        <div class="s" title="stocks with an accumulation pattern, of {{ v.cards.acc.of }} listed">stocks with an accumulation pattern, of {{ v.cards.acc.of }} listed</div>
-      </div>
-      <div class="kpi wash">
-        <div class="k">Wash trading alert</div>
-        <div class="v">{{ v.cards.wash.n }}</div>
-        <div class="s" title="concentrated buying, but the same houses also sell">concentrated buying, but the same houses also sell</div>
-      </div>
-      <div class="kpi">
-        <div class="k">Average BPI, watchlist</div>
-        <div class="v {{ v.cards.avg.c }}">{{ v.cards.avg.t }}</div>
-        <div class="s" title="{{ v.cards.avg.sub }}">{% if v.cards.avg.wl_empty %}Your watchlist is empty. <a href="/today#watchlist">Add stocks</a>{% else %}{{ v.cards.avg.sub }}{% endif %}</div>
-      </div>
-      {% set eod = v.cards.eod %}
-      <div class="kpi eod-{{ eod.state }}">
-        <div class="k">Last scored session</div>
-        <div class="v {{ eod.c }}">{{ eod.t }}</div>
-        <div class="s" title="{{ eod.sub }}"><span class="badge {{ 'ready' if eod.state == 'scored' else ('warn-pill' if eod.state in ('behind', 'computed') else 'probation') }}">{{ eod.word }}</span> {{ eod.sub }}</div>
-      </div>
+    {#- Market line + where the quick-scan lists meet (home.overlap, 22 Nov 2026; replaced the four header cards). -#}
+    {% set eod = v.eod %}
+    <section class="panel market-line" aria-label="Market, session {{ session_date }}">
+      <p><span class="badge {{ 'ready' if eod.state == 'scored' else ('warn-pill' if eod.state in ('behind', 'computed') else 'probation') }}" title="{{ eod.sub }}">{{ eod.word }}</span>
+        {% if v.market %}{{ v.market|join(' ') }}{% elif v.market_error %}The market line could not be read ({{ v.market_error }}); the rest of the page is unaffected.{% else %}No market numbers for this session.{% endif %}
+        <a class="note" href="/market">Market</a></p>
+    </section>
+
+    {% set ov = v.overlap %}
+    {% macro ov_chips(e) -%}
+      {%- for c in e.chips %}<span class="ochip{{ ' warn' if c.warn else '' }}">{{ c.t }}</span>{% endfor -%}
+    {%- endmacro %}
+    {% macro ov_row(e) -%}
+      <tr><td class="t-left">{{ ticker(e.ticker) }}</td><td>{{ e.price }} <span class="{{ e.chg.c }}">{{ e.chg.t }}</span></td>
+        <td class="t-left">{{ ov_chips(e) }}</td><td>{{ e.n }}</td><td>{{ e.avg_value_t }}</td></tr>
+    {%- endmacro %}
+    <section class="panel overlap" id="overlap" aria-label="Stocks in several lists">
+      <h2>In several lists <span class="note">{{ ov.n }}</span> <span class="badge probation" title="{{ v.overlap_note }}">Not tested</span></h2>
+      <p>Liquid stocks that appear in 3 or more of the lists below, most lists first. Open a stock to read its page.</p>
+      {% if ov.rows %}
+      <table class="ovtable" aria-label="Stocks in several lists">
+        <thead><tr><th scope="col" class="t-left">Stock</th><th scope="col">Price</th><th scope="col" class="t-left">Lists</th><th scope="col" title="How many lists">#</th><th scope="col">Avg value / session</th></tr></thead>
+        <tbody>{% for e in ov.rows[:v.overlap_show] %}{{ ov_row(e) }}{% endfor %}</tbody>
+      </table>
+      {% if ov.n > v.overlap_show %}
+      <details><summary>Show all {{ ov.n }}</summary>
+        <table class="ovtable" aria-label="Stocks in several lists, the rest"><tbody>{% for e in ov.rows[v.overlap_show:] %}{{ ov_row(e) }}{% endfor %}</tbody></table>
+      </details>{% endif %}
+      {% else %}<p class="note">No liquid stock appears in 3 or more lists today.</p>{% endif %}
+      <p class="ov-watch"><b>Watchlist today:</b>
+        {% if ov.watch %}{% for e in ov.watch %}<span class="ovw">{{ ticker(e.ticker) }} {% if e.chips %}{{ ov_chips(e) }}{% else %}<span class="note">—</span>{% endif %}</span>{% endfor %}
+        {% else %}<span class="note">empty. <a href="/today#watchlist">Add stocks</a></span>{% endif %}</p>
+      <p class="foot ov-foot">{{ v.overlap_note }}</p>
     </section>
 
     {% if v.notice %}<div class="answer notice" role="status"><span class="q">Scores for this session</span>{{ v.notice }}</div>{% endif %}
 
     {#- The 3-second scan. Neutral/accent colours on purpose: green is for patterns that passed the forward test, and none has. -#}
-    {#- One box per KPI tile above, same grid. "see all" opens the box's full list in the table below and jumps to it (#stocks). -#}
+    {#- Eight short boxes, top 5 each. "see all" opens the box's full list in the table below and jumps to it (#stocks). -#}
     {% set empties = {'agree': 'No stock has 3 or more agreeing signs without a warning today.',
                       'warn': 'Nothing warns against the broker numbers today.',
                       'surge': 'No stock traded at least 2x its usual regular-market value today.',

@@ -115,7 +115,7 @@ def _live_raw(stored=0, live=2, last=date(2026, 9, 3)):
 
 def test_the_card_and_notice_say_the_scores_are_live_not_missing_and_not_stored():
     v = home.build_view(_live_raw())
-    card = v["cards"]["eod"]
+    card = v["eod"]
     assert (card["state"], card["word"], card["t"]) == ("computed", "Computed", "2026-11-05") and "last stored: 2026-09-03" in card["sub"]
     assert "computed on the fly" in v["notice"] and "nothing is written" in v["notice"] and "wash flag only appears once the engine has run" in v["notice"]
     assert next(r for r in v["rows"] if r["ticker"] == "AAAA")["bpi_live"] is True
@@ -124,12 +124,12 @@ def test_the_card_and_notice_say_the_scores_are_live_not_missing_and_not_stored(
 
 def test_the_live_wash_flag_is_never_drawn_from_a_live_number():
     v = home.build_view(_live_raw())
-    assert v["cards"]["wash"]["n"] == 0 and not any(r["wash"] for r in v["rows"])          # the wash flag is a stored tag only
+    assert not any(r["wash"] for r in v["rows"])          # the wash flag is a stored tag only
 
 
 def test_when_some_rows_are_stored_the_notice_stays_quiet():
     v = home.build_view(_live_raw(stored=3, live=2))
-    assert v["notice"] is None and v["cards"]["eod"]["state"] == "scored"
+    assert v["notice"] is None and v["eod"]["state"] == "scored"
 
 
 def test_the_screener_marks_live_numbers_and_leaves_stored_ones_unmarked(client, monkeypatch):  # noqa: F811

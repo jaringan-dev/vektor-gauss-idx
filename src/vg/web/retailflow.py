@@ -36,7 +36,7 @@ MIN_SESSIONS = 10             # of WINDOW: a stock with data on fewer sessions i
 MIN_AVG_VALUE = 1e9           # Rp per session with data
 MIN_SHARE = 0.05              # |retail net| / traded value ...
 MIN_NET_IDR = 50e9            # ... or |retail net| in rupiah over the window (added 17 Nov 2026 at the owner's request)
-BOX_MAX = 8                   # rows in each box on `/`
+BOX_MAX = 5                   # rows in each box on `/` (8 until 22 Nov 2026)
 SHARE_BOX_FLOOR_IDR = 20e9    # the "%" view of the boxes on `/`: only stocks with |retail net| at or above this, largest share first.
                               # 18 Nov 2026: without a floor the top of that order was Rp3-20B names (share 14-70% of a thin value).
 

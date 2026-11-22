@@ -1,17 +1,24 @@
-/* Compact screener. One row of KPI tiles, a tight toolbar, and a table that scrolls inside its own box under a sticky header, so the page itself
+/* Compact screener. A market line, the overlap table, a tight toolbar, and a table that scrolls inside its own box under a sticky header, so the page itself
    does not need scrolling. Colours, blur and radii come from the shared tokens (glass look unchanged); no rule here removes a focus outline. */
-.grid.kpis[data-density="compact"] { grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:10px; }
-[data-density="compact"] .kpi { padding:6px 10px; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; column-gap:8px; }
-[data-density="compact"] .kpi:hover { transform:none; }
-[data-density="compact"] .kpi .k { font-size:11px; letter-spacing:.01em; line-height:1.25; grid-column:1; }
-[data-density="compact"] .kpi .v { font-size:18px; line-height:1.2; grid-column:2; grid-row:1; text-align:right; }
-[data-density="compact"] .kpi .s { font-size:11px; line-height:1.3; margin-top:1px; grid-column:1 / -1;
-                   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; }   /* up to two lines; the full text is in the tooltip */
-[data-density="compact"] .kpi .badge { padding:0 6px; font-size:10px; }
+/* Market line and the "In several lists" table (22 Nov 2026, in place of the four KPI tiles). Chips are neutral on purpose: green is kept
+   for patterns that passed the forward test, and none has. */
+.market-line { padding:8px 12px; margin-bottom:10px; }
+.market-line p { margin:0; font-size:13px; line-height:1.45; }
+.overlap { margin-bottom:12px; }
+.overlap > p { margin:2px 0 8px; }
+.ovtable { width:100%; border-collapse:collapse; font-size:13px; }
+.ovtable th, .ovtable td { padding:4px 8px; border-bottom:1px solid var(--border); text-align:right; vertical-align:middle; }
+.ovtable th.t-left, .ovtable td.t-left { text-align:left; }
+.ovtable td:nth-child(3) { white-space:normal; min-width:0; }                        /* chips wrap to the next line on a narrow screen */
+.ovtable td:nth-child(1), .ovtable td:nth-child(2) { white-space:nowrap; }
+.ochip { display:inline-block; margin:1px 4px 1px 0; padding:1px 7px; border-radius:999px; font-size:11px; line-height:1.5;
+         border:1px solid var(--border); background:var(--prob-bg); color:var(--prob-fg); white-space:nowrap; }
+.ochip.warn { background:var(--warn-bg); color:var(--warn-fg); border-color:var(--warn-fg); }
+.overlap details summary { cursor:pointer; margin:6px 0; font-size:12px; }
+.ov-watch { margin:8px 0 0; font-size:13px; line-height:1.9; }
+.ovw { margin-right:12px; white-space:nowrap; }
 @media (max-width:760px) {
-  .grid.kpis[data-density="compact"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  [data-density="compact"] .kpi { display:block; }                                  /* two tiles per row: label above value, as before */
-  [data-density="compact"] .kpi .v { text-align:left; }
+  .ovtable th:nth-child(4), .ovtable td:nth-child(4), .ovtable th:nth-child(5), .ovtable td:nth-child(5) { display:none; }
 }
 
 /* Top movers: a moving tape (pauses on hover, on keyboard focus and with its button; still for reduced motion) + five small cards. */
