@@ -72,19 +72,24 @@
     </section>
 
     {% set ov = v.overlap %}
+    {#- The stored quadrant (5-session price direction x 5-session foreign net) next to every stock shown above the table. -#}
+    {% macro qtag(t) -%}
+      {%- set q = v.quad.get(t) -%}
+      {%- if q %}<a class="qtag" href="/guide#{{ q.key }}" data-term="{{ q.key }}" title="Quadrant: 5-session price direction and foreign net">{{ q.word }}</a>{% else %}<span class="qtag none" title="No quadrant: no weekly foreign net for this stock">—</span>{% endif -%}
+    {%- endmacro %}
     {% macro ov_chips(e) -%}
       {%- for c in e.chips %}<span class="ochip{{ ' warn' if c.warn else '' }}">{{ c.t }}</span>{% endfor -%}
     {%- endmacro %}
     {% macro ov_row(e) -%}
       <tr><td class="t-left">{{ ticker(e.ticker) }}</td><td>{{ e.price }} <span class="{{ e.chg.c }}">{{ e.chg.t }}</span></td>
-        <td class="t-left">{{ ov_chips(e) }}</td><td>{{ e.n }}</td><td>{{ e.avg_value_t }}</td></tr>
+        <td class="t-left">{{ qtag(e.ticker) }}</td><td class="t-left">{{ ov_chips(e) }}</td><td>{{ e.n }}</td><td>{{ e.avg_value_t }}</td></tr>
     {%- endmacro %}
     <section class="panel overlap" id="overlap" aria-label="Stocks in several lists">
       <h2>In several lists <span class="note">{{ ov.n }}</span> <span class="badge probation" title="{{ v.overlap_note }}">Not tested</span></h2>
       <p>Liquid stocks that appear in 3 or more of the lists below, most lists first. Open a stock to read its page.</p>
       {% if ov.rows %}
       <table class="ovtable" aria-label="Stocks in several lists">
-        <thead><tr><th scope="col" class="t-left">Stock</th><th scope="col">Price</th><th scope="col" class="t-left">Lists</th><th scope="col" title="How many lists">#</th><th scope="col">Avg value / session</th></tr></thead>
+        <thead><tr><th scope="col" class="t-left">Stock</th><th scope="col">Price</th><th scope="col" class="t-left"><a class="t" href="/guide#q_accumulation" data-term="q_accumulation">Quadrant</a></th><th scope="col" class="t-left">Lists</th><th scope="col" title="How many lists">#</th><th scope="col">Avg value / session</th></tr></thead>
         <tbody>{% for e in ov.rows[:v.overlap_show] %}{{ ov_row(e) }}{% endfor %}</tbody>
       </table>
       {% if ov.n > v.overlap_show %}
@@ -93,7 +98,7 @@
       </details>{% endif %}
       {% else %}<p class="note">No liquid stock appears in 3 or more lists today.</p>{% endif %}
       <p class="ov-watch"><b>Watchlist today:</b>
-        {% if ov.watch %}{% for e in ov.watch %}<span class="ovw">{{ ticker(e.ticker) }} {% if e.chips %}{{ ov_chips(e) }}{% else %}<span class="note">—</span>{% endif %}</span>{% endfor %}
+        {% if ov.watch %}{% for e in ov.watch %}<span class="ovw">{{ ticker(e.ticker) }} {{ qtag(e.ticker) }} {% if e.chips %}{{ ov_chips(e) }}{% else %}<span class="note">—</span>{% endif %}</span>{% endfor %}
         {% else %}<span class="note">empty. <a href="/today#watchlist">Add stocks</a></span>{% endif %}</p>
       <p class="foot ov-foot">{{ v.overlap_note }}</p>
     </section>
@@ -126,7 +131,7 @@
             {%- if key == 'surge' %} <span class="ev ev-mixed"><span aria-hidden="true">📊</span> {{ '%.1f'|format(r.surge_x) }}x usual</span>
             {%- elif key == 'net' %} <span class="ev ev-mixed"><span aria-hidden="true">🏦</span> {{ r.net.broker }} {{ r.net.days }}/{{ r.net.days_ok }} days</span>
             {%- else %} <span class="ev ev-{{ r.ev.state }}">{{ r.ev.text }}</span>{% endif %}
-            <span class="sub">
+            <span class="sub">{{ qtag(r.ticker) }} ·&nbsp;
               {%- if key in ('agree', 'warn') -%}
                 BPI 5s {{ r.win.bpi.t }}{% for b in r.badges %} · <span aria-hidden="true">{{ b.icon }}</span> {{ b.text }}{% endfor %}
               {%- else -%}
@@ -155,7 +160,7 @@
           {% for r in ff[side] %}
           <li class="ccard"><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a><span class="px">{{ r.px_t }} <span class="{{ r.day_cls }}">{{ r.day_t }}</span></span>
             <span class="ev ev-mixed">{{ r.net_t }} net</span>
-            <span class="sub">{{ r.share_t }} of value · price 5 sessions {{ r.chg5_t }}</span></li>
+            <span class="sub">{{ qtag(r.ticker) }} · {{ r.share_t }} of value · price 5 sessions {{ r.chg5_t }}</span></li>
           {% endfor %}
         </ul>
         {% elif v.foreign_error %}<p class="note">Foreign flow could not be read ({{ v.foreign_error }}); the rest of the page is unaffected.</p>
@@ -171,7 +176,7 @@
           {% for r in rows %}
           <li class="ccard" title="Retail brokers {{ word }} {{ r.net_t }} net over {{ r.n }} sessions"><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a><span class="px">{{ r.px_now_t }} <span class="{{ r.day_cls }}">{{ r.day_t }}</span></span>
             <span class="ev ev-mixed">{{ r.net_t }} net</span>
-            <span class="sub">{{ r.share_t }} of value · {{ word }} on {{ r.sold_days if side == 'sell' else r.bought_days }} of {{ r.n }} sessions</span></li>
+            <span class="sub">{{ qtag(r.ticker) }} · {{ r.share_t }} of value · {{ word }} on {{ r.sold_days if side == 'sell' else r.bought_days }} of {{ r.n }} sessions</span></li>
           {% endfor %}
         </ul>
       {% endmacro %}

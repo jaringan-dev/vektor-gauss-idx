@@ -9,16 +9,20 @@
 .ovtable { width:100%; border-collapse:collapse; font-size:13px; }
 .ovtable th, .ovtable td { padding:4px 8px; border-bottom:1px solid var(--border); text-align:right; vertical-align:middle; }
 .ovtable th.t-left, .ovtable td.t-left { text-align:left; }
-.ovtable td:nth-child(3) { white-space:normal; min-width:0; }                        /* chips wrap to the next line on a narrow screen */
+.ovtable td:nth-child(4) { white-space:normal; min-width:0; }                        /* chips wrap to the next line on a narrow screen */
 .ovtable td:nth-child(1), .ovtable td:nth-child(2) { white-space:nowrap; }
 .ochip { display:inline-block; margin:1px 4px 1px 0; padding:1px 7px; border-radius:999px; font-size:11px; line-height:1.5;
          border:1px solid var(--border); background:var(--prob-bg); color:var(--prob-fg); white-space:nowrap; }
 .ochip.warn { background:var(--warn-bg); color:var(--warn-fg); border-color:var(--warn-fg); }
+.qtag { font-size:11px; color:var(--muted); text-decoration:none; border-bottom:1px dotted var(--border); white-space:nowrap; }
+.qtag:hover { color:var(--fg); }
+.qtag.none { border-bottom:0; }
+.cluster li.ccard a.qtag { font-weight:400; min-width:0; color:var(--muted); }   /* beats the card link rule below */
 .overlap details summary { cursor:pointer; margin:6px 0; font-size:12px; }
 .ov-watch { margin:8px 0 0; font-size:13px; line-height:1.9; }
 .ovw { margin-right:12px; white-space:nowrap; }
 @media (max-width:760px) {
-  .ovtable th:nth-child(4), .ovtable td:nth-child(4), .ovtable th:nth-child(5), .ovtable td:nth-child(5) { display:none; }
+  .ovtable th:nth-child(5), .ovtable td:nth-child(5), .ovtable th:nth-child(6), .ovtable td:nth-child(6) { display:none; }
 }
 
 /* Top movers: a moving tape (pauses on hover, on keyboard focus and with its button; still for reduced motion) + five small cards. */

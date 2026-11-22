@@ -238,9 +238,10 @@ def test_foreign_load_reads_five_price_sessions_and_only_selects():
 
     from vg.web import foreignflow as ff
 
-    cur = _Cur([(d,) for d in reversed(DAYS[:5])], [("AAAA", Decimal(5), Decimal(100), 5, Decimal("0.01"), Decimal(110), Decimal(100))])
+    cur = _Cur([(d,) for d in reversed(DAYS[:5])], [("AAAA", Decimal(5), Decimal(100), 5, Decimal("0.01"), Decimal(110), Decimal(100), "AKUMULASI")])
     out = ff.load(cur, DAYS[4])
-    assert out == {"days": DAYS[:5], "rows": [{"ticker": "AAAA", "net": 5.0, "val": 100.0, "n": 5, "chg5": 0.01, "close": 110.0, "prev": 100.0}]}
+    assert out == {"days": DAYS[:5], "rows": [{"ticker": "AAAA", "net": 5.0, "val": 100.0, "n": 5, "chg5": 0.01, "close": 110.0, "prev": 100.0,
+                                                    "quadrant": "AKUMULASI"}]}
     assert all(s.lstrip().upper().startswith("SELECT") for s, _p in cur.log) and "nff_w1" in cur.log[1][0]
 
 

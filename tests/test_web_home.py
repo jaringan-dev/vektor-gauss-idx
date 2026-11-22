@@ -109,11 +109,12 @@ def test_overlap_counts_lists_from_the_complete_lists_and_orders_most_lists_firs
     got = [(e["ticker"], e["n"]) for e in ov["rows"]]
     assert got == [("AAA", 4), ("NINTH", 3), ("BBB", 2)]                           # ONE is in one list only: not listed
     aaa = ov["rows"][0]
-    assert [c["t"] for c in aaa["chips"]] == ["Signs agree", "Volume surge", "Broker net buy", "Foreign buy"]   # up 5%: not "price not up"
+    assert [c["t"] for c in aaa["chips"]] == ["Signs agree", "Volume surge", "Broker net buy", "Foreign buy"]
     ninth = ov["rows"][1]
-    assert [c["t"] for c in ninth["chips"]] == ["Broker net buy", "Foreign buy · price not up", "Non-retail"]
+    assert [c["t"] for c in ninth["chips"]] == ["Broker net buy", "Foreign buy", "Non-retail"]
     bbb = ov["rows"][2]
-    assert bbb["chips"][-1]["t"] == "Foreign buy · price not up" and bbb["avg_value_t"] == "Rp10.0B"            # a size, so unsigned
+    assert bbb["chips"][-1]["t"] == "Foreign buy" and bbb["avg_value_t"] == "Rp10.0B"            # a size, so unsigned
+    assert aaa["quad"] is None                                                    # no quadrants passed: none made up
 
 
 def test_overlap_leaves_out_thin_stocks_and_ties_go_to_the_more_traded_one():
@@ -150,6 +151,31 @@ def test_the_overlap_note_is_descriptive_says_not_tested_and_has_no_advice_words
 def test_malformed_market_numbers_name_the_error_on_the_line_and_keep_the_page():
     v = home.build_view({**_raw(), "market": {"ihsg": (date(2026, 9, 3),), "breadth": (date(2026, 9, 3),), "foreign": (None,)}})
     assert v["market"] == [] and v["market_error"] in ("IndexError", "TypeError", "ValueError") and v["rows"]
+
+
+def test_quadrant_map_reads_the_stored_quadrant_foreign_rows_first_and_skips_unknown_codes():
+    raw_rows = [{"ticker": "AAA", "quadrant": "MARKUP"}, {"ticker": "BBB", "quadrant": None}, {"ticker": "CCC", "quadrant": "NETRAL"}]
+    ff = {"rows": [{"ticker": "AAA", "quadrant": "AKUMULASI"}, {"ticker": "DDD", "quadrant": "DISTRIBUSI"},
+                   {"ticker": "EEE", "quadrant": "SOMETHING"}]}
+    q = home.quadrant_map(raw_rows, ff)
+    assert q["AAA"] == {"key": "q_accumulation", "word": "Accumulation", "code": "AKUMULASI"}   # same session; the foreign row wins
+    assert q["CCC"]["word"] == "Neutral" and q["DDD"]["word"] == "Distribution"
+    assert "BBB" not in q and "EEE" not in q
+    assert home.quadrant_map([], None) == {}
+
+
+def test_overlap_rows_and_watchlist_carry_the_quadrant():
+    cl = {"all_agree": [{"ticker": "AAA"}], "all_surge": [{"ticker": "AAA"}], "all_net": [{"ticker": "AAA"}]}
+    quads = home.quadrant_map([{"ticker": "AAA", "quadrant": "MARKDOWN"}], None)
+    ov = home.overlap([_ov_row("AAA")], cl, None, None, watchlist=["AAA", "ZZZ"], quadrants=quads)
+    assert ov["rows"][0]["quad"]["word"] == "Markdown" and ov["watch"][0]["quad"]["word"] == "Markdown" and ov["watch"][1]["quad"] is None
+
+
+def test_home_labels_the_shown_stocks_with_their_quadrant(client):
+    t = client.get("/?fresh=1").text
+    boxes = re.search(r'<section class="clusters".*?</section>', t, re.DOTALL).group(0)
+    assert 'class="qtag" href="/guide#q_accumulation"' in boxes or 'class="qtag none"' in boxes   # every card line starts with it
+    assert 'class="qtag" href="/guide#q_accumulation" data-term="q_accumulation"' in t and ">Accumulation</a>" in t   # BBCA: AKUMULASI
 
 
 def test_the_boxes_show_five_cards():

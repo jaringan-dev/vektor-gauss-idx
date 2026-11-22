@@ -2,9 +2,10 @@
 
 One row per stock that has a pattern OR a Bandar Power Index on the latest signalled session, with the broker-scoring
 numbers next to the price (BPI, how many houses sit on both sides, Aggressor Ratio) and the wash flag as a badge. Above it: one
-market line (`today.market_sentences`), the "In several lists" table (`overlap`: liquid stocks that appear in two or more of the
+market line (`today.market_sentences`), the "In several lists" table (`overlap`: liquid stocks that appear in three or more of the
 quick-scan lists, with a chip per list, so the owner sees where the lists meet without matching eight boxes by eye; 22 Nov 2026,
-replaced the four header cards), the watchlist's chips, and the eight short boxes.
+replaced the four header cards), the watchlist's chips, and the eight short boxes. Every stock shown above the table carries its
+stored quadrant (`quadrant_map`).
 
 `load()` is the only part that touches the database (psycopg, read-only, two or three small queries); `clean`, `apply`,
 `build_view`, `chips`, `sort_link` and `query` are pure, so everything is unit-tested without Postgres. Filters, sorting and
@@ -20,7 +21,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import urlencode
 
-from ..engine import FREEZE_SINCE, PRICE_FLAT_BAND, is_wash
+from ..engine import FREEZE_SINCE, is_wash
 from . import (
     bpi_window,
     evidence,
@@ -318,14 +319,29 @@ OVERLAP_NOTE = ("Where the quick-scan lists meet: a stock enters with 3 or more 
                 "edge after costs.")
 
 
+def quadrant_map(raw_rows: list[dict], foreign_raw: dict | None) -> dict[str, dict]:
+    """Pure. ticker -> {key, word, code}: the engine's stored quadrant for the session (signal_components.quadrant: 5-session price
+    direction x 5-session foreign net). The foreign-flow rows cover every stock with a weekly foreign net (the quadrant needs one);
+    the screener rows fill the rest. A description of two numbers, not a phase of a cycle (glossary q_*)."""
+    out: dict[str, str] = {}
+    for r in raw_rows or []:
+        if r.get("quadrant"):
+            out[r["ticker"]] = r["quadrant"]
+    for r in (foreign_raw or {}).get("rows") or []:
+        if r.get("quadrant"):
+            out[r["ticker"]] = r["quadrant"]
+    return {t: {"key": glossary.quad_key(q), "word": glossary.quad_word(q), "code": q} for t, q in out.items()
+            if glossary.quad_key(q)}
+
+
 def overlap(rows: list[dict], cl: dict, foreign_raw: dict | None, retail_view: dict | None, watchlist=(),
-            min_lists: int = OVERLAP_MIN) -> dict:
+            min_lists: int = OVERLAP_MIN, quadrants: dict | None = None) -> dict:
     """Pure. Which liquid stocks appear in `min_lists` or more of the eight lists, built from the COMPLETE lists (not the boxes' top 5).
 
     `rows`: `_row` output; `cl`: `clusters(rows)` (its `all_*` lists); `foreign_raw`: `foreignflow.load` output (its rows also give the
     5-session average value used for the liquidity rule); `retail_view`: `retailflow.build` output (complete lists).
-    A Foreign buy whose 5-session price change is within the engine's flat band (or down) gets "price not up": the engine's
-    Accumulation quadrant. Returns {rows, n, watch}; `watch` lists every watchlist stock with its chips, liquid or not."""
+    Each entry carries the stock's quadrant (`quadrants`, see `quadrant_map`). Returns {rows, n, watch}; `watch` lists every
+    watchlist stock with its chips, liquid or not."""
     chips: dict[str, list[str]] = {}
 
     def add(key: str, tickers) -> None:
@@ -345,7 +361,6 @@ def overlap(rows: list[dict], cl: dict, foreign_raw: dict | None, retail_view: d
 
     by_row = {r["ticker"]: r for r in rows}
     fraw = {r["ticker"]: r for r in (foreign_raw or {}).get("rows") or []}
-    flat = {t for t, r in fraw.items() if r.get("chg5") is not None and r["chg5"] <= PRICE_FLAT_BAND}
 
     def avg_value(t: str) -> float | None:
         f = fraw.get(t)
@@ -369,9 +384,9 @@ def overlap(rows: list[dict], cl: dict, foreign_raw: dict | None, retail_view: d
         keys = sorted(chips.get(t, []), key=order.get)
         px, chg = price(t)
         av = avg_value(t)
-        return {"ticker": t, "price": px, "chg": chg, "n": len(keys), "avg_value": av,
+        return {"ticker": t, "price": px, "chg": chg, "n": len(keys), "avg_value": av, "quad": (quadrants or {}).get(t),
                 "avg_value_t": retailflow.rp(av) if av is not None else NA,
-                "chips": [{"key": k, "t": label[k][0] + (" · price not up" if k == "fbuy" and t in flat else ""), "warn": label[k][1]}
+                "chips": [{"key": k, "t": label[k][0], "warn": label[k][1]}
                           for k in keys]}
 
     out = [entry(t) for t, keys in chips.items()
@@ -399,6 +414,7 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
                   f"BPI has not been computed for {raw['session_date']} (no session has a score yet). Run vg compute to fill it.")
     n_aggr = sum(r["haka_raw"] is not None for r in rows)
     cl = clusters(rows)
+    quads = quadrant_map(raw["rows"], raw.get("foreign"))
     retail_full = retailflow.build(raw["retail"]) if raw.get("retail") else None
     market, market_error = [], raw.get("market_error")
     if raw.get("market"):
@@ -413,7 +429,8 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
         "clusters": cl, "tested_note": evidence.TESTED_NOTE,
         "market": market, "market_error": market_error,
         "eod": eod_card(raw, bool(scored)),
-        "overlap": overlap(rows, cl, raw.get("foreign"), retail_full, watchlist=list(watchlist)),
+        "overlap": overlap(rows, cl, raw.get("foreign"), retail_full, watchlist=list(watchlist), quadrants=quads),
+        "quad": quads,
         "overlap_note": OVERLAP_NOTE, "overlap_show": OVERLAP_SHOW,
         # A column that is N/A on (nearly) every row is noise: hide it and say why in the note under the table instead.
         "n_aggr": n_aggr, "show_aggr": bool(rows) and n_aggr / len(rows) >= AGGR_MIN_SHARE,

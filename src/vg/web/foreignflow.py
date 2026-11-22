@@ -22,7 +22,7 @@ from .retailflow import BOX_MAX, MIN_AVG_VALUE, MIN_NET_IDR, MIN_SHARE, idr_shor
 WINDOW = 5                    # sessions in nff_w1
 
 _SQL = """
-SELECT sc.ticker, sc.nff_w1, w.val, w.n, sc.price_chg_5d, pb.close, pb.prev
+SELECT sc.ticker, sc.nff_w1, w.val, w.n, sc.price_chg_5d, pb.close, pb.prev, sc.quadrant
 FROM signal_components sc
 LEFT JOIN price_bars pb ON pb.ticker = sc.ticker AND pb.session_date = sc.session_date
 JOIN (SELECT ticker, sum(value) AS val, count(*) AS n FROM price_bars
@@ -36,15 +36,17 @@ def _num(v):
 
 
 def load(cur, session_date: date) -> dict:
-    """{"days": [...5 sessions], "rows": [{ticker, net, val, n, chg5}]}. READ-ONLY."""
+    """{"days": [...5 sessions], "rows": [{ticker, net, val, n, chg5, close, prev, quadrant}]}. READ-ONLY.
+    `quadrant` is the engine's stored reading for the session (signal_components.quadrant); the home page labels every stock it shows with it."""
     cur.execute("SELECT DISTINCT session_date FROM price_bars WHERE session_date <= %(d)s ORDER BY 1 DESC LIMIT %(w)s",
                 {"d": session_date, "w": WINDOW})
     days = sorted(r[0] for r in cur.fetchall())
     if not days:
         return {"days": [], "rows": []}
     cur.execute(_SQL, {"d": session_date, "days": days})
-    rows = [{"ticker": t, "net": _num(net), "val": _num(val), "n": int(n), "chg5": _num(chg), "close": _num(c), "prev": _num(p)}
-            for t, net, val, n, chg, c, p in cur.fetchall()]
+    rows = [{"ticker": t, "net": _num(net), "val": _num(val), "n": int(n), "chg5": _num(chg), "close": _num(c), "prev": _num(p),
+             "quadrant": q}
+            for t, net, val, n, chg, c, p, q in cur.fetchall()]
     return {"days": days, "rows": rows}
 
 
