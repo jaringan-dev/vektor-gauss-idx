@@ -31,6 +31,8 @@ from .sources.vektorgauss import RETAIL_BROKERS
 from .web import retailflow as rf
 
 TAGS = ("RF-SELL", "RF-BUY")
+TAG_WORDS = {"RF-SELL": "retail net selling", "RF-BUY": "retail net buying"}
+SCOPE_WORDS = {"all": "all stocks", "liquid": "liquid stocks"}
 FORWARD_SINCE = date(2026, 11, 18)        # first session after the rule was fixed (17 Nov 2026); see the docstring
 SNAPSHOT_NAME = "retail_flow_research_v1"
 
@@ -125,7 +127,7 @@ def summary(payload: dict | None, computed_at=None) -> dict | None:
             fwd = (res.get("forward") or {}).get(tag)
             rows.append({"tag": tag, "scope": scope, "n": r.get("n", 0), "matched": _cell(r.get("edge_neut")),
                          "fac": _cell(r.get("edge_fac")), "net": _cell(r.get("edge_net")), "verdict": r.get("strength") or "",
-                         "signal": research.signal_exists(r), "avoid": bool(r.get("avoid")),
+                         "signal": research.signal_exists(r), "avoid": bool(r.get("avoid")), "pays": research.pays(r),
                          "fwd_n": (fwd or {}).get("n", 0), "fwd_matched": _cell((fwd or {}).get("edge_neut"))})
     window = payload.get("window") or [None, None]
     # research.py's calendar starts in 2020, but the broker history (and so the first signal) starts in 2023: name the first half-year
@@ -133,15 +135,44 @@ def summary(payload: dict | None, computed_at=None) -> dict | None:
     labels = sorted(f["label"] for scope in ("all", "liquid") for tag in TAGS
                     for f in (((payload["results"].get(scope) or {}).get("full") or {}).get(tag) or {}).get("folds") or [] if f.get("n"))
     data_from = f"{labels[0][:4]} {labels[0][4:]}" if labels else window[0]
-    return {"rows": rows, "edge": any(x["signal"] or x["avoid"] for x in rows), "window": window, "data_from": data_from,
+    return {"rows": rows, "edge": any(x["signal"] or x["avoid"] for x in rows), "pays": any(x["pays"] for x in rows),
+            "headline": headline(rows), "window": window, "data_from": data_from,
             "forward_since": payload.get("forward_since"), "computed_at": computed_at}
+
+
+def headline(rows: list[dict]) -> str:
+    """One plain sentence for / and /retail-flow (22 Nov 2026): WHAT the weekly test measured, HOW BIG, and whether it pays the cost
+    of a trade. Before, any statistical signal printed "a measurable difference" with no size and no cost (on 21 Nov 2026 the only
+    signal was retail net selling in all stocks, +0.24% over 5 sessions after sector and momentum, -1.74% after costs). Pure."""
+    if not rows:
+        return "No weekly result yet."
+    found = [r for r in rows if r["signal"] or r["avoid"]]
+    if not found:
+        return ("No edge: neither list does better or worse than similar stocks once sector and recent momentum are accounted for, "
+                "and none comes near the cost of a trade.")
+    parts = []
+    for r in found:
+        side = "did better than" if r["signal"] and not r["avoid"] else "did worse than"
+        cost = "and it pays the cost of a trade" if r["pays"] else f"which does not pay the cost of a trade ({r['net']['t']} after costs)"
+        parts.append(f"where {TAG_WORDS.get(r['tag'], r['tag'])} ({SCOPE_WORDS.get(r['scope'], r['scope'])}), stocks {side} similar "
+                     f"stocks by {r['fac']['t']} over 5 sessions after sector and momentum controls, {cost}")
+    quiet = sorted({f"{TAG_WORDS.get(r['tag'], r['tag'])} ({SCOPE_WORDS.get(r['scope'], r['scope'])})" for r in rows if r not in found})
+    tail = f" No difference for {', '.join(quiet)}." if quiet else ""
+    return "Measured difference: " + "; ".join(parts) + "." + tail
 
 
 def status(s: dict | None) -> str:
     """The few words the boxes on / show."""
     if s is None:
         return "tested: no edge"                      # the one-off test of 17 Nov 2026 (retailflow.TESTED), before any weekly run
-    return "tested weekly: see result" if s["edge"] else "tested weekly: no edge"
+    rows = s.get("rows") or []
+    if s.get("pays"):
+        return "tested weekly: a difference that pays costs"
+    if any(r["signal"] and not r["avoid"] for r in rows):
+        return "tested weekly: small, below costs"
+    if any(r["avoid"] for r in rows):
+        return "tested weekly: reliably worse"
+    return "tested weekly: no edge"
 
 
 def format_text(payload: dict) -> str:

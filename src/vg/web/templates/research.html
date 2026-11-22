@@ -23,10 +23,14 @@
       {% if n_candidates %}<b>{{ n_candidates }} of {{ n_patterns }}</b> patterns survive all of it.{% else %}<b>None of the {{ n_patterns }} patterns survives all of it.</b>{% endif %}
       {% for k, v in counts.items() %}{{ v }} × “{{ k }}”{{ '; ' if not loop.last else '.' }}{% endfor %}
       This is a replay of history, not a forward test.
-      <br><b>Status: <span class="badge warn">Exploratory</span></b> Two different questions are answered separately for every pattern: is there a <b>signal</b> (is the matched edge above zero before costs, even after
+      <p class="r-status"><b>Status: <span class="badge warn">Exploratory</span></b> · signal before costs: <b>{{ n_signal }} of {{ n_patterns }}</b>
+        · pays after costs: <b>{{ n_candidates }} of {{ n_patterns }}</b>{% if n_avoid %} · reliable shortfall: <b>{{ n_avoid }}</b>{% endif %}</p>
+      <details class="howto"><summary>How the two questions are answered</summary>
+      <p>Two different questions are answered separately for every pattern: is there a <b>signal</b> (is the matched edge above zero before costs, even after
       correcting for testing many patterns: {{ n_signal }} of {{ n_patterns }} yes), and does it <b>pay</b> (is it above zero after costs, by at least {{ '%.1f' % ((params.hurdle_net or 0.005) * 100) }}% per trade, with a positive range and in most periods:
       {{ n_candidates }} of {{ n_patterns }} yes). A pattern can be real and still lose money: a statistically significant edge of a tenth of a percent says nothing about whether it can be traded.
-      {% if n_avoid %}{{ n_avoid }} pattern{{ 's' if n_avoid != 1 else '' }} {{ 'show' if n_avoid != 1 else 'shows' }} a reliable shortfall (<b>avoid-signal</b>), which is a reason not to buy, never a reason to trade.{% endif %}</div>
+      {% if n_avoid %}{{ n_avoid }} pattern{{ 's' if n_avoid != 1 else '' }} {{ 'show' if n_avoid != 1 else 'shows' }} a reliable shortfall (<b>avoid-signal</b>), which is a reason not to buy, never a reason to trade.{% endif %}</p>
+      </details></div>
 
     <div class="panel">
       <h2>Results by pattern</h2>

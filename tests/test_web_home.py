@@ -687,3 +687,10 @@ def test_the_search_hub_is_the_first_thing_on_the_page_and_carries_the_only_titl
         assert main.index("market-sum") < main.index('class="tape"')
     assert main.count("<h1") == 1 and '<h1 class="hero-title">What are you researching today?</h1>' in main
     assert '<header class="pagehead">' not in main
+
+
+def test_small_words_beside_codes_and_badges_sit_on_the_same_line():
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[1] / "src" / "vg" / "web" / "static" / "css" / "home.css").read_text(encoding="utf-8")
+    assert ".hero-pop .note, .ms-head .note, .ms-head .eyebrow { margin:0; line-height:1.4; }" in css
+    assert ".hero-pop, .ms-head { align-items:center;" in css

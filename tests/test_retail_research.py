@@ -70,7 +70,8 @@ def test_a_real_edge_or_a_reliable_shortfall_changes_the_status():
     assert rr.summary(_payload(strong, NO_EDGE["results"]["all"]["full"]["RF-BUY"]))["edge"] is True
     short = _r((-0.01, -0.015, -0.005), (-0.008, -0.012, -0.004), (-0.03, -0.035, -0.025), "No evidence of an edge", avoid=True)
     s = rr.summary(_payload(NO_EDGE["results"]["all"]["full"]["RF-SELL"], short))
-    assert s["edge"] is True and rr.status(s) == "tested weekly: see result"
+    assert s["edge"] is True and rr.status(s) == "tested weekly: reliably worse"
+    assert "stocks did worse than similar stocks by -0.80%" in s["headline"]
 
 
 def test_the_forward_window_is_shown_once_it_has_days():
@@ -118,7 +119,7 @@ def test_retail_flow_page_shows_the_weekly_test(client, monkeypatch):  # noqa: F
     monkeypatch.setattr(rr, "load_snapshot", lambda: (NO_EDGE, datetime(2026, 11, 22, 19, 25)))
     t = client.get("/retail-flow").text
     for needle in ('id="test"', "Weekly test", "last run 22 Nov 2026", "data 2020-01-02 to 2026-11-03", "Fades after sector and momentum controls", "+0.26%",
-                   "[+0.13, +0.39]", "Liquid (≥ Rp5B a day)", "no resolved days yet", "Since 2026-11-09", "no edge. Neither list"):
+                   "[+0.13, +0.39]", "Liquid (≥ Rp5B a day)", "no resolved days yet", "Since 2026-11-09", "No edge: neither list does better or worse"):
         assert needle in t, needle
     assert "Tested, no edge." not in t                                           # the static 17 Nov text is the fallback only
 
@@ -143,10 +144,25 @@ def test_home_boxes_follow_the_weekly_result(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": _page_raw(), "retail_error": None})
     monkeypatch.setattr(rr, "load_snapshot", lambda: (NO_EDGE, datetime(2026, 11, 22, 19, 25)))
     t = client.get("/").text
-    assert t.count(">tested weekly: no edge</a>") == 2 and 'href="/retail-flow#test"' in t and "Tested weekly on 2023-2026 data" in t
+    assert t.count(">tested weekly: no edge</a>") == 2 and 'href="/retail-flow#test"' in t and "Weekly test: No edge: neither list" in t
     webapp._HOME_CACHE.clear()
     webapp._RETAIL_TEST_CACHE.clear()
     strong = _r((0.01, 0.005, 0.015), (0.008, 0.004, 0.012), (0.006, 0.002, 0.01), "Candidate", signal_like=True)
     monkeypatch.setattr(rr, "load_snapshot", lambda: (_payload(strong, NO_EDGE["results"]["all"]["full"]["RF-BUY"]), None))
     t = client.get("/").text
-    assert t.count(">tested weekly: see result</a>") == 2 and "The weekly test now shows a measurable difference" in t
+    assert t.count(">tested weekly: small, below costs</a>") == 2 and "measurable difference shows" not in t
+    assert "Weekly test: Measured difference: where retail net selling (all stocks), stocks did better than similar stocks by +0.80%" in t
+    assert "which does not pay the cost of a trade (+0.60% after costs)" in t
+
+
+
+def test_the_headline_names_the_list_the_size_and_the_cost_like_the_21_nov_run():
+    """21 Nov 2026: only retail net selling in all stocks showed a statistical difference, +0.24% after sector and momentum, -1.74% after
+    costs. The old wording said "a measurable difference" with no size and no cost; the sentence now carries all three."""
+    sell = _r((0.0028, 0.0014, 0.0041), (0.0024, 0.0009, 0.0038), (-0.0174, -0.019, -0.016), "Real but too small to pay the costs", signal_like=True)
+    s = rr.summary(_payload(sell, NO_EDGE["results"]["all"]["full"]["RF-BUY"]))
+    assert s["edge"] is True and s["pays"] is False and rr.status(s) == "tested weekly: small, below costs"
+    assert s["headline"] == ("Measured difference: where retail net selling (all stocks), stocks did better than similar stocks by +0.24% over "
+                             "5 sessions after sector and momentum controls, which does not pay the cost of a trade (-1.74% after costs). "
+                             "No difference for retail net buying (all stocks), retail net buying (liquid stocks), retail net selling (liquid stocks).")
+    assert rr.headline([]) == "No weekly result yet."

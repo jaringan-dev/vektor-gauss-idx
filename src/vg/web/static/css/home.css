@@ -5,7 +5,7 @@
 .hero { text-align:center; padding:18px 16px 14px; }
 .hero-title { margin:0; font:700 clamp(26px,4vw,40px)/1.15 var(--font-head); letter-spacing:-.02em; }
 .hero-sub { margin:8px auto 18px; max-width:620px; color:var(--muted); }
-.hero-form { display:flex; gap:8px; max-width:640px; margin:0 auto; }
+.hero-form { display:flex; gap:8px; max-width:640px; margin:0 auto; position:relative; text-align:left; }   /* the suggestion list hangs under the box */
 .hero-form input { flex:1; min-width:0; padding:13px 18px; font-size:15px; border:1px solid var(--border); border-radius:999px;
                    background:var(--panel); color:var(--fg); box-shadow:var(--shadow); }
 .hero-form input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--ring); }
@@ -149,3 +149,11 @@
 @media (pointer:coarse) {
   .rf-toggle button { min-width:44px; min-height:44px; font-size:13px; }
 }
+/* One line, one centre line (22 Nov 2026, owner: "atas bawah tidak sejajar"): the global .note keeps a 12-px bottom margin for
+   paragraphs, which lifted the small words in these rows above the codes and the badge beside them. */
+.hero-pop, .ms-head { align-items:center; line-height:1.4; }
+.hero-pop .note, .ms-head .note, .ms-head .eyebrow { margin:0; line-height:1.4; }
+.hero-pop a.tk, .ms-head .badge { display:inline-flex; align-items:center; min-height:24px; line-height:1; }
+.ms-head .badge { padding:0 8px; }
+/* Grid cards are not list lines: the 4-px gap the global `.panel li + li` adds to text lists pushed every card but the first down. */
+.market-sum ul.ms-cells > li, .tool-grid > li { margin-top:0; }

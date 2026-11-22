@@ -1,8 +1,10 @@
 try {
   /* Search-as-you-type: /api/suggest after a short pause; arrows move, Enter opens the highlighted item, Escape closes.
-     Enter with nothing highlighted submits the form as before (/search), so the box works without this script too. */
-  (function () {
-    var input = document.getElementById("q-global"), list = document.getElementById("q-sug");
+     Enter with nothing highlighted submits the form as before (/search), so the box works without this script too.
+     Wired to every search box that has a list: the top bar (q-global) and, since 22 Nov 2026, the big box on / (q-hero), which
+     shipped without it for an hour and was missed at once. */
+  function suggestBox(inputId, listId, optPrefix) {
+    var input = document.getElementById(inputId), list = document.getElementById(listId);
     if (!input || !list || !window.fetch) return;
     var items = [], active = -1, timer = null, seq = 0;
     var KIND = { stock: "Stock", pattern: "Pattern", term: "Term" };
@@ -22,7 +24,7 @@ try {
         list.innerHTML = items.map(function (it, i) {
           var price = it.kind === "stock" && (it.close || it.chg)
             ? '<span class="p">' + esc(it.close || "") + (it.chg ? ' <span class="' + esc(it.dir || "") + '">' + esc(it.chg) + "</span>" : "") + "</span>" : "";
-          return '<li role="option" id="q-opt-' + i + '" aria-selected="false" data-i="' + i + '"><span class="k">' + KIND[it.kind] +
+          return '<li role="option" id="' + optPrefix + i + '" aria-selected="false" data-i="' + i + '"><span class="k">' + KIND[it.kind] +
             '</span><span class="l">' + esc(it.label) + "</span>" +
             (it.hsc ? '<span class="hscb" title="On the official high-shareholding-concentration (HSC) list: a risk marker">HSC</span>' : "") +
             '<span class="s">' + esc(it.sub) + "</span>" + price + "</li>";
@@ -52,7 +54,9 @@ try {
       if (li) { e.preventDefault(); go(+li.getAttribute("data-i")); }
     });
     input.addEventListener("blur", function () { setTimeout(close, 120); });
-  })();
+  }
+  suggestBox("q-global", "q-sug", "q-opt-");
+  suggestBox("q-hero", "q-hero-sug", "qh-opt-");
 } catch (e) { if (window.console) console.error(e); }
 
 try {

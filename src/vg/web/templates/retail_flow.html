@@ -59,9 +59,7 @@
         about: on the selling list, a negative number means the stock now trades below where retail sold; on the buying list, below where retail bought.</p>
       {% if rt %}
       <p class="note"><b>Weekly test</b> (last run {{ rt.computed_at.strftime('%d %b %Y') if rt.computed_at else 'n/a' }}, data {{ rt.data_from }} to {{ rt.window[1] }}):
-        {% if rt.edge %}a measurable difference shows for at least one list; see <a href="#test">the test below</a>.
-        {% else %}no edge. Neither list does better or worse than similar stocks once sector and recent momentum are accounted for, and none comes
-        near the cost of a trade (<a href="#test">details below</a>).{% endif %} Read this page as who traded, not as a signal.</p>
+        {{ rt.headline }} (<a href="#test">details below</a>). Read this page as who traded, not as a signal.</p>
       {% else %}
       <p class="note"><b>Tested, no edge.</b> {{ v.tested_t }}</p>
       {% endif %}

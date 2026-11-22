@@ -95,3 +95,13 @@ def test_the_search_box_is_a_combobox_wired_to_the_list(client, monkeypatch):
     webapp, c = client
     html = inline_assets(webapp._TEMPLATES.env.get_template("search.html").render(q="", tickers=[], terms=[], tags=[], error=None, nav=[]))
     assert 'role="combobox"' in html and 'aria-controls="q-sug"' in html and 'id="q-sug"' in html and "/api/suggest" in html
+
+
+def test_the_big_search_box_on_the_home_page_suggests_as_you_type_too():
+    """22 Nov 2026: the new search box on / shipped as a plain form, so typing a stock showed nothing (the owner noticed at once)."""
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[1] / "src" / "vg" / "web"
+    home = (web / "templates" / "home.html").read_text(encoding="utf-8")
+    js = (web / "static" / "js" / "base.js").read_text(encoding="utf-8")
+    assert 'id="q-hero"' in home and 'role="combobox"' in home and 'aria-controls="q-hero-sug"' in home and 'id="q-hero-sug" class="sug"' in home
+    assert 'suggestBox("q-global", "q-sug", "q-opt-");' in js and 'suggestBox("q-hero", "q-hero-sug", "qh-opt-");' in js

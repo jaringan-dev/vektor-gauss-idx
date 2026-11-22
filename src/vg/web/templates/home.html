@@ -25,7 +25,9 @@
       <p class="hero-sub">Search a stock code or name, or a term, to open its page: charts, broker flow, ownership and the tests behind every pattern.</p>
       <form method="get" action="/search" class="hero-form" role="search" aria-label="Search, main box">
         <label for="q-hero" class="sr-only">Search a stock or a term</label>
-        <input id="q-hero" name="q" type="search" autocomplete="off" placeholder="Search a stock (e.g. BBCA, Bank Central Asia) or a term (e.g. CR3)">
+        <input id="q-hero" name="q" type="search" autocomplete="off" placeholder="Search a stock (e.g. BBCA, Bank Central Asia) or a term (e.g. CR3)"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-hero-sug">
+        <ul id="q-hero-sug" class="sug" role="listbox" aria-label="Suggestions" hidden></ul>
         <button type="submit">Search</button>
       </form>
       {% if v.popular %}<p class="hero-pop"><span class="note">Popular:</span>{% for t in v.popular %} {{ ticker(t) }}{% endfor %}
@@ -190,7 +192,7 @@
         <p class="foot">{{ foot }}</p>
       </div>
       {% endfor %}
-      {% set rf = v.retail %}{% set rf_note = v.retail_note %}
+      {% set rf = v.retail %}{% set rf_note = ("Weekly test: " ~ rf_test.headline) if rf_test else v.retail_note %}
       {#- Each retail box holds two views of the same list: "Rp" (default, largest rupiah net first) and "%" (largest share of traded
           value first, only stocks with |net| >= the floor). Both are in the page; home.js shows one, so the page works without scripts. -#}
       {% macro rf_cards(rows, side, word) %}
@@ -225,8 +227,8 @@
         {% elif v.retail_error %}<p class="note">Retail flow could not be read ({{ v.retail_error }}); the rest of the page is unaffected.</p>
         {% else %}<p class="note">No stock where retail brokers' net reached 5% of traded value or Rp50B.</p>{% endif %}
         <p class="foot">{{ foot }}
-          {% if rf_test and rf_test.edge %}The weekly test now shows a measurable difference: see the Retail flow page.
-          {% else %}Tested{{ ' weekly' if rf_test else '' }} on 2023-2026 data: no edge on its own once sector and momentum are accounted for.{% endif %}</p>
+          {% if rf_test %}Weekly test: {{ rf_test.headline }}
+          {% else %}Tested on 2023-2026 data: no edge on its own once sector and momentum are accounted for.{% endif %}</p>
       </div>
       {% endfor %}
       <p class="wide-note">{{ v.tested_note }}</p>

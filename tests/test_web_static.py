@@ -72,3 +72,11 @@ def test_static_files_sit_behind_the_login(monkeypatch):
 def test_text_columns_are_marked_to_read_from_the_left():
     js = (ROOT / "static" / "js" / "base.js").read_text()
     assert "t-left" in js and "t-left" in (ROOT / "static" / "css" / "base.css").read_text()
+
+
+def test_research_keeps_the_verdict_counts_visible_and_folds_the_explanation():
+    html = (ROOT / "templates" / "research.html").read_text(encoding="utf-8")
+    status = html.index('<p class="r-status">')
+    assert status < html.index('<details class="howto"><summary>How the two questions are answered</summary>')
+    assert "signal before costs: <b>{{ n_signal }} of {{ n_patterns }}</b>" in html and "pays after costs" in html
+    assert "details.howto" in (ROOT / "static" / "css" / "base.css").read_text(encoding="utf-8")
