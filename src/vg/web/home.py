@@ -438,7 +438,7 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
             market, cells, market_error = [], [], type(exc).__name__
     return {
         "session_date": raw["session_date"], "rows": rows, "n_rows": len(rows), "notice": notice,
-        "sample": sample_state(raw["session_date"]), "cost_order": f"Rp{friction.DEFAULT_ORDER_IDR / 1e6:,.0f} juta",
+        "sample": sample_state(raw["session_date"]), "cost_order": f"Rp{friction.DEFAULT_ORDER_IDR / 1e6:,.0f} million",
         "n_fbound": sum(r["fb_certain"] for r in rows), "foreign_narrow": f"{FOREIGN_NARROW * 100:.0f}%",
         "clusters": cl, "tested_note": evidence.TESTED_NOTE,
         "market": market, "market_cells": cells, "market_error": market_error,

@@ -21,7 +21,7 @@ from ._assets import inline_assets  # noqa: E402
 LATEST = date(2026, 11, 3)
 
 
-def _raw(atr=120, tags=("BROKER2-ASING-AKUM",)):
+def _raw(atr=120, tags=("BROKER2-ASING-AKUM",), sector="Financials"):
     D = Decimal
     days = [LATEST - timedelta(days=i) for i in range(12)]
     bars = [(d, D(4840), D(4980), D(5000), D(4800), D(1000000), D(250_000_000_000)) for d in days]
@@ -29,7 +29,7 @@ def _raw(atr=120, tags=("BROKER2-ASING-AKUM",)):
             D(154_700_000_000), D(-15_000_000_000), D(-1_000_000_000), "up", D("-0.028"))
     comps = [comp] + [(d, D(1), D(2), "AKUMULASI", 5, D(100), None, None, None, None, "up", D(0)) for d in days[1:]]
     return {
-        "ticker": "BBCA", "meta": ("Bank Central Asia", "Financials"), "bars": bars, "comps": comps,
+        "ticker": "BBCA", "meta": ("Bank Central Asia", sector), "bars": bars, "comps": comps,
         "tags": [(LATEST, t, None, None) for t in tags] + [(LATEST - timedelta(days=3), "AKUM-ASING", D("0.01"), None)],
         "levels": [("B", 1, "YP", "Mirae", D(90_000_000_000)), ("S", 1, "CC", "Mandiri", D(80_000_000_000))],
         "levels_day": LATEST, "ownership": [(date(2026, 9, 30), D("0.31"), D("0.12"), D("0.49"))],
@@ -865,3 +865,36 @@ def test_the_stock_page_shows_the_holders_above_1pct_panel_and_the_largest_holde
     webapp._STOCK_CACHE.clear()
     monkeypatch.setattr(stockmod, "load", lambda t: _raw())
     assert 'id="holders1pct"' not in client.get("/stock/BBCA").text                # no data: no panel
+
+
+# ---- agreed view changes: English, chart cards, flow card ---------------------------------------------
+
+
+def test_stock_page_has_no_indonesian_order_sizes(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()) if t == "BBCA" else None)
+    r = client.get("/stock/BBCA")
+    assert r.status_code == 200
+    assert "juta" not in r.text.lower(), "an order size or label still carries the old Indonesian word"
+    assert "million" in r.text, "the new 'million' order sizes were not rendered"
+
+
+def test_stock_page_sector_is_shown_in_english(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw(sector="Keuangan")) if t == "BBCA" else None)
+    r = client.get("/stock/BBCA")
+    assert r.status_code == 200
+    assert "Financials" in r.text, "the sector was not translated to English on the stock page"
+    assert "Keuangan" not in r.text, "the Indonesian sector name is still shown on the stock page"
+
+
+def test_chart_svg_fills_the_card_with_no_fixed_cap(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()) if t == "BBCA" else None)
+    t = inline_assets(client.get("/stock/BBCA").text)
+    assert "max-width:1040px" not in t, "the chart-wide CSS still carries a fixed pixel cap"
+    assert ".chart-wide > svg { display: block; width: 100%; }" in t, "the new chart-wide svg rule is missing"
+
+
+def test_flow_card_hidden_flag_set_by_chart_js():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent / "src" / "vg" / "web" / "static" / "js" / "chart.js").read_text(encoding="utf-8")
+    assert 'card.classList.add("lwc-hide")' in src, "chart.js does not set the hidden flag on the flow card"
+    assert 'name === "flow"' in src, "chart.js does not hide the flow card when its pane is drawn"

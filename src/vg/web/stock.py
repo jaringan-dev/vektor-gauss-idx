@@ -20,6 +20,7 @@ from .fmt import corp_detail  # noqa: F401  (also imported from here by the test
 from .glossary import plain_tag, quad_key, quad_word
 from .home import foreign_bound, sample_state
 from .narrative import broker_summary, stock_summary
+from .rotation import sector_label
 
 TICKER_RE = re.compile(r"^[A-Z0-9]{3,6}$")
 HISTORY_DAYS = 190
@@ -914,7 +915,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "charts": charts_view, "lwc": lwc_meta(raw, zv["levels"] if zv else None), "group_hidden": groups["hidden"] if groups else 0,
         "band_summary": range_summary([(_f(r[2]), _f(r[3])) for r in raw.get("chart_flow") or []]),
         "group_summary": group_summary(groups),
-        "ticker": t, "name": name, "sector": sector, "latest": raw["latest"].isoformat(),
+        "ticker": t, "name": name, "sector": sector_label(sector or ""), "latest": raw["latest"].isoformat(),
         "sample": sample_state(raw["latest"]), "execution": execution,
         "close": fmt.price(close), "chg": fmt.cell(chg, 1), "comp": comp_view, "tags_today": tags_today_view,
         "summary": stock_summary(summary_in), "recent": recent, "history": history, "buyers": buyers,

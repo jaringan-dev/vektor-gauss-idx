@@ -92,7 +92,17 @@
 
   function parts(on) {                                                   // show/hide the SVG pieces that a pane replaces (and the note that says so)
     Object.keys(on).forEach(function (name) {
-      Array.prototype.forEach.call(document.querySelectorAll('[data-lwc-part="' + name + '"]'), function (el) { el.classList.toggle("lwc-hide", on[name]); });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-lwc-part="' + name + '"]'), function (el) {
+        el.classList.toggle("lwc-hide", on[name]);
+        if (on[name] && name === "flow") {                              // the flow pane is drawn, so its card and its tab go away
+          var card = el.closest(".panel");
+          if (card) {
+            card.classList.add("lwc-hide");                             // hidden flag set by chart.js; its SVG stays only while the chart cannot draw
+            var tab = document.querySelector('a[href="#' + card.id + '"]');
+            if (tab) tab.hidden = true;                                 // the "On this page" tab for the flow card
+          }
+        }
+      });
       Array.prototype.forEach.call(document.querySelectorAll('[data-lwc-note="' + name + '"]'), function (el) { el.hidden = !on[name]; });
     });
   }

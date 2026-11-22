@@ -14,7 +14,7 @@ import math
 
 from .. import research
 
-DEFAULT_ORDER_IDR = research.QTY_IDR                  # the order size every research verdict assumes (Rp100 juta)
+DEFAULT_ORDER_IDR = research.QTY_IDR                  # the order size every research verdict assumes (Rp100 million)
 ORDER_SIZES_IDR = (25_000_000, 100_000_000, 500_000_000)  # the sizes the stock page lists next to the user's own plan
 FALLBACK_SIGMA = 0.03                                 # the model's daily volatility when a stock has no ATR yet (research.round_trip_cost)
 HIGH_PARTICIPATION = 0.05                             # an order above 5% of the day's traded value moves the price far more than any model says
@@ -44,7 +44,7 @@ def cell(est: dict | None) -> dict:
     """A compact table cell: the total as a percentage, the breakdown in the tooltip. N/A without an estimate."""
     if est is None:
         return {"t": "N/A", "raw": None, "title": "No estimate: the stock did not trade or has no price."}
-    title = (f"Round trip of Rp{est['order'] / 1e6:,.0f} juta: commission and tax {_pct(est['fee'])} + one tick {_pct(est['tick'])} "
+    title = (f"Round trip of Rp{est['order'] / 1e6:,.0f} million: commission and tax {_pct(est['fee'])} + one tick {_pct(est['tick'])} "
              f"+ market impact {_pct(est['impact'])} = {_pct(est['total'])} (about Rp{est['total_idr']:,.0f}). "
              f"The order is {_pct(est['participation'])} of the day's traded value. Model estimate, not an order-book quote.")
     return {"t": _pct(est["total"]), "raw": est["total"], "title": title, "warn": est["high_participation"]}
@@ -55,7 +55,7 @@ def rows(price: float | None, value: float | None, atr: float | None, plan_idr: 
     sizes: list[tuple[str, float]] = []
     if plan_idr and plan_idr > 0:
         sizes.append(("Your planned position", plan_idr))
-    sizes += [(f"Rp{s / 1e6:,.0f} juta", float(s)) for s in ORDER_SIZES_IDR]
+    sizes += [(f"Rp{s / 1e6:,.0f} million", float(s)) for s in ORDER_SIZES_IDR]
     out = []
     for label, size in sizes:
         est = estimate(price, value, atr, size)

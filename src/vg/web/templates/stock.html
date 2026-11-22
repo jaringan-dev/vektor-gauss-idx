@@ -53,7 +53,7 @@
     <div class="ov-grid" id="overview">
       <div class="ov-left">
     {% if v.charts.price %}
-    <div class="panel" id="price">
+    <div class="panel chart-card" id="price">
       <h2>Price, last 90 sessions</h2>
       <p class="px-line"><b>{{ v.close }}</b> <span class="{{ v.chg.c }}">{{ v.chg.t }} today</span>{% if v.sample %} · <span class="badge {{ 'probation' if v.sample.key == 'forward' else 'warn-pill' }}" title="{{ v.sample.text }}">{{ v.sample.word }}</span>{% endif %}</p>
       {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price',
@@ -199,7 +199,7 @@
 
 
     {% if v.charts.flow %}
-    <div class="panel" id="flow">
+    <div class="panel chart-card" id="flow">
       <h2>{{ term('foreign_today', 'Foreign flow') }} per day</h2>
       <p class="note">Bars: net foreign flow each day (green above the zero line = net buying, red below = net selling). The thin line is the running total over the period.
          Hover a bar or the line for the exact amount.</p>
@@ -208,7 +208,7 @@
     </div>
     {% endif %}
     {% if v.charts.band %}
-    <div class="panel" id="broker-days">
+    <div class="panel chart-card" id="broker-days">
       <h2>Are foreign brokers buying or selling? Day by day</h2>
       <p class="note">Each bar is one day: how much the foreign brokers bought or sold, as a share of that day's traded value. The broker table shows only part of the
          selling side, so the exact figure is unknown; what we can say for sure is a {{ term('certain_bounds', 'certain range') }}. The solid part of a bar is the amount that is
@@ -242,7 +242,7 @@
     {% elif rfo_error %}<div class="panel" id="retail-flow"><h2>Retail flow</h2><p class="note">Could not be read ({{ rfo_error }}); the rest of the page is unaffected.</p></div>
     {% endif %}
     {% if v.charts.groups %}
-    <div class="panel" id="groups">
+    <div class="panel chart-card" id="groups">
       <h2>Who is buying and selling? {{ term('group_flow', 'Net flow by group') }} per day</h2>
       <p class="note">The same bars as above, split into three groups of brokers. Every rupiah bought is sold by someone, so the three groups always cancel out.
          <b>Foreign houses</b> are the foreign institutional brokers, <b>domestic retail brokers</b> are the mass-retail apps and brokers, and <b>all other brokers</b> are everyone else
