@@ -50,6 +50,15 @@ def test_every_reading_carries_the_tested_note_and_no_advice_words():
         assert not any(w in (r["title"] + r["text"]).lower() for w in FORBIDDEN)
 
 
+def test_tested_note_matches_the_tests_on_record():
+    # BPI and broker net buying were tested (research-broker, 10 Nov 2026) and so were broker signs in an uptrend
+    # (research-uptrend, 20 Nov 2026): the note must not call them untested.
+    note = E.TESTED_NOTE.lower()
+    assert "not tested yet" not in note
+    for part in ("volume surge", "bpi", "net buying", "uptrend", "none supported", "has not been tested"):
+        assert part in note
+
+
 def _row(t, state_win, net=None, tags="", value=1e9):
     r = {"ticker": t, "close": 100.0, "prev": 100.0, "value": value, "tags": tags, "win": state_win,
          "pat": {"net": net, "comp": None, "surge": None, "cross": None}}

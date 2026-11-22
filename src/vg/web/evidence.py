@@ -28,8 +28,14 @@ HAKA_MIN = 0.55           # = home.HAKA_DOMINANT (a test keeps them equal)
 RETAIL_SELL_INST_BUY = "retail_selling_institutions_buying"
 WASH_TAG = "AKUM-NETRAL-WASH"
 
-TESTED_NOTE = ("Not a signal: this combination has not been tested. Tested so far (2020-2026, 5 days, after costs): "
-               "volume surge and compression showed no edge; BPI and broker net buying are not tested yet.")
+# Each clause below is a test result on record (RINGKASAN-PENGUJIAN.md): volume surge / compression = `vg research-patterns`
+# (CHECKPOINT.md, 7 Nov 2026); BPI top quintile and persistent net buyer = `vg research-broker` (CHECKPOINT.md, 10 Nov 2026);
+# >= 2 broker signs in an uptrend = `vg research-uptrend` (ANALISIS-AKUMULASI-UPTREND.md, 20 Nov 2026). The exact reading on this
+# screen (>= 3 of 5 signs incl. HAKA and retail, any trend, no warning) has not been tested itself.
+TESTED_NOTE = ("Not a signal: this exact combination (3 or more of 5 signs, no warning) has not been tested. Related tests "
+               "(5 sessions, after costs, none supported): volume surge and compression (2020-2026), BPI in the top fifth and "
+               "a broker net buying most days (2023-2026), and 2 or more broker signs in an uptrend (2023-2026, 5 and 20 "
+               "sessions; slightly worse than uptrends with none).")
 
 SIGN_LABELS = {
     "bpi5": "Buying concentrated over 5 sessions",
