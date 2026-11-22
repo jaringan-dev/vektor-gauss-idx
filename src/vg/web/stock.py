@@ -29,6 +29,9 @@ SAMPLE_FORWARD = "forward period, nightly recompute (the forward record is the f
 OWNERSHIP_MONTHS = 24
 DISCLOSURE_ROWS = 12
 CHART_SESSIONS = 90
+RANGE_SESSIONS = 250      # "52 weeks" on the stock page: about one year of trading sessions
+RANGE_MIN = 120           # fewer stored sessions than this: no 52-week line (it would describe a shorter period under a 52-week label)
+PEERS_MAX = 6
 
 def _f(v):
     return None if v is None else float(v)
@@ -174,7 +177,20 @@ def load(ticker: str) -> dict | None:
             "ORDER BY ex_date DESC LIMIT 5", (ticker,))
         corp = cur.fetchall()
         bmap_day, bmap_rows = brokermap.load(cur, ticker)      # the complete broker table (broker_flows_full), newest session
-    return {"zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
+        cur.execute(                                     # one year of split-adjusted highs, lows and closes for the 52-week line on the Overview
+            "SELECT b.session_date, b.high, b.low, b.close, COALESCE(a.split_factor, 1) "
+            "FROM price_bars b LEFT JOIN price_adj a USING (session_date, ticker) "
+            "WHERE b.ticker = %s AND b.close > 0 AND b.high > 0 AND b.low > 0 ORDER BY b.session_date DESC LIMIT %s",
+            (ticker, RANGE_SESSIONS))
+        range_rows = cur.fetchall()[::-1]
+        peers = []
+        if meta and meta[1]:                             # the most traded stocks of the same sector on the latest session (not this one)
+            cur.execute(
+                "SELECT pb.ticker, pb.close, pb.prev, pb.value FROM price_bars pb JOIN tickers t ON t.ticker = pb.ticker "
+                "WHERE pb.session_date = %s AND t.sector = %s AND pb.ticker <> %s AND pb.value > 0 "
+                "ORDER BY pb.value DESC LIMIT %s", (latest, meta[1], ticker, PEERS_MAX))
+            peers = cur.fetchall()
+    return {"range_rows": range_rows, "peers": peers, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
             "chart_bars": chart_bars, "chart_flow": chart_flow, "chart_brokers": chart_brokers,
             "bpi_levels": bpi_levels, "bpi_values": bpi_values, "research": research_verdicts(flagged_today),
             "bmap_day": bmap_day, "bmap_rows": bmap_rows,
@@ -694,6 +710,39 @@ def research_tick(price: float | None) -> str | None:
     return f"Rp{t} ({t / price * 100:.2f}% of the price)"
 
 
+def range52(rows, min_sessions: int = RANGE_MIN) -> dict | None:
+    """The 52-week line on the Overview. rows = [(date, high, low, close, split_factor)] oldest first, prices raw; every price is
+    multiplied by its split factor (the adjustment the charts use). Position of the latest close in [low, high], and three returns
+    on the adjusted closes: since the last session of the previous year (YTD), over the window (52W), and from the window's high.
+    Pure. None with fewer than `min_sessions` sessions."""
+    pts = [(d, _f(h) * _f(f), _f(lo) * _f(f), _f(c) * _f(f)) for d, h, lo, c, f in rows or []
+           if h is not None and lo is not None and c is not None and f]
+    if len(pts) < min_sessions:
+        return None
+    hi = max(p[1] for p in pts)
+    lo = min(p[2] for p in pts)
+    last_d, last = pts[-1][0], pts[-1][3]
+    before_year = [p[3] for p in pts if p[0].year < last_d.year]
+    pos = (last - lo) / (hi - lo) if hi > lo else 0.5
+    ytd = last / before_year[-1] - 1 if before_year else None
+    r52 = last / pts[0][3] - 1 if pts[0][3] else None
+    from_high = last / hi - 1 if hi else None
+    return {"lo": fmt.price(lo), "hi": fmt.price(hi), "pos": round(min(max(pos, 0.0), 1.0) * 100, 1), "n": len(pts),
+            "since": pts[0][0].isoformat(),
+            "ytd": fmt.cell(ytd, 1), "r52": fmt.cell(r52, 1), "from_high": fmt.cell(from_high, 1)}
+
+
+def peers_view(rows, ticker: str, n: int = PEERS_MAX) -> list[dict]:
+    """Same-sector stocks for the Overview, as loaded (most traded first): code, price and the day's change. Never the stock itself. Pure."""
+    out = []
+    for t, close, prev, _value in rows or []:
+        if t == ticker:
+            continue
+        c, p = _f(close), _f(prev)
+        out.append({"ticker": t, "price": fmt.price(c), "chg": fmt.cell(_pct_of(c, p), 1)})
+    return out[:n]
+
+
 def build_view(raw: dict, track: dict | None = None, *, balance: float | None = None,
                risk_pct: float = 0.01, fee: float = risk.DEFAULT_FEE, zone_evidence: dict | None = None) -> dict:
     """Template context for one stock. `track` maps tag -> forward-test row ({status, n, edge_h5, edge_after_cost})."""
@@ -793,4 +842,5 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "holding": holding_view(raw.get("own_series")),
         "holders": holders_view(raw.get("holders")),
         "disclosures": disclosure_view(raw.get("disclosures")),
+        "range52": range52(raw.get("range_rows")), "peers": peers_view(raw.get("peers"), t),
     }

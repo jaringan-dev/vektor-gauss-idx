@@ -65,10 +65,28 @@
   {% else %}
     {#- Market line + where the quick-scan lists meet (home.overlap, 22 Nov 2026; replaced the four header cards). -#}
     {% set eod = v.eod %}
-    <section class="panel market-line" aria-label="Market, session {{ session_date }}">
-      <p><span class="badge {{ 'ready' if eod.state == 'scored' else ('warn-pill' if eod.state in ('behind', 'computed') else 'probation') }}" title="{{ eod.sub }}">{{ eod.word }}</span>
-        {% if v.market %}{{ v.market|join(' ') }}{% elif v.market_error %}The market line could not be read ({{ v.market_error }}); the rest of the page is unaffected.{% else %}No market numbers for this session.{% endif %}
-        <a class="note" href="/market">Market</a></p>
+    {#- Hub (22 Nov 2026, laid out after chartloom.com/c): one big search box, the codes most likely to be opened, and the market in three numbers. -#}
+    <section class="hero" aria-label="Search">
+      <h2 class="hero-title">What are you researching today?</h2>
+      <p class="hero-sub">Search a stock code or name, or a term, to open its page: charts, broker flow, ownership and the tests behind every pattern.</p>
+      <form method="get" action="/search" class="hero-form" role="search" aria-label="Search, main box">
+        <label for="q-hero" class="sr-only">Search a stock or a term</label>
+        <input id="q-hero" name="q" type="search" autocomplete="off" placeholder="Search a stock (e.g. BBCA, Bank Central Asia) or a term (e.g. CR3)">
+        <button type="submit">Search</button>
+      </form>
+      {% if v.popular %}<p class="hero-pop"><span class="note">Popular:</span>{% for t in v.popular %} {{ ticker(t) }}{% endfor %}
+        <span class="note">(your watchlist, then the most traded)</span></p>{% endif %}
+    </section>
+
+    {% set eod = v.eod %}
+    <section class="panel market-sum" aria-label="Market summary, session {{ session_date }}">
+      <div class="ms-head"><span class="eyebrow">Market summary</span>
+        <span class="badge {{ 'ready' if eod.state == 'scored' else ('warn-pill' if eod.state in ('behind', 'computed') else 'probation') }}" title="{{ eod.sub }}">{{ eod.word }}</span>
+        <span class="note">session {{ session_date }} · <a href="/market">Market</a></span></div>
+      {% if v.market_cells %}
+      <ul class="ms-cells">{% for c in v.market_cells %}<li><span class="ms-l">{{ c.label }}</span><b>{{ c.value }}</b> <span class="ms-chip {{ c.c }}">{{ c.chip }}</span></li>{% endfor %}</ul>
+      {% elif v.market_error %}<p class="note">The market numbers could not be read ({{ v.market_error }}); the rest of the page is unaffected.</p>
+      {% else %}<p class="note">No market numbers for this session.</p>{% endif %}
     </section>
 
     {% set ov = v.overlap %}
@@ -208,6 +226,15 @@
       </div>
       {% endfor %}
       <p class="wide-note">{{ v.tested_note }}</p>
+    </section>
+
+    {#- Every screen of the site as a card (the sidebar's items with one line each), as on chartloom.com/c. -#}
+    <section class="panel tools" aria-label="Explore tools">
+      <span class="eyebrow">Explore tools</span>
+      <p class="note">Every part of Vektor Gauss, one click away.</p>
+      <ul class="tool-grid">{% for g in nav_groups|default([]) %}{% for it in g["items"] if it.key != 'home' %}
+        <li><a href="{{ it.href }}"><span class="tg-h"><span aria-hidden="true">{{ it.icon }}</span> {{ it.label }}</span><span class="tg-d">{{ it.desc }}</span></a></li>{% endfor %}{% endfor %}
+      </ul>
     </section>
 
     <div class="panel home-panel" id="stocks">

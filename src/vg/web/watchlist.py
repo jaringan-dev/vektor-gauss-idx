@@ -20,6 +20,7 @@ MAX_PER_REQUEST = 30        # codes read from one form submission
 _TICKER = re.compile(r"^[A-Z0-9]{4}$")
 _SPLIT = re.compile(r"[\s,;]+")
 ALLOWED_NEXT = ("/today", "/")
+_STOCK_NEXT = re.compile(r"/stock/[A-Z0-9]{1,8}")
 
 
 def parse(raw: str | None) -> tuple[list[str], list[str]]:
@@ -43,8 +44,11 @@ def clean_list(raw: str | None) -> list[str]:
 
 
 def safe_next(value: str | None) -> str:
-    """Where to go back to after a change: only a page of ours that shows the watchlist, never an address the form supplied."""
-    return value if value in ALLOWED_NEXT else "/today"
+    """Where to go back to after a change: only a page of ours that shows the watchlist, never an address the form supplied.
+    A stock page (`/stock/BBCA`, the star on its title card) is allowed by a strict pattern: one stock code, nothing else."""
+    if value in ALLOWED_NEXT:
+        return value
+    return value if isinstance(value, str) and _STOCK_NEXT.fullmatch(value) else "/today"
 
 
 # ---- database ---------------------------------------------------------------------------------------------------------------------

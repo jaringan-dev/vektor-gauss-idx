@@ -106,6 +106,26 @@ def market_sentences(raw: dict) -> list[str]:
     return out
 
 
+def market_cells(raw: dict) -> list[dict]:
+    """The same three numbers as `market_sentences`, as cells for the Market summary strip on `/`: index close and change, how many
+    stocks rose / fell / did not move with the total value, and the market-wide foreign net. Pure; a missing number drops its cell."""
+    out = []
+    ihsg = raw.get("ihsg")
+    if ihsg and ihsg[0] and ihsg[1]:
+        c, p = float(ihsg[0]), float(ihsg[1])
+        out.append({"label": "Jakarta Composite", "value": f"{c:,.0f}", "chip": fmt.pct(c / p - 1, 2), "c": fmt.signcls(c - p)})
+    b = raw.get("breadth")
+    if b and b[0] is not None:
+        out.append({"label": "Stocks up / down / flat", "value": f"{b[0]:,} / {b[1]:,} / {b[2]:,}",
+                    "chip": fmt.money_words(_f(b[3])), "c": ""})
+    fr = raw.get("foreign")
+    if fr and fr[0] is not None:
+        net = float(fr[0])
+        out.append({"label": "Foreign net, market", "value": ("+" if net >= 0 else "−") + fmt.money_words(abs(net)),
+                    "chip": "net buyers" if net >= 0 else "net sellers", "c": fmt.signcls(net)})
+    return out
+
+
 def build_view(raw: dict, track: dict | None = None) -> dict:
     """`track`: {"n": patterns tracked, "passed": ..., "probation": ..., "failing": ...} from the forward-test rows, or None."""
     return {

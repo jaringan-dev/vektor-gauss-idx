@@ -6,8 +6,21 @@
   <link rel="stylesheet" href="{{ static_url('css/stock.css') }}">
 {% endblock %}
 {% block subtitle %}{{ ticker }}{{ hsc_badge(ticker) }}{% if v and v.name %} <span style="font-weight:400;color:var(--muted);font-size:15px">· {{ v.name }}{% if v.sector %} · {{ v.sector }}{% endif %}</span>{% endif %}{% endblock %}
+{% block pagehead %}{% if not v %}{{ super() }}{% endif %}{% endblock %}
 
 {% block content %}
+{#- The 52-week line (stock.range52): inside the price card, or on its own card when there is no price chart. -#}
+{% macro range52_block() %}{% if v.range52 %}{% set r = v.range52 %}
+      <div class="range52" aria-label="52-week range">
+        <div><span class="eyebrow">52-week range</span> <span class="note">{{ r.n }} sessions since {{ r.since }}, split-adjusted</span></div>
+        <div class="r52-bar"><span class="r52-lo">{{ r.lo }}</span><span class="r52-track"><i style="left:{{ r.pos }}%"></i></span><span class="r52-hi">{{ r.hi }}</span></div>
+        <dl class="perf3">
+          <div><dt>YTD</dt><dd class="{{ r.ytd.c }}">{{ r.ytd.t }}</dd></div>
+          <div><dt>52W</dt><dd class="{{ r.r52.c }}">{{ r.r52.t }}</dd></div>
+          <div><dt>From 52W high</dt><dd class="{{ r.from_high.c }}">{{ r.from_high.t }}</dd></div>
+        </dl>
+      </div>
+{% endif %}{% endmacro %}
   {% if error %}
     {{ db_error(error) }}
   {% elif not_found %}
@@ -17,30 +30,116 @@
       <p class="note"><a href="/screener">← back to today's stocks</a></p>
     </div>
   {% else %}
-    <div class="answer"><span class="q">What happened to {{ ticker }}?</span>
-      {% for s in v.summary %}{{ s }} {% endfor %}
-    </div>
+    {#- Title card, section tabs and the Overview grid (22 Nov 2026, laid out after chartloom.com's stock page). Every number here is already
+        on this page further down or comes from stored rows (stock.range52, stock.peers_view); nothing is advice. -#}
+    <section class="stock-head panel" aria-label="{{ ticker }}">
+      <div class="sh-id">
+        <h1>{{ ticker }}{{ hsc_badge(ticker) }}</h1>
+        <p class="sh-sub">{% if v.name %}{{ v.name }}{% endif %}{% if v.sector %} · {{ v.sector }}{% endif %}</p>
+      </div>
+      <div class="sh-act">
+        <form method="post" action="/watchlist/{{ 'remove' if in_wl else 'add' }}">
+          <input type="hidden" name="{{ 'ticker' if in_wl else 'tickers' }}" value="{{ ticker }}">
+          <input type="hidden" name="next" value="/stock/{{ ticker }}">
+          <button type="submit" class="menu-btn wl-btn{{ ' on' if in_wl else '' }}" aria-pressed="{{ 'true' if in_wl else 'false' }}"
+                  title="{{ 'Remove from' if in_wl else 'Add to' }} your watchlist">★ {{ 'On watchlist' if in_wl else 'Watchlist' }}</button>
+        </form>
+        <span class="sh-price"><b>{{ v.close }}</b> <span class="chip-chg {{ v.chg.c }}">{{ v.chg.t }}</span></span>
+      </div>
+    </section>
 
-    <div class="grid kpis">
-      <div class="kpi"><div class="k">Price (session {{ v.latest }})</div><div class="v">{{ v.close }}</div>
-        <div class="s {{ v.chg.c }}">{{ v.chg.t }} today{% if v.sample %} · <span class="badge {{ 'probation' if v.sample.key == 'forward' else 'warn-pill' }}" title="{{ v.sample.text }}">{{ v.sample.word }}</span>{% endif %}</div></div>
-      {% if v.comp %}
-      <div class="kpi"><div class="k">{{ term('quadrant', 'Quadrant') }}</div>
-        <div class="v">{% if v.comp.quad_key %}{{ term(v.comp.quad_key, v.comp.quad_word) }}{% else %}—{% endif %}</div>
-        <div class="s">5-day price {{ v.comp.chg5.t }}</div></div>
-      <div class="kpi"><div class="k">{{ term('foreign_today', 'Foreign flow today') }}</div>
-        <div class="v {{ v.comp.nff_d0_c }}">{{ v.comp.nff_d0 }}</div><div class="s">rupiah, net</div></div>
-      <div class="kpi"><div class="k">{{ term('foreign_1w', 'Foreign flow, 1 week') }}</div>
-        <div class="v {{ v.comp.nff_w1_c }}">{{ v.comp.nff_w1 }}</div>
-        <div class="s">{{ term('consistency', 'net buying days') }}: {{ v.comp.cons }}</div></div>
-      <div class="kpi"><div class="k">{{ term('cr3', 'Top-3 broker share') }}</div><div class="v">{{ v.comp.cr3 }}</div>
-        <div class="s">{{ term('ksei', 'KSEI foreign trend') }}: {{ v.comp.ksei }}</div></div>
+    <nav id="toc" class="toc" aria-label="On this page" hidden></nav>
+
+    <div class="ov-grid" id="overview">
+      <div class="ov-left">
+    {% if v.charts.price %}
+    <div class="panel" id="price">
+      <h2>Price, last 90 sessions</h2>
+      <p class="px-line"><b>{{ v.close }}</b> <span class="{{ v.chg.c }}">{{ v.chg.t }} today</span>{% if v.sample %} · <span class="badge {{ 'probation' if v.sample.key == 'forward' else 'warn-pill' }}" title="{{ v.sample.text }}">{{ v.sample.word }}</span>{% endif %}</p>
+      <p class="note">Candles: hollow = closed above the open, solid = closed below. {% if v.zone_note.drawn %}Dashed lines are the past 10-session {{ term('excursion', 'lows') }} (red) and
+         {{ term('excursion', 'highs') }} (green) of the price zones below, labelled with the share of past windows that reached them. {% endif %}Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
+         Hover a candle for its numbers (with scripts on, the chart has the buttons 1M to All, zoom and drag, and shows the whole history; the plain picture shows the last 90 sessions).
+         Prices are adjusted for splits and bonus issues.</p>
+      {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price',
+         {'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'patterns': '/api/chart/patterns/' ~ ticker}) }}
+      {{ range52_block() }}
+      {% if v.charts.bpi %}
+      <h3 class="subhead">{{ term('bpi', 'Bandar Power Index') }} per day, under the same candles</h3>
+      <p class="note">One bar per session, lined up with the candle above it: green above +10 points (a few houses did the buying),
+         red below -10 (the selling was the concentrated side), grey between. No bar = no broker table that day.
+         Read it as a description: a run of green under a rising price is buying concentration, not a forecast.</p>
+      <p class="note" data-lwc-note="bpi" hidden>Drawn as the second pane of the price chart above, on the same days.</p>
+      <div data-lwc-part="bpi">{{ chart(v.charts.bpi, v.charts.bpi_m) }}</div>
       {% endif %}
     </div>
+    {% endif %}
+        {% if v.range52 and not v.charts.price %}<div class="panel">{{ range52_block() }}</div>{% endif %}
+        <div class="panel next-steps" aria-label="Next steps">
+          <h2>Next steps</h2>
+          <p class="note">Continue reading {{ ticker }} on this page.</p>
+          <ul>
+            <li><a href="#broker-map"><span class="ns-ico" aria-hidden="true">🧭</span><span><b>Broker map</b><span class="sub">Who bought and sold in the last complete session</span></span><span aria-hidden="true">→</span></a></li>
+            <li><a href="#patterns"><span class="ns-ico" aria-hidden="true">🧪</span><span><b>Patterns and their verdicts</b><span class="sub">What was flagged today and what the tests found</span></span><span aria-hidden="true">→</span></a></li>
+            <li><a href="#ownership"><span class="ns-ico" aria-hidden="true">🏦</span><span><b>Ownership</b><span class="sub">KSEI holdings by month and the filings</span></span><span aria-hidden="true">→</span></a></li>
+          </ul>
+        </div>
+      </div>
 
-    {#- Section tabs right under the headline numbers (22 Nov 2026, after chartloom.com's stock page): filled by stock.js from the sections
-        that are actually shown; without JS it stays hidden. -#}
-    <nav id="toc" class="toc" aria-label="On this page" hidden></nav>
+      <div class="ov-right">
+        {% if v.comp %}
+        <div class="panel ov-quad">
+          <div class="eyebrow">{{ term('quadrant', 'Quadrant') }}</div>
+          <div class="q-word">{% if v.comp.quad_key %}{{ term(v.comp.quad_key, v.comp.quad_word) }}{% else %}—{% endif %}</div>
+          <p class="note">5-day price {{ v.comp.chg5.t }} · <span class="ev ev-{{ v.evidence.state }}" title="{{ v.evidence.title }}">{{ v.evidence.text }}</span>
+            · a description of two numbers, not a phase of a cycle.</p>
+        </div>
+        <div class="grid kpis">
+          <div class="kpi"><div class="k">{{ term('foreign_today', 'Foreign flow today') }}</div>
+            <div class="v {{ v.comp.nff_d0_c }}">{{ v.comp.nff_d0 }}</div><div class="s">rupiah, net</div></div>
+          <div class="kpi"><div class="k">{{ term('foreign_1w', 'Foreign flow, 1 week') }}</div>
+            <div class="v {{ v.comp.nff_w1_c }}">{{ v.comp.nff_w1 }}</div>
+            <div class="s">{{ term('consistency', 'net buying days') }}: {{ v.comp.cons }}</div></div>
+          <div class="kpi"><div class="k">{{ term('cr3', 'Top-3 broker share') }}</div><div class="v">{{ v.comp.cr3 }}</div>
+            <div class="s">{{ term('ksei', 'KSEI foreign trend') }}: {{ v.comp.ksei }}</div></div>
+        </div>
+        {% endif %}
+        <div class="panel ov-profile">
+          <h2>Profile</h2>
+          <p class="answer-text"><span class="q">What happened to {{ ticker }}?</span> {% for s in v.summary %}{{ s }} {% endfor %}</p>
+          {% set ex = v.execution %}{% set own_row = (ex.rows|selectattr('own')|first) if ex and ex.rows else none %}{% set first_row = ex.rows[0] if ex and ex.rows else none %}
+          <dl class="kv">
+            <div><dt>Sector</dt><dd>{{ v.sector or '—' }}</dd></div>
+            <div><dt title="High Shareholding Concentration: the official IDX/KSEI list of stocks a few holders own nearly all of">HSC list</dt><dd>{% if hsc_info(ticker) %}on the list since {{ hsc_info(ticker).since_text }}{% else %}not listed{% endif %}</dd></div>
+            <div><dt>Traded value, {{ v.latest }}</dt><dd>{{ ex.day_value if ex else '—' }}</dd></div>
+            <div><dt>Median value ({{ ex.n_value_days if ex else 0 }} sessions)</dt><dd>{{ ex.median_value if ex else '—' }}</dd></div>
+            <div><dt>Round trip, {{ (own_row or first_row).label if (own_row or first_row) else 'order' }}</dt><dd>{{ (own_row or first_row).total if (own_row or first_row) else '—' }} <span class="note">estimate</span></dd></div>
+            <div><dt>Shareholders</dt><dd>{% if v.holders %}{{ v.holders.latest.holders }} <span class="note">{{ v.holders.latest.month }}</span>{% else %}—{% endif %}</dd></div>
+          </dl>
+        </div>
+      </div>
+    </div>
+
+    {% if not v.zone_note.drawn %}
+      <p class="wide-note" id="zone-note"><b>No entry, target or stop area is drawn on this chart.</b>
+        {% if v.zone_note.known %}The price-zone rule (entry under the biggest buyers' average price and the regular VWAP, stop and target from the stock's own past paths)
+        was tested on {{ v.zone_note.tested_on }} (rules frozen in {{ v.zone_note.commit }}): trades under that band did {{ v.zone_note.d_dev }} against trades above it
+        in the development years, and the average trade was {{ v.zone_note.in_dev }} after costs, so it did not pass. {% else %}No test of such an area has passed yet. {% endif %}
+        It is left off rather than forced.
+        {% if v.zone_note.groups and v.zone_note.groups.known %}Versions built on the average buy price of broker groups were tested on {{ v.zone_note.groups.tested_on }}
+        (rules frozen in {{ v.zone_note.groups.commit }}) and {% if v.zone_note.groups.passed %}some passed{% else %}none passed{% endif %}:
+        {% for g, name in [('F', 'foreign houses'), ('R', 'domestic retail houses'), ('L', 'local institutions & others')] %}{% set x = v.zone_note.groups.detail.get(g) %}{% if x %}{{ name }}: {{ x.entry_area }} ({{ x.d_dev }} in development){% if not loop.last %}; {% else %}.{% endif %}{% endif %}{% endfor %}
+        {% else %}Versions built on broker groups (foreign, local institutions, retail) have not been tested yet.{% endif %}
+        {% if v.zone_note.forward %}A forward test of the foreign-houses version at 20 sessions has run since {{ v.zone_note.forward.since }} (rules frozen in {{ v.zone_note.forward.commit }});
+        it gives no verdict before {{ v.zone_note.forward.needed_blocks }} effective blocks{% if v.zone_note.forward.known and v.zone_note.forward.eff_blocks is not none %} ({{ v.zone_note.forward.eff_blocks }} so far){% endif %}, so nothing is drawn meanwhile.{% endif %}
+        The past price paths stay in the Price zones panel below as a description, marked Not tested.</p>
+      {% endif %}
+
+    {% if v.peers %}
+    <section class="panel peers" aria-label="Same-sector stocks">
+      <h2>Same sector{% if v.sector %}: {{ v.sector }}{% endif %} <span class="note">most traded on {{ v.latest }}</span></h2>
+      <ul>{% for p in v.peers %}<li><a href="/stock/{{ p.ticker }}"><b>{{ p.ticker }}</b>{{ hsc_badge(p.ticker) }}<span class="px">{{ p.price }} <span class="{{ p.chg.c }}">{{ p.chg.t }}</span></span><span aria-hidden="true">→</span></a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
 
     {#- Executive summary: fixed templates over numbers already on this page (narrative.broker_summary), checked against FORBIDDEN. -#}
     <section class="panel exec" id="summary" aria-labelledby="exec-h">
@@ -94,39 +193,6 @@
     </div>
 
 
-    {% if v.charts.price %}
-    <div class="panel" id="price">
-      <h2>Price, last 90 sessions</h2>
-      <p class="note">Candles: hollow = closed above the open, solid = closed below. {% if v.zone_note.drawn %}Dashed lines are the past 10-session {{ term('excursion', 'lows') }} (red) and
-         {{ term('excursion', 'highs') }} (green) of the price zones below, labelled with the share of past windows that reached them. {% endif %}Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
-         Hover a candle for its numbers (with scripts on, the chart has the buttons 1M to All, zoom and drag, and shows the whole history; the plain picture shows the last 90 sessions).
-         Prices are adjusted for splits and bonus issues.</p>
-      {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price',
-         {'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'patterns': '/api/chart/patterns/' ~ ticker}) }}
-      {% if not v.zone_note.drawn %}
-      <p class="wide-note" id="zone-note"><b>No entry, target or stop area is drawn on this chart.</b>
-        {% if v.zone_note.known %}The price-zone rule (entry under the biggest buyers' average price and the regular VWAP, stop and target from the stock's own past paths)
-        was tested on {{ v.zone_note.tested_on }} (rules frozen in {{ v.zone_note.commit }}): trades under that band did {{ v.zone_note.d_dev }} against trades above it
-        in the development years, and the average trade was {{ v.zone_note.in_dev }} after costs, so it did not pass. {% else %}No test of such an area has passed yet. {% endif %}
-        It is left off rather than forced.
-        {% if v.zone_note.groups and v.zone_note.groups.known %}Versions built on the average buy price of broker groups were tested on {{ v.zone_note.groups.tested_on }}
-        (rules frozen in {{ v.zone_note.groups.commit }}) and {% if v.zone_note.groups.passed %}some passed{% else %}none passed{% endif %}:
-        {% for g, name in [('F', 'foreign houses'), ('R', 'domestic retail houses'), ('L', 'local institutions & others')] %}{% set x = v.zone_note.groups.detail.get(g) %}{% if x %}{{ name }}: {{ x.entry_area }} ({{ x.d_dev }} in development){% if not loop.last %}; {% else %}.{% endif %}{% endif %}{% endfor %}
-        {% else %}Versions built on broker groups (foreign, local institutions, retail) have not been tested yet.{% endif %}
-        {% if v.zone_note.forward %}A forward test of the foreign-houses version at 20 sessions has run since {{ v.zone_note.forward.since }} (rules frozen in {{ v.zone_note.forward.commit }});
-        it gives no verdict before {{ v.zone_note.forward.needed_blocks }} effective blocks{% if v.zone_note.forward.known and v.zone_note.forward.eff_blocks is not none %} ({{ v.zone_note.forward.eff_blocks }} so far){% endif %}, so nothing is drawn meanwhile.{% endif %}
-        The past price paths stay in the Price zones panel below as a description, marked Not tested.</p>
-      {% endif %}
-      {% if v.charts.bpi %}
-      <h3 class="subhead">{{ term('bpi', 'Bandar Power Index') }} per day, under the same candles</h3>
-      <p class="note">One bar per session, lined up with the candle above it: green above +10 points (a few houses did the buying),
-         red below -10 (the selling was the concentrated side), grey between. No bar = no broker table that day.
-         Read it as a description: a run of green under a rising price is buying concentration, not a forecast.</p>
-      <p class="note" data-lwc-note="bpi" hidden>Drawn as the second pane of the price chart above, on the same days.</p>
-      <div data-lwc-part="bpi">{{ chart(v.charts.bpi, v.charts.bpi_m) }}</div>
-      {% endif %}
-    </div>
-    {% endif %}
     {% if v.charts.flow %}
     <div class="panel" id="flow">
       <h2>{{ term('foreign_today', 'Foreign flow') }} per day</h2>

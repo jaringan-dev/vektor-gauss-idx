@@ -87,7 +87,7 @@
       {% endif %}
 
       <main id="main" tabindex="-1">
-        <header class="pagehead"><h1>{% block subtitle %}{% endblock %}</h1></header>
+        {% block pagehead %}<header class="pagehead"><h1>{% block subtitle %}{% endblock %}</h1></header>{% endblock %}
         {% block content %}{% endblock %}
       </main>
       <footer>{% block footer %}{% endblock %}</footer>

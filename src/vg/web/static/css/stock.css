@@ -21,3 +21,52 @@ details.panel.fold[open] > summary::before { transform:rotate(90deg); }
 details.panel.fold > summary h2 { margin:0; }
 details.panel.fold[open] > summary { margin-bottom:10px; }
 @media (prefers-reduced-motion: reduce) { details.panel.fold > summary::before { transition:none; } }
+/* ---- Overview (22 Nov 2026, laid out after chartloom.com's stock page): title card, then a two-column grid ---- */
+.stock-head { display:flex; align-items:center; justify-content:space-between; gap:12px 20px; flex-wrap:wrap; padding:14px 18px; }
+.stock-head h1 { margin:0; font-size:24px; line-height:1.2; letter-spacing:-.01em; }
+.stock-head .sh-sub { margin:2px 0 0; color:var(--muted); font-size:13px; }
+.stock-head .sh-act { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.stock-head form { margin:0; }
+.wl-btn { font-size:13px; padding:6px 12px; }
+.wl-btn.on { background:var(--accent-soft); color:var(--accent-text); border-color:var(--accent); font-weight:600; }
+.sh-price { display:inline-flex; align-items:baseline; gap:8px; padding:6px 12px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--prob-bg); }
+.sh-price b { font-size:18px; font-family:var(--font-head); }
+.chip-chg { font-size:12px; font-weight:600; }
+.ov-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:0 20px; align-items:start; }
+@media (min-width:1100px) { .ov-grid { grid-template-columns:minmax(0,5fr) minmax(0,7fr); } }
+.ov-left > .panel, .ov-right > .panel, .ov-right > .kpis { margin-bottom:20px; }
+.px-line { margin:2px 0 8px; } .px-line b { font-size:26px; font-family:var(--font-head); margin-right:6px; }
+.ov-quad .q-word { font:700 28px/1.2 var(--font-head); margin:2px 0 4px; }
+.ov-quad .q-word a.t { color:var(--fg); }
+.ov-right .kpis { grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+@media (max-width:640px) { .ov-right .kpis { grid-template-columns:minmax(0,1fr); } }
+.ov-profile .answer-text { margin:0 0 12px; line-height:1.6; }
+.ov-profile .answer-text .q { display:block; font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:2px; }
+/* label-value list, two columns on a wide card, one on a phone */
+dl.kv { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 28px; margin:0; }
+dl.kv > div { display:flex; justify-content:space-between; gap:12px; padding:8px 0; border-bottom:1px solid var(--border); min-width:0; }
+dl.kv dt { color:var(--muted); font-size:13px; } dl.kv dd { margin:0; font-weight:600; text-align:right; font-variant-numeric:tabular-nums; }
+@media (max-width:640px) { dl.kv { grid-template-columns:minmax(0,1fr); } }
+/* 52-week line + three returns */
+.range52 { margin:12px 0 4px; }
+.r52-bar { display:flex; align-items:center; gap:8px; font-size:12px; font-variant-numeric:tabular-nums; }
+.r52-track { position:relative; flex:1; height:6px; border-radius:999px; background:var(--prob-bg); border:1px solid var(--border); }
+.r52-track i { position:absolute; top:50%; width:12px; height:12px; margin-left:-6px; transform:translateY(-50%); border-radius:50%;
+               background:var(--accent); border:2px solid var(--panel); }
+dl.perf3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0 0; }
+dl.perf3 dt { font-size:12px; color:var(--muted); } dl.perf3 dd { margin:2px 0 0; font-weight:700; font-variant-numeric:tabular-nums; }
+/* Next steps: three links to the sections further down */
+.next-steps ul { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:8px; }
+.next-steps a { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--r-sm);
+                background:var(--prob-bg); color:var(--fg); text-decoration:none; }
+.next-steps a:hover { border-color:var(--accent); }
+.next-steps a > span:nth-child(2) { flex:1; min-width:0; }
+.next-steps .sub { display:block; font-size:12px; color:var(--muted); }
+.ns-ico { flex:0 0 32px; height:32px; display:grid; place-items:center; border-radius:8px; background:var(--accent-soft); }
+/* same-sector stocks */
+.panel.peers > ul { max-width:none; }   /* a grid of cards, not text: exempt from the 72ch reading width */
+.peers ul { list-style:none; margin:8px 0 0; padding:0; display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:10px; }
+.peers a { display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--r-sm); color:var(--fg);
+           text-decoration:none; background:var(--prob-bg); }
+.peers a:hover { border-color:var(--accent); }
+.peers .px { margin-left:auto; font-size:12px; font-variant-numeric:tabular-nums; }

@@ -83,38 +83,38 @@ _GLOSSARY_JSON = json.dumps(glossary.popover_data(), ensure_ascii=False).replace
 # Sidebar (A1). `key` must equal the `active_page` each route passes to its template.
 _NAV = [
     {"title": "Overview", "items": [
-        {"key": "home", "label": "Screener", "href": "/", "icon": "📊"},
-        {"key": "today", "label": "Today", "href": "/today", "icon": "☀️"},
-        {"key": "market", "label": "Market", "href": "/market", "icon": "🏛️"},
+        {"key": "home", "label": "Screener", "href": "/", "icon": "📊", "desc": "Every stock with a pattern or a broker score this session, with filters"},
+        {"key": "today", "label": "Today", "href": "/today", "icon": "☀️", "desc": "The session in sentences, your watchlist, where foreign money went"},
+        {"key": "market", "label": "Market", "href": "/market", "icon": "🏛️", "desc": "Index, breadth, filings, trading halts and corporate actions"},
     ]},
     {"title": "Patterns", "items": [
-        {"key": "tracker", "label": "Track record", "href": "/track-record", "icon": "📈"},
-        {"key": "risk", "label": "Stop & target test", "href": "/risk-test", "icon": "🎯"},
-        {"key": "research", "label": "Is the edge real?", "href": "/research", "icon": "🧪"},
+        {"key": "tracker", "label": "Track record", "href": "/track-record", "icon": "📈", "desc": "How each pattern did afterwards, before and after the forward clock"},
+        {"key": "risk", "label": "Stop & target test", "href": "/risk-test", "icon": "🎯", "desc": "What fixed stop and target rules would have returned after costs"},
+        {"key": "research", "label": "Is the edge real?", "href": "/research", "icon": "🧪", "desc": "Each pattern tested against similar stocks, sectors, momentum and costs"},
     ]},
     {"title": "Stocks", "items": [
-        {"key": "screener", "label": "Foreign-flow screener", "href": "/screener", "icon": "🔍"},
-        {"key": "movers", "label": "Top movers", "href": "/movers", "icon": "🚀"},
-        {"key": "ranking", "label": "Top rankings", "href": "/ranking", "icon": "🏆"},
-        {"key": "runtrade", "label": "Running trade", "href": "/running-trade", "icon": "⚡"},
-        {"key": "rotation", "label": "Sector rotation", "href": "/rotation", "icon": "🔄"},
-        {"key": "indices", "label": "Indices", "href": "/indices", "icon": "📉"},
-        {"key": "groups", "label": "Business groups", "href": "/groups", "icon": "🏢"},
+        {"key": "screener", "label": "Foreign-flow screener", "href": "/screener", "icon": "🔍", "desc": "Stocks sorted by foreign buying or selling over a day or a week"},
+        {"key": "movers", "label": "Top movers", "href": "/movers", "icon": "🚀", "desc": "Biggest gainers, losers, value, volume and trade count of a session"},
+        {"key": "ranking", "label": "Top rankings", "href": "/ranking", "icon": "🏆", "desc": "Leaders of every ranking side by side"},
+        {"key": "runtrade", "label": "Running trade", "href": "/running-trade", "icon": "⚡", "desc": "Trades minute by minute and the large trades of the session"},
+        {"key": "rotation", "label": "Sector rotation", "href": "/rotation", "icon": "🔄", "desc": "Which sectors gained strength against the index and which lost it"},
+        {"key": "indices", "label": "Indices", "href": "/indices", "icon": "📉", "desc": "Every IDX index with its 1-day to year-to-date change"},
+        {"key": "groups", "label": "Business groups", "href": "/groups", "icon": "🏢", "desc": "Listed companies of the large business groups (hand-kept list)"},
     ]},
     {"title": "Analysis", "items": [
-        {"key": "balance", "label": "Balance position", "href": "/balance", "icon": "🧮"},
-        {"key": "seasonality", "label": "Seasonality", "href": "/seasonality", "icon": "🗓️"},
-        {"key": "stalker", "label": "Broker stalker", "href": "/stalker", "icon": "🕵️"},
-        {"key": "inventory", "label": "Broker inventory", "href": "/inventory", "icon": "📦"},
-        {"key": "retail_flow", "label": "Retail flow", "href": "/retail-flow", "icon": "👥"},
+        {"key": "balance", "label": "Balance position", "href": "/balance", "icon": "🧮", "desc": "Who holds each stock by month, from KSEI ownership data"},
+        {"key": "seasonality", "label": "Seasonality", "href": "/seasonality", "icon": "🗓️", "desc": "How a stock or the index did by weekday and by month"},
+        {"key": "stalker", "label": "Broker stalker", "href": "/stalker", "icon": "🕵️", "desc": "What one broker bought and sold, stock by stock"},
+        {"key": "inventory", "label": "Broker inventory", "href": "/inventory", "icon": "📦", "desc": "The running net position of the top brokers in one stock"},
+        {"key": "retail_flow", "label": "Retail flow", "href": "/retail-flow", "icon": "👥", "desc": "Where retail-app brokers bought or sold over 15 sessions"},
     ]},
     {"title": "Data", "items": [
-        {"key": "calendar", "label": "Exchange calendar", "href": "/calendar", "icon": "📅"},
-        {"key": "health", "label": "System health", "href": "/health", "icon": "⚙️"},
-        {"key": "coverage", "label": "Coverage & gaps", "href": "/coverage", "icon": "🗺️"},
+        {"key": "calendar", "label": "Exchange calendar", "href": "/calendar", "icon": "📅", "desc": "Trading days, holidays and the sessions on record"},
+        {"key": "health", "label": "System health", "href": "/health", "icon": "⚙️", "desc": "Is every collection running, how fresh is the data, quota and disk"},
+        {"key": "coverage", "label": "Coverage & gaps", "href": "/coverage", "icon": "🗺️", "desc": "Which days and stocks have data and where it is missing"},
     ]},
     {"title": "Help", "items": [
-        {"key": "guide", "label": "Guide & glossary", "href": "/guide", "icon": "📖"},
+        {"key": "guide", "label": "Guide & glossary", "href": "/guide", "icon": "📖", "desc": "Every term and pattern explained in plain words"},
     ]},
 ]
 
@@ -1236,6 +1236,7 @@ def stock_detail(ticker: str, capital: float | None = None, risk_pct: float | No
         balance = capital * 1_000_000 if capital and capital > 0 else None
         ctx["v"] = stockmod.build_view(raw, _track_by_tag(), balance=balance, risk_pct=rp / 100, fee=CONFIG.fee_pct, zone_evidence=_zone_evidence())
         ctx["rule_test"] = _rule_test_for([t["code"] for t in ctx["v"]["tags_today"]])
+        ctx["in_wl"] = t in _watchlist()                 # the star on the title card: add or remove (POST /watchlist/add|remove)
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
     return _render("stock.html", ctx)

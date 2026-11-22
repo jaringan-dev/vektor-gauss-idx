@@ -42,8 +42,10 @@ def test_one_submission_cannot_flood_the_list():
 
 def test_the_address_to_return_to_can_only_be_one_of_our_pages():
     assert wl.safe_next("/today") == "/today" and wl.safe_next("/") == "/"
-    for bad in (None, "", "https://evil.example/today", "//evil.example", "/stock/BBCA", "/today?x=1", "javascript:alert(1)"):
-        assert wl.safe_next(bad) == "/today"
+    assert wl.safe_next("/stock/BBCA") == "/stock/BBCA"                     # the star on a stock's title card returns to that stock (22 Nov 2026)
+    for bad in (None, "", "https://evil.example/today", "//evil.example", "/today?x=1", "javascript:alert(1)", "/stock/bbca",
+                "/stock/BBCA/../x", "/stock/BBCA?x=1", "/stock/BBCA//evil.example", "/stock/", "/stock/TOOLONGCODE", "https://x/stock/BBCA"):
+        assert wl.safe_next(bad) == "/today", bad
 
 
 # ---- what the page says after a change --------------------------------------------------------------------------------------------

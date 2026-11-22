@@ -1,7 +1,7 @@
 /* Build "On this page" from the sections that were rendered (each has an id); a link to a folded section opens it. */
 (function () {
   var toc = document.getElementById("toc"); if (!toc) return;
-  var LABELS = { "summary": "Summary", "broker-map": "Broker map", "price": "Price", "flow": "Foreign flow", "broker-days": "Broker days", "groups": "By group", "bounds": "Bounds",
+  var LABELS = { "price": "Overview", "summary": "Summary", "broker-map": "Broker map", "flow": "Foreign flow", "broker-days": "Broker days", "groups": "By group", "bounds": "Bounds",
                  "broker-scoring": "Scoring", "historical-edge": "Edge history", "patterns": "Patterns", "risk": "Price zones",
                  "recent": "Last 10", "brokers": "Top brokers", "ownership": "Ownership", "filings": "Filings", "corp": "Corp. actions" };
   var secs = [].filter.call(document.querySelectorAll("main .panel[id]"), function (s) { return LABELS[s.id]; });
@@ -48,3 +48,10 @@
     }, { passive: true });
   }
 })();
+
+/* Next steps: a step whose section is not on this page (no broker map, no ownership data) is left out. */
+try {
+  Array.prototype.forEach.call(document.querySelectorAll(".next-steps a[href^='#']"), function (a) {
+    if (!document.getElementById(a.getAttribute("href").slice(1))) a.parentNode.hidden = true;
+  });
+} catch (e) { if (window.console) console.error(e); }

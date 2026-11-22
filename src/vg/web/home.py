@@ -51,6 +51,7 @@ SCORE_COLS = ("bpi3", "bpi_overlap3", "aggr_haka_share", "aggr_ratio", "aggr_cov
 CLUSTER_MAX = 5           # cards in each of the four clusters above the table (8 until 22 Nov 2026; the overlap table now leads)
 OVERLAP_MIN = 3           # lists a stock must appear in to enter the "In several lists" table (2 gave 138 stocks on 20 Nov 2026: too many to scan)
 OVERLAP_SHOW = 15         # rows shown before "show all"
+POPULAR_MAX = 6           # codes under the big search box: the watchlist first, then the session's most traded
 NA = "N/A"
 BAR_FULL = 0.5            # a BPI of +/-50 points fills the little bar; larger values are clipped
 
@@ -395,6 +396,18 @@ def overlap(rows: list[dict], cl: dict, foreign_raw: dict | None, retail_view: d
     return {"rows": out, "n": len(out), "watch": [entry(t) for t in watchlist]}
 
 
+def popular(rows: list[dict], watchlist=(), n: int = POPULAR_MAX) -> list[str]:
+    """Pure. The codes under the search box on `/`: the user's watchlist in its own order, then the session's most traded stocks
+    (traded value) until `n`, without repeats. A shortcut to open pages, not a selection."""
+    out: list[str] = []
+    for t in list(watchlist) + [r["ticker"] for r in sorted(rows, key=lambda r: -(r.get("value_raw") or 0))]:
+        if t and t not in out:
+            out.append(t)
+        if len(out) >= n:
+            break
+    return out
+
+
 def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
     """Rows, the market line, the overlap table, the boxes, and an honest notice when the scores are missing for this session."""
     wl, held = set(watchlist), set(holdings)
@@ -416,18 +429,20 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
     cl = clusters(rows)
     quads = quadrant_map(raw["rows"], raw.get("foreign"))
     retail_full = retailflow.build(raw["retail"]) if raw.get("retail") else None
-    market, market_error = [], raw.get("market_error")
+    market, cells, market_error = [], [], raw.get("market_error")
     if raw.get("market"):
         try:
             market = today.market_sentences(raw["market"])
+            cells = today.market_cells(raw["market"])
         except (TypeError, IndexError, ValueError) as exc:     # malformed numbers: say so on the line, never break the page
-            market_error = type(exc).__name__
+            market, cells, market_error = [], [], type(exc).__name__
     return {
         "session_date": raw["session_date"], "rows": rows, "n_rows": len(rows), "notice": notice,
         "sample": sample_state(raw["session_date"]), "cost_order": f"Rp{friction.DEFAULT_ORDER_IDR / 1e6:,.0f} juta",
         "n_fbound": sum(r["fb_certain"] for r in rows), "foreign_narrow": f"{FOREIGN_NARROW * 100:.0f}%",
         "clusters": cl, "tested_note": evidence.TESTED_NOTE,
-        "market": market, "market_error": market_error,
+        "market": market, "market_cells": cells, "market_error": market_error,
+        "popular": popular(rows, watchlist),
         "eod": eod_card(raw, bool(scored)),
         "overlap": overlap(rows, cl, raw.get("foreign"), retail_full, watchlist=list(watchlist), quadrants=quads),
         "quad": quads,

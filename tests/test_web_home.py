@@ -178,6 +178,43 @@ def test_home_labels_the_shown_stocks_with_their_quadrant(client):
     assert 'class="qtag" href="/guide#q_accumulation" data-term="q_accumulation"' in t and ">Accumulation</a>" in t   # BBCA: AKUMULASI
 
 
+def test_popular_is_the_watchlist_first_then_the_most_traded_without_repeats():
+    rows = [{"ticker": "SMALL", "value_raw": 1e9}, {"ticker": "BIG", "value_raw": 9e11}, {"ticker": "MID", "value_raw": 5e10},
+            {"ticker": "WL1", "value_raw": 2e11}, {"ticker": "NOVAL", "value_raw": None}]
+    assert home.popular(rows, ["WL1", "WL2"]) == ["WL1", "WL2", "BIG", "MID", "SMALL", "NOVAL"]
+    assert home.popular(rows, [], n=2) == ["BIG", "WL1"] and home.popular([], []) == []
+    assert len(home.popular(rows, [f"W{i}" for i in range(10)])) == home.POPULAR_MAX
+
+
+def test_market_cells_read_the_stored_numbers_and_skip_what_is_missing():
+    from vg.web import today
+    raw = {"ihsg": (Decimal(5146), Decimal(5194)), "breadth": (220, 464, 149, Decimal(7.5e12)), "foreign": (Decimal(-855e9), Decimal(-835e9))}
+    cells = today.market_cells(raw)
+    assert [c["label"] for c in cells] == ["Jakarta Composite", "Stocks up / down / flat", "Foreign net, market"]
+    assert cells[0]["value"] == "5,146" and cells[0]["chip"] == "-0.92%" and cells[0]["c"] == "neg"
+    assert cells[1]["value"] == "220 / 464 / 149" and cells[1]["chip"] == "Rp7.5 trillion"
+    assert cells[2]["value"] == "−Rp855.0 billion" and cells[2]["chip"] == "net sellers"
+    assert today.market_cells({"ihsg": None, "breadth": (None,), "foreign": (None, None)}) == []
+
+
+def test_the_hub_has_a_labelled_search_box_the_market_summary_and_every_tool(client):
+    from vg.web import app as webapp
+    from vg.web.narrative import FORBIDDEN
+    t = client.get("/?fresh=1").text
+    hero = re.search(r'<section class="hero".*?</section>', t, re.DOTALL).group(0)
+    assert 'action="/search"' in hero and '<label for="q-hero" class="sr-only">' in hero and 'id="q-hero" name="q"' in hero
+    assert 'href="/stock/BBCA"' in hero                                           # the watchlist comes first under Popular
+    tools = re.search(r'<section class="panel tools".*?</section>', t, re.DOTALL).group(0)
+    items = [it for g in webapp._NAV for it in g["items"]]
+    for it in items:
+        assert it.get("desc"), it["key"]
+        assert not any(w in it["desc"].lower() for w in FORBIDDEN), it["key"]
+        if it["key"] != "home":
+            assert f'href="{it["href"]}"' in tools and it["desc"] in tools, it["key"]
+    assert t.index('class="hero"') < t.index("market-sum") < t.index('class="panel overlap"') < t.index('class="clusters"') \
+        < t.index('class="panel tools"') < t.index('id="stocks"')
+
+
 def test_the_boxes_show_five_cards():
     rows = [_raw_row(f"S{i:02d}", "AKUM-ASING") for i in range(9)]
     v = home.build_view(_raw(rows))
@@ -404,8 +441,8 @@ def test_home_is_the_screener_with_three_header_cards_and_the_scored_table(clien
         assert needle in t, needle
     for gone in ("Total accumulation", "Wash trading alert", "Average BPI, watchlist", '<section class="grid kpis"'):
         assert gone not in t, gone
-    line = re.search(r'<section class="panel market-line".*?</section>', t, re.DOTALL).group(0)
-    assert ">Scored<" in line and "No market numbers for this session." in line          # the EOD state moved into the market line
+    line = re.search(r'<section class="panel market-sum".*?</section>', t, re.DOTALL).group(0)
+    assert ">Scored<" in line and "No market numbers for this session." in line          # the EOD state sits in the Market summary
 
 
 def test_home_colours_bpi_badges_the_wash_stock_and_shows_na(client):

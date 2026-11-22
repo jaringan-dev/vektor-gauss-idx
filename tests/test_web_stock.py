@@ -138,6 +138,7 @@ def client(monkeypatch):
     # The retail-flow panel and its weekly test read the database: nothing unless a test supplies it (never the real tables).
     monkeypatch.setattr(webapp.retailflowmod, "load_one", lambda t: {"days": [], "rows": []})
     monkeypatch.setattr(webapp.retail_research, "load_snapshot", lambda: None)
+    monkeypatch.setattr(webapp, "_watchlist", lambda: ["TLKM"])                 # the user's list is a table: never the real one in a test
     webapp._STRIP_CACHE.clear()
     webapp._EVAL_CACHE.clear()
     webapp._ANALYSIS_CACHE.clear()
@@ -778,9 +779,75 @@ def test_stock_page_says_why_a_stock_is_not_on_either_list_and_survives_a_failur
     assert "Retail flow</h2><p class=\"note\">Could not be read (RuntimeError)" in t and "Price zones" in t
 
 
-def test_the_section_tabs_sit_under_the_headline_numbers_and_start_with_summary_and_broker_map():
+def test_the_title_card_then_the_tabs_then_the_overview_grid_then_the_rest():
     from pathlib import Path
     html = Path("src/vg/web/templates/stock.html").read_text(encoding="utf-8")
     js = Path("src/vg/web/static/js/stock.js").read_text(encoding="utf-8")
-    assert html.index('<div class="grid kpis">') < html.index('<nav id="toc" class="toc"') < html.index('id="summary"') < html.index('id="broker-map"')
-    assert '"summary": "Summary", "broker-map": "Broker map", "price": "Price"' in js
+    order = ['<section class="stock-head panel"', '<nav id="toc" class="toc"', '<div class="ov-grid" id="overview">', 'id="price"',
+             '<div class="ov-right">', 'class="panel ov-profile"', '<section class="panel peers"', 'id="summary"', 'id="broker-map"']
+    pos = [html.index(x) for x in order]
+    assert pos == sorted(pos)
+    assert '"price": "Overview", "summary": "Summary", "broker-map": "Broker map"' in js      # the first tab opens the Overview
+
+
+
+# ---- Overview: 52-week line, same-sector stocks, the watchlist star (22 Nov 2026) ----------------------------------------------------
+
+def _range_rows(n, start=date(2025, 11, 3), split_from=None):
+    """n weekday sessions, close rising 100 -> 100 + n - 1, high = close + 5, low = close - 5; before `split_from` the raw prices are
+    doubled with split factor 0.5 (a 2:1 split), so the adjusted series is the same straight line."""
+    out, d = [], start
+    while len(out) < n:
+        if d.weekday() < 5:
+            c = 100 + len(out)
+            f = 0.5 if split_from and d < split_from else 1
+            out.append((d, Decimal(c + 5) / Decimal(f), Decimal(c - 5) / Decimal(f), Decimal(c) / Decimal(f), Decimal(str(f))))
+        d += timedelta(days=1)
+    return out
+
+
+def test_range52_places_the_close_in_the_year_and_reads_three_returns():
+    rows = _range_rows(250)
+    r = stockmod.range52(rows)
+    assert r["lo"] == "95" and r["hi"] == "354" and r["n"] == 250 and r["since"] == "2025-11-03"
+    assert r["pos"] == round((349 - 95) / (354 - 95) * 100, 1)
+    assert r["r52"]["t"] == f"{(349 / 100 - 1) * 100:+.1f}%"
+    assert r["from_high"]["t"] == f"{(349 / 354 - 1) * 100:+.1f}%" and r["from_high"]["c"] == "neg"
+    last_2025 = max(c for d, _h, _l, c, _f in rows if d.year == 2025)
+    assert r["ytd"]["t"] == f"{(349 / float(last_2025) - 1) * 100:+.1f}%"
+
+
+def test_range52_uses_split_adjusted_prices_and_needs_enough_sessions():
+    assert stockmod.range52(_range_rows(250, split_from=date(2026, 3, 2))) == stockmod.range52(_range_rows(250))
+    assert stockmod.range52(_range_rows(119)) is None and stockmod.range52([]) is None
+    no_year_before = stockmod.range52(_range_rows(130, start=date(2026, 1, 5)))
+    assert no_year_before["ytd"]["t"] == "N/A" or no_year_before["ytd"]["t"] in ("—", "n/a")
+
+
+def test_peers_never_list_the_stock_itself_and_keep_the_loaded_order():
+    rows = [("BBRI", Decimal(3080), Decimal(3090), 9e11), ("BBCA", Decimal(5550), Decimal(5650), 8e11),
+            ("BMRI", Decimal(5000), Decimal(4900), 5e11)]
+    p = stockmod.peers_view(rows, "BBCA")
+    assert [x["ticker"] for x in p] == ["BBRI", "BMRI"] and p[1]["chg"]["c"] == "pos"
+    assert stockmod.peers_view([], "BBCA") == [] and len(stockmod.peers_view(rows * 5, "ZZZZ", n=6)) == 6
+
+
+def test_the_title_card_has_a_watchlist_star_that_posts_and_returns_to_the_stock(client, monkeypatch):
+    raw = {**_raw(), "peers": [("BBRI", Decimal(3080), Decimal(3090), 9e11)], "range_rows": _range_rows(250)}
+    monkeypatch.setattr(stockmod, "load", lambda t: raw)
+    t = client.get("/stock/BBCA").text
+    head = re.search(r'<section class="stock-head panel".*?</section>', t, re.DOTALL).group(0)
+    assert '<form method="post" action="/watchlist/add">' in head and 'name="tickers" value="BBCA"' in head
+    assert 'name="next" value="/stock/BBCA"' in head and "★ Watchlist" in head and '<h1>BBCA' in head
+    assert '<header class="pagehead">' not in t                                 # one title: the card's
+    assert 'class="range52"' in t and "From 52W high" in t and 'href="/stock/BBRI"' in t
+    webapp._STOCK_CACHE.clear()
+    monkeypatch.setattr(webapp, "_watchlist", lambda: ["BBCA"])
+    head = re.search(r'<section class="stock-head panel".*?</section>', client.get("/stock/BBCA").text, re.DOTALL).group(0)
+    assert 'action="/watchlist/remove"' in head and 'name="ticker" value="BBCA"' in head and "★ On watchlist" in head
+
+
+def test_an_unknown_stock_still_gets_the_plain_page_title(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: None)
+    t = client.get("/stock/ZZZZ").text
+    assert '<header class="pagehead"><h1>ZZZZ' in t and 'class="stock-head' not in t
