@@ -583,7 +583,7 @@ def test_older_tag_is_hidden_when_its_certain_version_is_on_the_same_stock():
 def test_heat_cells_use_darker_ink_in_the_light_theme_and_phones_fold_long_card_lists(client):
     t = inline_assets(client.get("/").text)
     assert "--pos-ink:#0a5526" in t and "td.bpi.heat.pos, td.hm.pos { color:var(--pos-ink); }" in t
-    assert t.count("--pos-ink:var(--pos)") == 2                       # both dark palettes keep the bright ink
+    assert t.count("--pos-ink:var(--pos)") == 4                       # every dark set (2 palettes x system/picked) keeps the bright ink
     assert "Show all" in t and "table.cut tbody tr.m-more" in t
 
 

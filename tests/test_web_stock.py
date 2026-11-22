@@ -776,3 +776,11 @@ def test_stock_page_says_why_a_stock_is_not_on_either_list_and_survives_a_failur
     monkeypatch.setattr(webapp.retailflowmod, "load_one", boom)
     t = client.get("/stock/BBCA").text
     assert "Retail flow</h2><p class=\"note\">Could not be read (RuntimeError)" in t and "Price zones" in t
+
+
+def test_the_section_tabs_sit_under_the_headline_numbers_and_start_with_summary_and_broker_map():
+    from pathlib import Path
+    html = Path("src/vg/web/templates/stock.html").read_text(encoding="utf-8")
+    js = Path("src/vg/web/static/js/stock.js").read_text(encoding="utf-8")
+    assert html.index('<div class="grid kpis">') < html.index('<nav id="toc" class="toc"') < html.index('id="summary"') < html.index('id="broker-map"')
+    assert '"summary": "Summary", "broker-map": "Broker map", "price": "Price"' in js

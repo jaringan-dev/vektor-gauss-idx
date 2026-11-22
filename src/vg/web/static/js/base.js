@@ -74,6 +74,61 @@ try {
 } catch (e) { if (window.console) console.error(e); }
 
 try {
+  /* Palette button: Azure Slate (default) <-> Indigo, kept in localStorage "vg-palette"; the <head> script applies it before paint. */
+  (function () {
+    var btn = document.getElementById("palette-btn"); if (!btn) return;
+    var root = document.documentElement;
+    var names = { azure: "Azure Slate", indigo: "Indigo" };
+    function current() { return root.getAttribute("data-palette") === "indigo" ? "indigo" : "azure"; }
+    function show() { var c = current(); btn.textContent = "◆ " + names[c]; btn.setAttribute("aria-label", "Colour palette: " + names[c] + ". Press to change."); }
+    btn.addEventListener("click", function () {
+      var next = current() === "azure" ? "indigo" : "azure";
+      if (next === "azure") root.removeAttribute("data-palette"); else root.setAttribute("data-palette", next);
+      try { if (next === "azure") localStorage.removeItem("vg-palette"); else localStorage.setItem("vg-palette", next); } catch (e) {}
+      show();
+    });
+    show();
+  })();
+} catch (e) { if (window.console) console.error(e); }
+
+try {
+  /* Ctrl K / Cmd K: jump to the search box at the top (as on most research sites). */
+  (function () {
+    var q = document.getElementById("q-global"); if (!q) return;
+    document.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "k" || e.key === "K")) { e.preventDefault(); q.focus(); q.select(); }
+    });
+  })();
+} catch (e) { if (window.console) console.error(e); }
+
+try {
+  /* Recent stocks: a stock page adds its code to localStorage "vg-recent" (newest first, unique, at most 6); the sidebar lists them.
+     Codes only, no prices, so nothing new is read from the server. Built with textContent; blocked storage = no list. */
+  (function () {
+    var KEY = "vg-recent", MAX = 6, list = [];
+    try { list = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { return; }
+    if (!Array.isArray(list)) list = [];
+    list = list.filter(function (t) { return typeof t === "string" && /^[A-Z0-9]{1,8}$/.test(t); });
+    var m = location.pathname.match(/^\/stock\/([A-Za-z0-9]{1,8})\/?$/);
+    if (m) {
+      var code = m[1].toUpperCase();
+      list = [code].concat(list.filter(function (t) { return t !== code; })).slice(0, MAX);
+      try { localStorage.setItem(KEY, JSON.stringify(list)); } catch (e) {}
+    }
+    var nav = document.getElementById("recent"); if (!nav || !list.length) return;
+    var ul = nav.querySelector("ul");
+    list.forEach(function (t) {
+      var li = document.createElement("li"), a = document.createElement("a");
+      a.href = "/stock/" + encodeURIComponent(t); a.title = t;
+      var ico = document.createElement("span"); ico.className = "ico"; ico.setAttribute("aria-hidden", "true"); ico.textContent = "↺";
+      var lbl = document.createElement("span"); lbl.className = "lbl"; lbl.textContent = t;
+      a.appendChild(ico); a.appendChild(lbl); li.appendChild(a); ul.appendChild(li);
+    });
+    nav.hidden = false;
+  })();
+} catch (e) { if (window.console) console.error(e); }
+
+try {
   /* Long lists on a phone: show the first 15 rows (a table may ask for fewer with data-keep, and a plain wide table opts in with data-fold),
      the rest behind one button, so the page stays short. A pattern's rows stay together: the fold falls where the next pattern starts.
      Without JavaScript, and on wide screens, every row stays visible. The server-paged screener is left alone. */

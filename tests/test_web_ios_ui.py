@@ -67,15 +67,17 @@ def test_every_sidebar_item_has_an_icon_a_tooltip_and_a_text_label_that_stays_re
 
 
 def test_the_active_item_is_a_filled_pill_with_enough_contrast():
-    assert _contrast("#ffffff", "#1d56d6") >= 4.5                                       # --accent-fg on --accent, both themes
+    assert _contrast("#ffffff", "#0369a1") >= 4.5 and _contrast("#ffffff", "#4f46e5") >= 4.5   # --accent-fg on --accent, Azure Slate and Indigo (light)
+    assert _contrast("#0b1220", "#38bdf8") >= 4.5 and _contrast("#0e0d1f", "#818cf8") >= 4.5   # and their dark sets
     assert _contrast("#ffffff", "#15803d") >= 4.5 and _contrast("#ffffff", "#b91c1c") >= 4.5   # the HAKA / HAKI bar labels
 
 
-def test_surfaces_are_frosted_with_an_opaque_fallback(client):  # noqa: F811
+def test_surfaces_are_flat_and_opaque_with_a_dot_grid_page(client):  # noqa: F811
+    """22 Nov 2026: the frosted glass gave way to flat cards (after chartloom.com): no blur anywhere, small radius, a quiet dot grid."""
     css = inline_assets(client.get("/").text)
-    assert css.count("backdrop-filter:saturate(180%) blur(18px)") >= 4
-    assert "@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)))" in css
-    assert "--r:16px" in css and "border-radius:var(--r)" in css                         # 16px: the fintech template's card radius
+    assert "backdrop-filter" not in css
+    assert "--r:10px" in css and "border-radius:var(--r)" in css
+    assert "radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 18px 18px, var(--bg)" in css
 
 
 # ---- Bandar Power Meter ------------------------------------------------------------------------------------------------------------

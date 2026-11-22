@@ -450,7 +450,7 @@
 
   function start() {
     Array.prototype.forEach.call(document.querySelectorAll("[data-lwc]"), mount);
-    new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-palette"] });   // mode or palette changed: redraw in the new colours
     if (window.matchMedia) {
       var mq = window.matchMedia("(prefers-color-scheme: dark)");
       if (mq.addEventListener) mq.addEventListener("change", retheme);

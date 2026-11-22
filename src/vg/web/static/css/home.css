@@ -111,8 +111,7 @@
   #screener td.wrap { white-space:normal; min-width:220px; }
   #screener td.wrap .chip, #screener td.wrap .badge { white-space:normal; margin:1px 2px; }
   #screener thead th { position:sticky; top:0; z-index:2; font-size:10.5px;
-                       background:color-mix(in srgb, var(--panel) 86%, transparent);
-                       -webkit-backdrop-filter:saturate(180%) blur(10px); backdrop-filter:saturate(180%) blur(10px);
+                       background:var(--panel);
                        box-shadow:inset 0 -1px 0 var(--border); border-bottom:0; }
 }
 

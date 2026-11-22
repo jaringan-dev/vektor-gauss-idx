@@ -43,7 +43,7 @@ def test_interactive_chips_and_badges_meet_the_24px_target_size():
 
 def test_plain_links_use_a_theme_aware_colour_instead_of_the_browser_default():
     assert "a:not([class]) { color:var(--link)" in BASE
-    assert BASE.count("--link:") == 3                                   # light, system dark, and an explicitly picked dark
+    assert BASE.count("--link:") == 6                                   # each palette (Azure Slate, Indigo): light, system dark, picked dark
 
 
 def test_every_input_has_a_label_or_aria_label():
@@ -76,24 +76,35 @@ def _ratio(a, b):
 
 
 _PARSE = lambda block: dict(re.findall(r"--([a-z-]+):\s*(#[0-9a-fA-F]{3,6})", block))  # noqa: E731
-_LIGHT = re.search(r":root \{(.*?)\}", BASE, re.S).group(1)
-_DARK_SYSTEM = re.search(r'@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{(.*?)\}', BASE, re.S).group(1)
-_DARK_PICKED = re.search(r':root\[data-theme="dark"\] \{(.*?)\}', BASE, re.S).group(1)
+_BLOCK = lambda sel: re.search(re.escape(sel) + r" \{(.*?)\}", BASE, re.S).group(1)  # noqa: E731
+_MEDIA = re.search(r"@media \(prefers-color-scheme: dark\) \{(.*?)\n\}", BASE, re.S).group(1)
+_SYSTEM = {"azure": ':root:not([data-theme="light"]):not([data-palette="indigo"])', "indigo": ':root[data-palette="indigo"]:not([data-theme="light"])'}
+_PICKED = {"azure": ':root[data-theme="dark"]', "indigo": ':root[data-theme="dark"][data-palette="indigo"]'}
+
+
+def _in_media(sel):
+    return re.search(re.escape(sel) + r" \{(.*?)\}", _MEDIA, re.S).group(1)
 
 
 def _tokens():
-    light = _PARSE(_LIGHT)
-    return {"light": light, "dark": {**light, **_PARSE(_DARK_SYSTEM)}}
+    """The four palettes as the browser resolves them: Azure Slate (`:root`) and Indigo (`[data-palette="indigo"]` over it), each light and dark."""
+    azure = _PARSE(re.search(r":root \{(.*?)\}", BASE, re.S).group(1))
+    indigo = {**azure, **_PARSE(_BLOCK(':root[data-palette="indigo"]'))}
+    return {"azure-light": azure, "azure-dark": {**azure, **_PARSE(_in_media(_SYSTEM["azure"]))},
+            "indigo-light": indigo, "indigo-dark": {**indigo, **_PARSE(_in_media(_SYSTEM["indigo"]))}}
 
 
-def test_the_two_copies_of_the_dark_palette_are_identical():
+@pytest.mark.parametrize("palette", ["azure", "indigo"])
+def test_the_two_copies_of_each_dark_palette_are_identical(palette):
     """System dark and an explicit 'Dark' pick must look the same, or the toggle would change colours unexpectedly."""
-    assert _PARSE(_DARK_SYSTEM) == _PARSE(_DARK_PICKED) and len(_PARSE(_DARK_PICKED)) >= 14
+    system, picked = _PARSE(_in_media(_SYSTEM[palette])), _PARSE(_BLOCK(_PICKED[palette]))
+    assert system == picked and len(picked) >= 14
 
 
 def test_theme_choice_is_applied_before_first_paint_and_survives_blocked_storage():
     head = (TEMPLATES / "base.html").read_text(encoding="utf-8").split("<link rel=\"stylesheet\"")[0]
     assert 'localStorage.getItem("vg-theme")' in head and 'setAttribute("data-theme"' in head and "catch (e)" in head
+    assert 'localStorage.getItem("vg-palette") === "indigo"' in head and 'setAttribute("data-palette", "indigo")' in head
     assert 'color-scheme: light dark' in BASE and ':root[data-theme="light"] { color-scheme: light; }' in BASE
 
 
@@ -103,12 +114,25 @@ def test_theme_button_is_a_labelled_button_that_cycles_auto_light_dark():
     assert 'btn.setAttribute("aria-label", "Colour theme: "' in BASE                      # the name always states the current choice
 
 
+def test_palette_button_is_a_labelled_button_that_switches_azure_slate_and_indigo():
+    assert 'id="palette-btn"' in BASE and 'aria-label="Colour palette: Azure Slate. Press to change."' in BASE
+    assert 'localStorage.setItem("vg-palette", next)' in BASE and 'localStorage.removeItem("vg-palette")' in BASE
+    assert 'btn.setAttribute("aria-label", "Colour palette: " + names[c]' in BASE
+    assert '{ azure: "Azure Slate", indigo: "Indigo" }' in BASE
+
+
+def test_surfaces_are_flat_no_frosted_glass_and_no_neon_left():
+    assert "backdrop-filter" not in BASE and "39ff14" not in BASE.lower() and "57,255,20" not in BASE
+    assert "--r:10px" in BASE and "--glass:var(--panel)" in BASE
+
+
 PAIRS = [("fg", "bg"), ("fg", "panel"), ("muted", "bg"), ("muted", "panel"), ("link", "panel"), ("link", "bg"), ("pos", "panel"), ("neg", "panel"),
          ("ready-fg", "ready-bg"), ("fail-fg", "fail-bg"), ("prob-fg", "prob-bg"), ("warn-fg", "warn-bg"), ("fg", "prob-bg"), ("muted", "prob-bg"),
-         ("fg", "side"), ("muted", "side"), ("wash-fg", "wash-bg"), ("wash-fg", "panel"), ("wash-fg", "bg")]
+         ("fg", "side"), ("muted", "side"), ("wash-fg", "wash-bg"), ("wash-fg", "panel"), ("wash-fg", "bg"), ("accent-fg", "accent"),
+         ("pos", "prob-bg"), ("neg", "prob-bg"), ("pos", "bg"), ("neg", "bg")]   # price changes sit on the card tint and the page too
 
 
-@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("theme", ["azure-light", "azure-dark", "indigo-light", "indigo-dark"])
 @pytest.mark.parametrize("fg,bg", PAIRS)
 def test_palette_pairs_meet_aa_contrast(theme, fg, bg):
     t = _tokens()[theme]
@@ -118,3 +142,16 @@ def test_palette_pairs_meet_aa_contrast(theme, fg, bg):
 
 def test_the_popover_moves_focus_into_the_card_and_escape_returns_it():
     assert "card.focus(" in BASE and 'e.key === "Escape"' in BASE and "a.focus()" in BASE
+
+
+def test_ctrl_k_focuses_the_top_search_and_the_box_says_so():
+    assert '(e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "k" || e.key === "K")' in BASE and "q.focus()" in BASE
+    assert 'aria-keyshortcuts="Control+K Meta+K"' in BASE and '<kbd class="kbd-hint" aria-hidden="true">Ctrl K</kbd>' in BASE
+
+
+def test_recent_stocks_are_kept_locally_built_with_text_only_and_hidden_when_empty():
+    assert '<nav id="recent" class="recent" aria-label="Recent stocks" hidden>' in BASE
+    assert 'var KEY = "vg-recent", MAX = 6' in BASE and ".slice(0, MAX)" in BASE
+    assert "/^[A-Z0-9]{1,8}$/.test(t)" in BASE                 # only stock codes are ever read back from storage
+    assert "lbl.textContent = t" in BASE and "innerHTML" not in BASE.split('var KEY = "vg-recent"')[1].split("} catch (e)")[0]
+    assert "nav.hidden = false" in BASE

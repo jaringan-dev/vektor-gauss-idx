@@ -38,6 +38,10 @@
       {% endif %}
     </div>
 
+    {#- Section tabs right under the headline numbers (22 Nov 2026, after chartloom.com's stock page): filled by stock.js from the sections
+        that are actually shown; without JS it stays hidden. -#}
+    <nav id="toc" class="toc" aria-label="On this page" hidden></nav>
+
     {#- Executive summary: fixed templates over numbers already on this page (narrative.broker_summary), checked against FORBIDDEN. -#}
     <section class="panel exec" id="summary" aria-labelledby="exec-h">
       <h2 id="exec-h">Executive summary
@@ -89,8 +93,6 @@
       {% endif %}
     </div>
 
-    {# Filled by the script at the end of this page from the sections that are actually shown; without JS it stays hidden. #}
-    <nav id="toc" class="toc" aria-label="On this page" hidden></nav>
 
     {% if v.charts.price %}
     <div class="panel" id="price">
