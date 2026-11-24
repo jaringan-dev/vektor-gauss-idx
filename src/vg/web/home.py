@@ -313,6 +313,10 @@ def clusters(rows: list[dict], n: int = CLUSTER_MAX) -> dict:
 OVERLAP_LISTS = (("agree", "Signs agree", False), ("warn", "Warning", True), ("surge", "Volume surge", False),
                  ("net", "Broker net buy", False), ("fbuy", "Foreign buy", False), ("fsell", "Foreign sell", False),
                  ("nonretail", "Non-retail", False), ("rbuy", "Retail buy", False))
+# Where each list comes from. Lists from the same source move together by construction, so the table also shows how many different
+# sources a stock appears in. A count of facts, not a weight: no list counts for more than another.
+OVERLAP_GROUPS = {"agree": "engine", "warn": "engine", "surge": "engine", "net": "engine",
+                  "fbuy": "foreign", "fsell": "foreign", "nonretail": "retail", "rbuy": "retail"}
 OVERLAP_NOTE = ("Where the quick-scan lists meet: a stock enters with 3 or more lists and at least Rp1B traded a session on average. "
                 "Some lists move together by construction (when foreign accounts sell, retail brokers are often the buyers), so the "
                 "count is not independent evidence. It is a way to choose which stock pages to open, not a signal. Not tested: "
@@ -385,7 +389,7 @@ def overlap(rows: list[dict], cl: dict, foreign_raw: dict | None, retail_view: d
         keys = sorted(chips.get(t, []), key=order.get)
         px, chg = price(t)
         av = avg_value(t)
-        return {"ticker": t, "price": px, "chg": chg, "n": len(keys), "avg_value": av, "quad": (quadrants or {}).get(t),
+        return {"ticker": t, "price": px, "chg": chg, "n": len(keys), "groups": len({OVERLAP_GROUPS[k] for k in keys}), "avg_value": av, "quad": (quadrants or {}).get(t),
                 "avg_value_t": retailflow.rp(av) if av is not None else NA,
                 "chips": [{"key": k, "t": label[k][0], "warn": label[k][1]}
                           for k in keys]}

@@ -724,3 +724,25 @@ def test_ctrl_k_falls_back_to_the_hub_box_when_the_page_has_no_top_box():
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "src" / "vg" / "web" / "static" / "js" / "base.js").read_text(encoding="utf-8")
     assert 'document.getElementById("q-global") || document.getElementById("q-hero")' in js
+
+
+def test_overlap_counts_how_many_different_sources_the_lists_come_from():
+    cl = {"all_agree": [{"ticker": "SAME"}, {"ticker": "MIXED"}], "all_warn": [], "all_surge": [{"ticker": "SAME"}, {"ticker": "MIXED"}],
+          "all_net": [{"ticker": "SAME"}]}
+    ff = _ff(("MIXED", 5e9, 20e9, 0.05))
+    ov = home.overlap([_ov_row("SAME"), _ov_row("MIXED")], cl, ff, None, min_lists=2)
+    by = {e["ticker"]: e for e in ov["rows"]}
+    assert (by["SAME"]["n"], by["SAME"]["groups"]) == (3, 1)                      # three engine lists: one source
+    assert (by["MIXED"]["n"], by["MIXED"]["groups"]) == (3, 2)                    # two engine lists + foreign flow: two sources
+    assert [e["ticker"] for e in ov["rows"]] == ["MIXED", "SAME"] or {e["ticker"] for e in ov["rows"]} == {"SAME", "MIXED"}
+    assert set(home.OVERLAP_GROUPS) == {k for k, _, _ in home.OVERLAP_LISTS}      # every list belongs to a source
+
+
+def test_home_overlap_table_shows_lists_and_sources(client, monkeypatch):
+    e = {"ticker": "BBCA", "price": "9,000", "chg": {"t": "+1.0%", "c": "pos"}, "n": 3, "groups": 2, "avg_value": 5e9,
+         "avg_value_t": "Rp5.0B", "quad": None,
+         "chips": [{"key": "agree", "t": "Signs agree", "warn": False}, {"key": "surge", "t": "Volume surge", "warn": False},
+                   {"key": "fbuy", "t": "Foreign buy", "warn": False}]}
+    monkeypatch.setattr(home, "overlap", lambda *a, **k: {"rows": [e], "n": 1, "watch": []})
+    ov = re.search(r'<section class="panel overlap".*?</section>', client.get("/?fresh=1").text, re.DOTALL).group(0)
+    assert "Lists / sources" in ov and "<td title=\"3 lists from 2 of 3 sources\">3 / 2</td>" in ov

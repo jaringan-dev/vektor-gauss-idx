@@ -108,14 +108,14 @@
     {%- endmacro %}
     {% macro ov_row(e) -%}
       <tr><td class="t-left">{{ ticker(e.ticker) }}</td><td>{{ e.price }} <span class="{{ e.chg.c }}">{{ e.chg.t }}</span></td>
-        <td class="t-left">{{ qtag(e.ticker) }}</td><td class="t-left">{{ ov_chips(e) }}</td><td>{{ e.n }}</td><td>{{ e.avg_value_t }}</td></tr>
+        <td class="t-left">{{ qtag(e.ticker) }}</td><td class="t-left">{{ ov_chips(e) }}</td><td title="{{ e.n }} lists from {{ e.groups }} of 3 sources">{{ e.n }} / {{ e.groups }}</td><td>{{ e.avg_value_t }}</td></tr>
     {%- endmacro %}
     <section class="panel overlap" id="overlap" aria-label="Stocks in several lists">
       <h2>In several lists <span class="note">{{ ov.n }}</span> <span class="badge probation" title="{{ v.overlap_note }}">Not tested</span></h2>
       <p>Liquid stocks that appear in 3 or more of the lists below, most lists first. Open a stock to read its page.</p>
       {% if ov.rows %}
       <table class="ovtable" aria-label="Stocks in several lists">
-        <thead><tr><th scope="col" class="t-left">Stock</th><th scope="col">Price</th><th scope="col" class="t-left"><a class="t" href="/guide#q_accumulation" data-term="q_accumulation">Quadrant</a></th><th scope="col" class="t-left">Lists</th><th scope="col" title="How many lists">#</th><th scope="col">Avg value / session</th></tr></thead>
+        <thead><tr><th scope="col" class="t-left">Stock</th><th scope="col">Price</th><th scope="col" class="t-left"><a class="t" href="/guide#q_accumulation" data-term="q_accumulation">Quadrant</a></th><th scope="col" class="t-left">Lists</th><th scope="col" title="How many lists, and how many of the 3 sources they come from (engine signs, foreign flow, retail brokers). Lists from one source move together">Lists / sources</th><th scope="col">Avg value / session</th></tr></thead>
         <tbody>{% for e in ov.rows[:v.overlap_show] %}{{ ov_row(e) }}{% endfor %}</tbody>
       </table>
       {% if ov.n > v.overlap_show %}
