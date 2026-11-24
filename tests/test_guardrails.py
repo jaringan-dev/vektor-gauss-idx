@@ -81,3 +81,15 @@ def test_agents_md_states_the_rules_that_were_broken():
     for needle in ("Never edit files in `~/vektor-gauss`", "git merge --ff-only", "18:45", "broker-illiquid", "at the same time",
                    "pytest", "plain", "Not tested", "/home/ubuntu/vg-scratch"):
         assert needle in text, needle
+
+
+def test_agents_md_carries_the_working_rules_for_any_model():
+    # 24 Nov 2026: the same principles for every agent when Claude Code is not available, each from an incident of 22-24 Nov
+    # (report before fixing, scope creep in a shared function, a broken backup inside the app folder, a private key printed).
+    text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    for needle in ("Lapor dulu bila diminta", "Satu izin, satu langkah", "cari semua pemakainya", "gagal pada kode lama",
+                   "Never `cp -a .`", "git clone -q ~/vektor-gauss ~/vg-verify/src", "Jangan `cat`/`head`/`grep` file kunci",
+                   "IdentitiesOnly=yes", "scripts/log_change.sh", "OBSERVATION-CHECKLIST.md", "_data_version()"):
+        assert needle in text, needle
+    for path in ("scripts/log_change.sh", "OBSERVATION-CHECKLIST.md", "ARCHITECTURE.md"):  # every file the rules send an agent to exists
+        assert (ROOT / path).exists(), path

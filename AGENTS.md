@@ -44,5 +44,42 @@ kurung). Kalau ragu: berhenti, jelaskan, dan tanya pemilik.
   (17 Nov: catatan harian menulis "K7 3 hari sisa" padahal `/health` 100% selesai.)
 - Rahasia (`.env`, token bot, kunci SSH, password) tidak pernah dicetak, disalin, atau di-commit.
 
+## 7. Cara kerja: sama untuk setiap model
+Ditulis 24 Nov 2026 supaya agen mana pun (Hermes, model lain) bekerja dengan prinsip yang sama seperti Claude Code saat Claude
+tidak tersedia. Setiap butir berasal dari kejadian 22-24 Nov.
+- **Lapor dulu bila diminta.** "Periksa", "analisa", "cek", "lapor dulu" berarti hanya membaca: tidak ada edit, commit, push, deploy,
+  atau hapus sampai pemilik berkata "kerjakan", "lanjutkan", atau "deploy". Bila persetujuan baru bertentangan dengan larangan
+  sebelumnya, tanyakan dulu.
+- **Satu izin, satu langkah.** Izin deploy tidak mencakup menghapus file, mengganti kunci, atau memanggil feed. Sebelum tindakan
+  yang sulit dibatalkan (hapus, restart, push, feed), sebutkan apa yang akan dilakukan; lihat dulu targetnya.
+- **Ruang lingkup = yang disetujui.** Sebelum mengubah fungsi atau CSS bersama, cari semua pemakainya (`grep`). Perubahan untuk satu
+  halaman dibuat di halaman itu. (22 Nov: batas lebar di `charts._svg` dihapus untuk /stock, semua halaman lain ikut melebar.)
+- **Bukti sebelum klaim.** Lihat hasilnya dengan data asli: curl halaman di VPS dengan login, atau screenshot render. Fixture test
+  saja tidak cukup untuk menulis "sudah dicek". Test baru menguji perilaku (HTML yang dirender, nilai yang dihitung), bukan
+  mencocokkan potongan teks sumber; pastikan test itu gagal pada kode lama. Akar masalah dibuktikan dulu sebelum diperbaiki.
+- **Deploy (melengkapi bagian 2).** Backup: `git rev-parse HEAD > ~/vg-src-before-<nama>.head` dan
+  `git ls-files -z | tar --null -T - -cf ~/vg-src-before-<nama>.tar`. Never `cp -a .` ke dalam folder app (22 Nov: salinan
+  7,8 GB rusak di dalam folder app). pytest dari klon sekali pakai: `git clone -q ~/vektor-gauss ~/vg-verify/src`, jalankan
+  `PYTHONPATH=src ~/vektor-gauss/.venv/bin/python -m pytest -q tests`, lalu hapus `~/vg-verify`; bukan di folder live, bukan dari
+  tar (test guardrail butuh `.git`). Di jendela EOD: deploy hanya bila pemilik memintanya, `~/eod.log` sudah "done" untuk hari itu,
+  dan tidak ada proses collect yang berjalan; tulis alasannya di catatan.
+- **Rahasia (melengkapi bagian 6).** Jangan `cat`/`head`/`grep` file kunci (`~/.ssh/*`), `.env`, `~/.vg_*pass`. Nilai yang dibutuhkan
+  dibaca ke variabel shell tanpa dicetak, misalnya login curl:
+  `A=$(.venv/bin/python -c "from vg.config import CONFIG as C; print(C.web_user+':'+C.web_password)")`. SSH ke VPS memakai
+  `-i ~/.ssh/vg_helipod -o IdentitiesOnly=yes`, tidak dengan `StrictHostKeyChecking=no`. Jangan menambah `known_hosts` atau mencoba
+  login ke server lain tanpa diminta; pekerjaan untuk repo lain tidak memakai akses vektor-gauss.
+- **Laporan ke pemilik.** Bahasa Indonesia, singkat, mulai dari hasil: apa yang berubah, apa yang dicek dan bagaimana, apa yang
+  belum dicek atau masih menunggu keputusan. Setiap perubahan dicatat lewat `scripts/log_change.sh`, lalu bagian Hasil diisi dari
+  output nyata. Catatan lama yang ternyata salah dikoreksi, tidak dibiarkan.
+
+## 8. Konteks yang dibaca dulu oleh agen baru
+- `daily-notes/` 2-3 hari terakhir: yang sedang berjalan dan yang masih menunggu.
+- `git log --oneline -20`, `git status` (PC dan VPS), `ARCHITECTURE.md`, `OBSERVATION-CHECKLIST.md`.
+- `/health`: EOD, kuota feed, peringatan "App folder".
+- Mode observasi sampai evaluasi forward pertama (~12 Feb 2027): aturan tag, `ruleset.py`, `outcomes2.py` tidak diubah kecuali lewat
+  protokol darurat di `OBSERVATION-CHECKLIST.md`.
+- Cache halaman memakai `_data_version()` (run_id terbaru di `run_log`) dengan `TTLCache(wait_on_new_version=True)`, supaya data
+  EOD baru tampil pada kunjungan pertama. Jangan kembalikan ke cache yang menyajikan data lama setelah EOD.
+
 ## Rujukan
 `ARCHITECTURE.md` (peta kode, halaman, perintah), `README.md`, `deploy/hermes/README.md` (bot Telegram di VPS).
