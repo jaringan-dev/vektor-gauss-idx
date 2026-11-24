@@ -52,8 +52,10 @@
     </aside>
 
     <div class="content">
-      <div class="topsearch" role="search">
-        <form action="/search" method="get">
+      <div class="topsearch">
+        {#- The home page has its own big search box (the hub), so it empties this block: one search box per page (24 Nov 2026). -#}
+        {% block topsearch %}
+        <form action="/search" method="get" role="search">
           <label class="sr-only" for="q-global">Search a stock or term</label>
           <input id="q-global" name="q" type="search" autocomplete="off" placeholder="Search a stock (e.g. BBCA) or a term (e.g. CR3)" aria-keyshortcuts="Control+K Meta+K"
                  role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-sug">
@@ -61,6 +63,7 @@
           <kbd class="kbd-hint" aria-hidden="true">Ctrl K</kbd>
           <button type="submit">Search</button>
         </form>
+        {% endblock %}
         <div class="tools">
           <button type="button" id="palette-btn" class="menu-btn" aria-label="Colour palette: Azure Slate. Press to change.">◆ Azure Slate</button>
           <button type="button" id="theme-btn" class="menu-btn" aria-label="Colour theme: Auto. Press to change.">◐ Auto</button>

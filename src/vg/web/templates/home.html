@@ -3,6 +3,8 @@
 {% block title %}Screener — Vektor Gauss{% endblock %}
 {% block subtitle %}Screener{% endblock %}
 {% block pagehead %}{% if not v or error or not session_date %}{{ super() }}{% endif %}{% endblock %}
+{#- One search box: when the hub (with its big box) is shown, the top bar's box is left out; without the hub (no data, an error) it stays. -#}
+{% block topsearch %}{% if not v or error or not session_date %}{{ super() }}{% endif %}{% endblock %}
 
 {% block head_extra %}
   <link rel="stylesheet" href="{{ static_url('css/home.css') }}">
@@ -26,7 +28,7 @@
       <form method="get" action="/search" class="hero-form" role="search" aria-label="Search, main box">
         <label for="q-hero" class="sr-only">Search a stock or a term</label>
         <input id="q-hero" name="q" type="search" autocomplete="off" placeholder="Search a stock (e.g. BBCA, Bank Central Asia) or a term (e.g. CR3)"
-               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-hero-sug">
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="q-hero-sug" aria-keyshortcuts="Control+K Meta+K">
         <ul id="q-hero-sug" class="sug" role="listbox" aria-label="Suggestions" hidden></ul>
         <button type="submit">Search</button>
       </form>
@@ -247,13 +249,13 @@
       <h2>Stocks — session {{ session_date }}</h2>
       <div class="home-toolbar">
       <form method="get" action="/" class="filterbar" role="search">
-        <label class="sr-only" for="q">Search the screener</label>
-        <input id="q" class="filter" name="q" type="search" autocomplete="off" value="{{ q_text }}" placeholder="Search a stock or pattern… (e.g. BBRI, accumulation)">
+        <label class="sr-only" for="q">Filter the stock table</label>
+        <input id="q" class="filter" name="q" type="search" autocomplete="off" value="{{ q_text }}" placeholder="Filter this table… (e.g. BBRI, accumulation)">
         {% if p.view %}<input type="hidden" name="view" value="{{ p.view }}">{% endif %}
         {% if p.liquid %}<input type="hidden" name="liquid" value="1">{% endif %}
         {% if p.wl %}<input type="hidden" name="wl" value="1">{% endif %}
         {% if p.sort != 'bpi' or p.dir != 'desc' %}<input type="hidden" name="sort" value="{{ p.sort }}"><input type="hidden" name="dir" value="{{ p.dir }}">{% endif %}
-        <button type="submit" class="menu-btn">Search</button>
+        <button type="submit" class="menu-btn">Filter</button>
       </form>
       <p class="chips pills" aria-label="Filters">
         {% for c in chips %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}" title="{{ c.title }}"{% if c.on %} aria-pressed="true"{% endif %}>{{ c.label }}</a>{% endfor %}

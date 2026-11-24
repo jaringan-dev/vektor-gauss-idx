@@ -908,3 +908,24 @@ def test_flow_card_hidden_flag_set_by_chart_js():
     src = (Path(__file__).resolve().parent.parent / "src" / "vg" / "web" / "static" / "js" / "chart.js").read_text(encoding="utf-8")
     assert 'card.classList.add("lwc-hide")' in src, "chart.js does not set the hidden flag on the flow card"
     assert 'name === "flow"' in src, "chart.js does not hide the flow card when its pane is drawn"
+
+
+def test_first_visit_after_new_data_shows_the_new_rows(client, monkeypatch):
+    # 24 Nov 2026: the stock cache served the page built before the evening run on the first visit after it (stale-while-revalidate),
+    # so the owner had to reload. A new run_log id (app._data_version) now makes that first visit wait for the rebuild. The loader and the
+    # token are swapped through one dict, not monkeypatch.setattr, because conftest clears the page caches on every setattr.
+    state = {"version": 1, "name": "Bank Central Asia (before the run)"}
+
+    def load(t):
+        raw = _with_charts(_raw()) if t == "BBCA" else None
+        if raw:
+            raw["meta"] = (state["name"], raw["meta"][1])
+        return raw
+
+    monkeypatch.setattr(stockmod, "load", load)
+    monkeypatch.setattr(webapp, "_data_version", lambda: state["version"])
+    assert "(before the run)" in client.get("/stock/BBCA").text
+    state.update(version=2, name="Bank Central Asia (after the run)")
+    assert "(after the run)" in client.get("/stock/BBCA").text           # the very first visit, no second reload
+    state["name"] = "Bank Central Asia (not yet run)"                    # same version: the cached page is reused, nothing reloaded
+    assert "(after the run)" in client.get("/stock/BBCA").text

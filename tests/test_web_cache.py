@@ -174,3 +174,37 @@ def test_max_entries_drops_the_oldest_first():
         clock.t += 1
         cache.get_or_compute(i, lambda i=i: i)
     assert sorted(cache._entries) == [2, 3, 4]
+
+
+# ---- new data waits, old data does not (24 Nov 2026) --------------------------------------------------------------------------------
+# The pages pass the newest run_log id as the version. A changed id means the evening run wrote new rows: showing the old value then made
+# the owner reload twice after every EOD. A plain expiry with the same id is still answered at once.
+
+def _swr_wait(ttl=600):
+    clock = Clock()
+    queued = []
+    cache = TTLCache(ttl, clock=clock, wall=lambda: 5_000_000 + clock.t, serve_stale=True, background=queued.append,
+                     wait_on_new_version=True)
+    return cache, clock, queued
+
+
+def test_new_data_version_is_rebuilt_while_the_visitor_waits():
+    cache, _, queued = _swr_wait()
+    cache.get_or_compute("k", lambda: "before the run", version=100)
+    v, _, hit = cache.get_or_compute("k", lambda: "after the run", version=101)
+    assert (v, hit) == ("after the run", False) and queued == []       # the first visit after the run already sees the new rows
+    assert cache.get_or_compute("k", lambda: "never", version=101)[:3:2] == ("after the run", True)
+
+
+def test_same_data_version_past_the_ttl_is_still_served_stale():
+    cache, clock, queued = _swr_wait(ttl=300)
+    cache.get_or_compute("k", lambda: "built", version=7)
+    clock.t += 301
+    v, _, hit = cache.get_or_compute("k", lambda: "rebuilt", version=7)
+    assert (v, hit) == ("built", True) and len(queued) == 1            # nothing changed in the data: no visitor waits
+
+
+def test_without_the_flag_a_new_version_is_still_served_stale():
+    cache, _, queued = _swr()                                          # the eval cache keeps its old behaviour (2.9 s rebuild)
+    cache.get_or_compute("k", lambda: "v1", version=1)
+    assert cache.get_or_compute("k", lambda: "v2", version=2)[0] == "v1" and len(queued) == 1

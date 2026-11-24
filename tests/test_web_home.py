@@ -694,3 +694,33 @@ def test_small_words_beside_codes_and_badges_sit_on_the_same_line():
     css = (Path(__file__).resolve().parents[1] / "src" / "vg" / "web" / "static" / "css" / "home.css").read_text(encoding="utf-8")
     assert ".hero-pop .note, .ms-head .note, .ms-head .eyebrow { margin:0; line-height:1.4; }" in css
     assert ".hero-pop, .ms-head { align-items:center;" in css
+
+
+# ---- one search box per page (24 Nov 2026) --------------------------------------------------------------------------------------------
+# The home page carried three: the top bar's box, the hub's big box (both open a stock or a term) and the table filter, also labelled
+# "Search". The top bar's box now gives way to the hub; the filter says what it does.
+
+def test_the_home_page_has_one_box_that_opens_a_stock_and_a_filter_for_the_table(client):
+    t = client.get("/?fresh=1").text
+    assert 'id="q-hero"' in t and 'id="q-global"' not in t                         # the hub's box only
+    assert t.count('action="/search"') == 1
+    assert '<label class="sr-only" for="q">Filter the stock table</label>' in t and 'placeholder="Filter this table…' in t
+    assert '<button type="submit" class="menu-btn">Filter</button>' in t
+    assert 'id="palette-btn"' in t and 'id="theme-btn"' in t                       # the palette and theme buttons stay in the top bar
+
+
+def test_without_the_hub_the_home_page_keeps_the_top_search_box(client, monkeypatch):
+    monkeypatch.setattr(webapp.engine, "latest_signal_date", lambda: None)        # no scored session yet: no hub on the page
+    t = client.get("/?fresh=1").text
+    assert 'id="q-hero"' not in t and 'id="q-global"' in t
+
+
+def test_other_pages_keep_the_top_search_box(client):
+    t = client.get("/movers").text
+    assert 'id="q-global"' in t and '<form action="/search" method="get" role="search">' in t
+
+
+def test_ctrl_k_falls_back_to_the_hub_box_when_the_page_has_no_top_box():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "src" / "vg" / "web" / "static" / "js" / "base.js").read_text(encoding="utf-8")
+    assert 'document.getElementById("q-global") || document.getElementById("q-hero")' in js

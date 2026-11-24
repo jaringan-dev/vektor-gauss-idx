@@ -384,7 +384,7 @@ a.chip.more { cursor:pointer; color:var(--muted); }
 .topsearch { padding:10px 20px 0; display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
 .topsearch form { display:flex; gap:8px; max-width:520px; flex:1; position:relative; }
 #theme-btn, #palette-btn { white-space:nowrap; }
-.topsearch .tools { display:flex; gap:8px; }
+.topsearch .tools { display:flex; gap:8px; margin-left:auto; }   /* stays on the right when a page leaves the search box out (home) */
 /* "Ctrl K" hint inside the search row (base.js focuses the box on Ctrl/Cmd K). Wide screens with a mouse only. */
 .kbd-hint { position:absolute; right:96px; top:50%; transform:translateY(-50%); padding:1px 6px; border:1px solid var(--border); border-radius:5px;
             font:11px/1.5 var(--font-mono); color:var(--muted); background:var(--prob-bg); pointer-events:none; }

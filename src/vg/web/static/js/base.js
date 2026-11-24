@@ -98,9 +98,9 @@ try {
 } catch (e) { if (window.console) console.error(e); }
 
 try {
-  /* Ctrl K / Cmd K: jump to the search box at the top (as on most research sites). */
+  /* Ctrl K / Cmd K: jump to the search box at the top (as on most research sites). The home page has no top box, only the big one. */
   (function () {
-    var q = document.getElementById("q-global"); if (!q) return;
+    var q = document.getElementById("q-global") || document.getElementById("q-hero"); if (!q) return;
     document.addEventListener("keydown", function (e) {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "k" || e.key === "K")) { e.preventDefault(); q.focus(); q.select(); }
     });

@@ -254,6 +254,15 @@ def _eval_version() -> tuple:
     return (str(ts), n)
 
 
+def _data_version() -> int | None:
+    """Change token for the pages that show the evening run's rows (24 Nov 2026): every collect/compute step of eod.sh writes one
+    run_log row, so the newest run_id moves exactly when new data lands (one primary-key lookup). The caches below that pass it
+    rebuild while the visitor waits when it moves, instead of first showing the numbers from before the run."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT max(run_id) FROM run_log")
+        return cur.fetchone()[0]
+
+
 def _cached_view_rows(since, fresh: bool = False) -> tuple[list[dict], float, bool]:
     """(rows, computed_at_epoch, was_cache_hit) for the tracker tables."""
     return _EVAL_CACHE.get_or_compute(
@@ -308,11 +317,11 @@ def _track_summary() -> dict | None:
 
 # Today and pattern pages run several aggregate queries (about 1.5 s cold) but only change after the EOD run, so the built view is kept for
 # 10 minutes per signal date; `?fresh=1` recomputes. The page prints when it was built, so the cache is never hidden.
-_TODAY_CACHE = TTLCache(ttl_seconds=600, serve_stale=True)
+_TODAY_CACHE = TTLCache(ttl_seconds=600, serve_stale=True, wait_on_new_version=True)
 _PATTERN_CACHE = TTLCache(ttl_seconds=600, serve_stale=True)
 
 
-_HOME_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
+_HOME_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -324,11 +333,13 @@ def home(q: str = "", view: str = "", liquid: str = "0", wl: str = "0", sort: st
                  "chips": homemod.chips(p), "sorts": {k: homemod.sort_link(p, k) for k in homemod.SORTS}, "q_text": p["q"],
                  "pg_prev": None, "pg_next": None, "clear": homemod.query(homemod.DEFAULTS), "filtered": False,
                  "computed_at": None, "cache_hit": False}
+    dv = None
     try:
+        dv = _data_version()
         sd = engine.latest_signal_date()
         if sd is not None:
             ctx["session_date"] = sd
-            raw, wall, ctx["cache_hit"] = _HOME_CACHE.get_or_compute(("home", sd), lambda: homemod.load(sd), fresh=fresh)
+            raw, wall, ctx["cache_hit"] = _HOME_CACHE.get_or_compute(("home", sd), lambda: homemod.load(sd), version=dv, fresh=fresh)
             ctx["computed_at"] = datetime.fromtimestamp(wall).strftime("%H:%M")  # noqa: DTZ006 — local wall-clock label
             v = homemod.build_view(raw, _watchlist(), CONFIG.holdings)
             filtered = homemod.apply(v["rows"], p)
@@ -343,7 +354,7 @@ def home(q: str = "", view: str = "", liquid: str = "0", wl: str = "0", sort: st
     ctx["rf_status"] = retail_research.status(ctx["rf_test"])
     ctx["tape"], ctx["tape_error"] = None, None
     try:
-        mraw, _w, _h = _MOVERS_CACHE.get_or_compute(("movers", None), lambda: moversmod.load(None))
+        mraw, _w, _h = _MOVERS_CACHE.get_or_compute(("movers", None), lambda: moversmod.load(None), version=dv)
         ctx["tape"] = moversmod.tape(mraw)
     except Exception as exc:  # noqa: BLE001
         ctx["tape_error"] = type(exc).__name__
@@ -391,7 +402,8 @@ def today(request: Request, fresh: bool = False) -> HTMLResponse:
         else:
             watch = list(dict.fromkeys((*ctx["wl_list"], *CONFIG.holdings)))
             ctx["v"], wall, ctx["cache_hit"] = _TODAY_CACHE.get_or_compute(
-                ("today", sd, tuple(watch)), lambda: todaymod.build_view(todaymod.load(sd, watch), _track_summary()), fresh=fresh)
+                ("today", sd, tuple(watch)), lambda: todaymod.build_view(todaymod.load(sd, watch), _track_summary()), version=_data_version(),
+                fresh=fresh)
             ctx["computed_at"] = datetime.fromtimestamp(wall).strftime("%H:%M")
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
@@ -712,7 +724,7 @@ def movers(board: str = "gainer", liquid: str = "0", reg: str = "0", d: str = Qu
             want = date.fromisoformat(d) if d else None
         except ValueError:
             want = None                                     # a mistyped date falls back to the newest session
-        raw, _wall, _hit = _MOVERS_CACHE.get_or_compute(("movers", want), lambda: moversmod.load(want))
+        raw, _wall, _hit = _MOVERS_CACHE.get_or_compute(("movers", want), lambda: moversmod.load(want), version=_data_version())
         ctx["v"] = moversmod.build_view(raw, board, liquid=liquid == "1", regular=reg == "1")
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
@@ -1031,7 +1043,7 @@ def research_page(scope: str = "all", sample: str = "full") -> HTMLResponse:
 _HEALTH_CACHE = TTLCache(ttl_seconds=60, serve_stale=True)
 _LBRE_CACHE = TTLCache(ttl_seconds=30, serve_stale=True)           # the LBRE backfill panel: a few small reads, never in a visitor's wait
 _RUNLOG_CACHE = TTLCache(ttl_seconds=60, serve_stale=True)      # the run_log read is an unindexed sort: fine once a minute, never in a visitor's wait
-_STOCK_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=400)   # per ticker; the EOD run changes it once a day
+_STOCK_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=400, wait_on_new_version=True)   # per ticker; the EOD run changes it once a day
 
 
 def _health_view() -> dict:
@@ -1220,7 +1232,7 @@ def stock_detail(ticker: str, capital: float | None = None, risk_pct: float | No
         ctx["not_found"] = True
         return _render("stock.html", ctx, status_code=404)
     try:
-        raw, _w, _h = _STOCK_CACHE.get_or_compute(("stock", t), lambda: stockmod.load(t))
+        raw, _w, _h = _STOCK_CACHE.get_or_compute(("stock", t), lambda: stockmod.load(t), version=_data_version())
         if raw is None:
             ctx["not_found"] = True
             return _render("stock.html", ctx, status_code=404)

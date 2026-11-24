@@ -58,6 +58,19 @@ def _fresh_page_caches(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_data_version(monkeypatch):
+    """The page caches read the newest run_log id (app._data_version, 24 Nov 2026). Tests never reach the database for it: a fixed
+    token, which a test about the token replaces with its own."""
+    try:
+        from vg.web import app
+    except ImportError:                       # an install without the web extra: no pages to test
+        yield
+        return
+    monkeypatch.setattr(app, "_data_version", lambda: 0)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _feed_counter_never_flushes_test_calls():
     """Tests call `vg.__main__.main()` and fake the feed; the call counter (vg.feedcalls) must not carry those fake calls to the
     atexit flush, which would write them to whatever database the machine's .env points at."""

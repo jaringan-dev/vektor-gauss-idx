@@ -34,13 +34,20 @@ class TTLCache:
         serve_stale: bool = False,
         background: Callable[[Callable[[], None]], None] | None = None,
         max_entries: int | None = None,
+        wait_on_new_version: bool = False,
     ):
         """`serve_stale=True` (stale-while-revalidate, 13 Nov 2026): once a value exists, a visitor NEVER waits for the recompute. An expired
         (or version-changed) value is returned at once, flagged as a cache hit with its original computed-at stamp (the page still prints
         when the numbers were built), and ONE background thread per key rebuilds it. Only the very first computation blocks. `background`
         runs the refresh (default: a daemon thread); tests inject a synchronous one. `max_entries` bounds memory for caches keyed by something a
-        visitor chooses (a ticker): past it the oldest entries are dropped first."""
+        visitor chooses (a ticker): past it the oldest entries are dropped first.
+
+        `wait_on_new_version=True` (24 Nov 2026): a changed `version` means the stored data itself changed (the pages pass the newest
+        run_log id), so the old value is wrong, not merely old: the visitor waits for the rebuild instead of being shown it. Only a plain
+        expiry with the same version is still served stale. Without it, the first visit after the evening run showed the numbers from
+        before the run and the owner had to reload twice."""
         self.ttl = ttl_seconds
+        self.wait_on_new_version = wait_on_new_version
         self._clock = clock
         self._wall = wall
         self._lock = threading.Lock()
@@ -67,17 +74,19 @@ class TTLCache:
         """
         now = self._clock()
         start_refresh = False
+        stale = None
         with self._lock:
             e = self._entries.get(key)
             if e is not None and not fresh:
                 if e.version == version and now - e.mono < self.ttl:
                     return e.value, e.wall, True
-                if self.serve_stale:                      # expired or version moved: answer now, rebuild behind the visitor's back
+                if self.serve_stale and not (self.wait_on_new_version and e.version != version):
+                    # expired (or version moved on a cache that allows it): answer now, rebuild behind the visitor's back
                     if key not in self._refreshing:
                         self._refreshing.add(key)
                         start_refresh = True
                     stale = (e.value, e.wall, True)
-        if e is not None and not fresh and self.serve_stale:
+        if stale is not None:
             if start_refresh:
                 self._background(lambda: self._refresh(key, compute, version))
             return stale
