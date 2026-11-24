@@ -890,7 +890,17 @@ def test_chart_svg_fills_the_card_with_no_fixed_cap(client, monkeypatch):
     monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()) if t == "BBCA" else None)
     t = inline_assets(client.get("/stock/BBCA").text)
     assert "max-width:1040px" not in t, "the chart-wide CSS still carries a fixed pixel cap"
-    assert ".chart-wide > svg { display: block; width: 100%; }" in t, "the new chart-wide svg rule is missing"
+    # the svg itself keeps its inline design-width cap (other pages rely on it); only this page lifts it, and an inline style
+    # can only be beaten by !important
+    assert 'style="max-width:720px;' in t, "the chart svg lost its inline default cap"
+    assert ".chart-wide > svg { display:block; width:100%; max-width:none !important; }" in t, "the stock page does not lift the cap"
+
+
+def test_execution_table_puts_the_amount_on_its_own_line(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()) if t == "BBCA" else None)
+    t = inline_assets(client.get("/stock/BBCA").text)
+    assert 'Rp25 million<span class="sub">Rp25,000,000</span>' in t, "the execution row label and amount are not rendered"
+    assert "#execution td.key .sub { display:block;" in t, "the amount runs into the label ('Rp25 millionRp25,000,000')"
 
 
 def test_flow_card_hidden_flag_set_by_chart_js():

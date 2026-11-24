@@ -41,6 +41,15 @@ def test_candles_is_well_formed_and_accessible():
     assert "2 patterns flagged" in svg and ">Patterns<" in svg
 
 
+def test_every_chart_keeps_its_design_width_as_an_inline_cap():
+    # /rotation, /indices, /inventory, /pattern and home have no CSS of their own for this: without the inline cap their
+    # charts stretch to the whole panel and the 11px text grows with them. Only /stock lifts it (stock.css, !important).
+    wide = _parse(charts.candles(_bars()))
+    narrow = _parse(charts.candles(_bars(), width=charts.W_MOBILE, uid="price-m"))
+    assert wide.get("style").startswith(f"max-width:{charts.W}px;")
+    assert narrow.get("style").startswith(f"max-width:{charts.W_MOBILE}px;")
+
+
 def test_candle_up_and_down_differ_by_fill_not_only_colour():
     up = [{"d": d, "o": 100.0, "h": 103.0, "l": 99.0, "c": 102.0, "v": 1} for d in _days(6)]
     dn = [{"d": d, "o": 102.0, "h": 103.0, "l": 99.0, "c": 100.0, "v": 1} for d in _days(6)]

@@ -9,9 +9,11 @@ nav.toc a:hover, nav.toc a:focus-visible { background:var(--prob-bg); color:var(
 nav.toc a[aria-current="location"] { background:var(--accent-soft); color:var(--accent-text); font-weight:600; }
 /* Wide screens: every link visible (wraps to a second row), no sideways scrollbar. Phones keep the one swipeable row. */
 @media (min-width:641px) { nav.toc ul { flex-wrap:wrap; overflow-x:visible; } }
-/* Charts fill the panel: the svg scales with the card (no fixed cap), and the notes in chart cards run edge to edge with the
-   chart, the legend and the "In short" box (full card width, not the 72-character reading width). */
-.chart-wide > svg { display: block; width: 100%; }
+/* Charts fill the panel on this page only: the svg scales with the card. Every other page keeps the inline max-width that
+   charts._svg sets (the chart's design width), so this override needs !important to beat the inline style. */
+.chart-wide > svg { display:block; width:100%; max-width:none !important; }
+/* Execution table: the order amount sits on its own line under the label ("Rp25 million" over "Rp25,000,000"). */
+#execution td.key .sub { display:block; font-size:.78em; color:var(--muted); }
 
 /* Chart cards on /stock: every note and the "In short" box run edge to edge with the chart and the legend. */
 .chart-card > p, .chart-card > .note, .chart-card > .answer, .chart-card details > p, .chart-card details > .note { max-width: none; }

@@ -54,7 +54,7 @@ def _month_ticks(days: list[date], xs: list[float]) -> list[tuple[float, str]]:
 
 def _svg(uid: str, height: int, title: str, desc: str, body: str, width: int = W) -> str:
     return (f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" aria-labelledby="{uid}-t {uid}-d" '
-            f'style="display:block;font:11px -apple-system,Segoe UI,Roboto,sans-serif">'
+            f'style="max-width:{width}px;display:block;font:11px -apple-system,Segoe UI,Roboto,sans-serif">'
             f'<title id="{uid}-t">{escape(title)}</title><desc id="{uid}-d">{escape(desc)}</desc>{body}</svg>')
 
 
