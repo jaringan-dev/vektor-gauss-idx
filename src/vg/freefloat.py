@@ -66,6 +66,10 @@ _RE_HOLDERS_OLD = re.compile(r"Jumlah\s+Pemegang\s+Saham\s+Bulan\s+Sebelumnya\s+
 # report, not a holder count: 18 Nov 2026, BALI's Feb 2026 report puts its SHARE count, 3,492,522,500, under "Pemilik SID". Such a figure is left out (None) instead of being
 # stored: it overflows the INT columns, and it would only poison the change `holders / holders_prev - 1` that the shareholders test is built on.
 MAX_HOLDERS = 50_000_000
+# The other end: a listed company always has holders, so a CURRENT-month count of 0 is not a count. 26 Nov 2026: 22 of 7,906 reports in the "Pemilik SID" template
+# (March-November 2026, 1-5 a month, BTEL three times) print 0 under "Bulan Sekarang" with the change equal to the previous month's count
+# (ADCP Oct-2026: "17.427 0 17.427"); the next month's report gives a normal figure for 10 of them, so the 0 is an unfilled cell, not a company without
+# holders. Such a block is left out whole (like the implausibly large ones). A PREVIOUS-month 0 is kept: a new listing has no holders the month before.
 BASIS_SID = "pemilik_sid"
 BASIS_HOLDERS = "jumlah_pemegang_saham"
 
@@ -111,7 +115,7 @@ def parse_lbre(text: str) -> LbreFigures | None:
     cur_h = _num(hold.group(2)) if hold else None
     prev_h = _num(hold.group(1)) if hold else None
     sid_n = _num(sid.group(2)) if sid else None
-    if any(v is not None and v > MAX_HOLDERS for v in (cur_h, prev_h, sid_n)):
+    if any(v is not None and v > MAX_HOLDERS for v in (cur_h, prev_h, sid_n)) or any(v is not None and v <= 0 for v in (cur_h, sid_n)):
         cur_h = prev_h = sid_n = None                                    # an implausible count: the whole holder block is unusable (one definition or none)
     return LbreFigures(ffs, lst, pc, _num(ff.group(1)), _num(listed.group(1)),
                        int(sid_n) if sid_n is not None else None, consistent,
@@ -300,3 +304,51 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
         _log(cur, "collect_free_float", end, "ok" if not stats["errors"] else "partial", stats["stored"],
              None if not stats["errors"] else f"{stats['errors']} fetch/parse errors")
     return stats
+
+
+def reparse_holders(*, apply: bool = False) -> dict:
+    """Re-read the archived PDFs of the stored reports whose current holder count is 0 with TODAY's `parse_lbre`, and rewrite only the four holder columns
+    (holders_sid, holders, holders_prev, holders_basis). No request to IDX: every PDF was archived when it was read (raw-archive rule). Written for
+    26 Nov 2026, when 22 reports with a printed 0 had been stored as a count. Without `apply` it only counts. A row whose archived file is missing, unreadable,
+    no longer parses, or whose files disagree with each other is left as it is and listed. The free-float figures are never touched."""
+    import glob
+
+    from . import artifacts
+    from .config import CONFIG
+    from .db import connect
+
+    out = {"candidates": 0, "changed": [], "unchanged": 0, "no_pdf": [], "unreadable": [], "ambiguous": [], "updated": 0}
+    root = artifacts.on_disk(CONFIG.artifact_dir / RAW_PDF_SOURCE)
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT ticker, month_end, no_pengumuman, holders_sid, holders, holders_prev, holders_basis FROM free_float_monthly "
+                    "WHERE holders_sid = 0 OR holders = 0 ORDER BY month_end, ticker")
+        rows = cur.fetchall()
+        out["candidates"] = len(rows)
+        for ticker, month, no, sid, hold, prev, basis in rows:
+            stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{ticker}-{no}")[:120]
+            files = sorted(glob.glob(str(root / stem / "*.pdf")))
+            if not files:
+                out["no_pdf"].append((ticker, month.isoformat()))
+                continue
+            results = set()
+            try:
+                for f in files:
+                    with open(f, "rb") as fh:
+                        fig = parse_lbre(_pdf_text(fh.read()))
+                    results.add(None if fig is None else (fig.holders_sid, fig.holders, fig.holders_prev, fig.holders_basis))
+            except Exception:  # noqa: BLE001 - a corrupt file is reported, not hidden
+                out["unreadable"].append((ticker, month.isoformat()))
+                continue
+            if len(results) != 1 or None in results:
+                out["ambiguous"].append((ticker, month.isoformat()))
+                continue
+            new = next(iter(results))
+            if new == (sid, hold, prev, basis):
+                out["unchanged"] += 1
+                continue
+            out["changed"].append((ticker, month.isoformat(), (sid, hold, prev), new[:3]))
+            if apply:
+                cur.execute("UPDATE free_float_monthly SET holders_sid = %s, holders = %s, holders_prev = %s, holders_basis = %s WHERE ticker = %s AND month_end = %s",
+                            (*new, ticker, month))
+                out["updated"] += 1
+    return out

@@ -177,6 +177,10 @@ def build_parser() -> argparse.ArgumentParser:
     cfs.add_argument("--budget", type=int, default=None, metavar="CALLS", help="stop after about this many requests (can only lower the daily cap)")
     cfs.add_argument("--plan", action="store_true", help="count what is pending, request nothing")
 
+    rph = sub.add_parser("reparse-holders",
+                         help="re-read the archived LBRE PDFs of reports whose holder count is 0 and rewrite their holder columns (no IDX request; counts only without --apply)")
+    rph.add_argument("--apply", action="store_true", help="write the corrected holder columns (the default only counts)")
+
     rpi = sub.add_parser("reparse-insiders",
                          help="read the archived insider pages again with the current parser and add the rows insider_trades lacks (no feed request; "
                               "counts only without --apply)")
@@ -660,6 +664,20 @@ def main(argv: list[str] | None = None) -> int:
                 _print(o)
             ok = sum(1 for o in outs if o.status == "ok")
             print(f"done: {ok}/{len(outs)} tickers with data")
+        return 0
+
+    if args.cmd == "reparse-holders":
+        from . import freefloat as _ff
+
+        res = _ff.reparse_holders(apply=args.apply)
+        print(f"reparse-holders: {res['candidates']} reports with a 0 holder count; {len(res['changed'])} would change, {res['unchanged']} unchanged, "
+              f"{len(res['no_pdf'])} without an archived PDF, {len(res['unreadable'])} unreadable, {len(res['ambiguous'])} ambiguous; "
+              + (f"{res['updated']} updated" if args.apply else "nothing written (use --apply)"))
+        for t, mo, old, new in res["changed"][:30]:
+            print(f"  {t} {mo}: (sid, holders, prev) {old} -> {new}")
+        for key in ("no_pdf", "unreadable", "ambiguous"):
+            if res[key]:
+                print(f"  {key}: {', '.join(f'{t} {mo}' for t, mo in res[key])}")
         return 0
 
     if args.cmd == "reparse-insiders":

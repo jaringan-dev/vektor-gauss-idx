@@ -141,3 +141,113 @@ def test_announcements_parser_normalises_an_offset():
     got = {a["no"]: a["at"] for a in ff._announcements(_Src(), date(2026, 9, 3))}
     assert got == {"1": datetime(2026, 9, 3, 17, 22, 4), "2": datetime(2026, 9, 3, 17, 22, 4)}
     assert all(v.tzinfo is None for v in got.values())
+
+
+# ---- a printed 0 under "Bulan Sekarang" is not a holder count (26 Nov 2026: 22 reports, e.g. ADCP Oct-2026 "17.427 0 17.427") -------------------
+
+def test_a_current_month_count_of_zero_is_left_out_whole_and_the_free_float_figures_stay():
+    zero = BBCA.replace("767.281 759.569 7.712", "17.427 0 17.427")
+    f = ff.parse_lbre(zero)
+    assert f is not None and f.free_float_pct == 42.46 and f.free_float_shares == 51_820_646_928.0 and f.consistent
+    assert (f.holders, f.holders_prev, f.holders_sid, f.holders_basis) == (None, None, None, None)
+    both = ff.parse_lbre(BBCA.replace("767.281 759.569 7.712", "0 0 0"))                         # BTEL: nothing reported at all
+    assert (both.holders, both.holders_prev, both.holders_sid, both.holders_basis) == (None, None, None, None)
+
+
+def test_a_previous_month_of_zero_is_kept_because_a_new_listing_has_none_the_month_before():
+    f = ff.parse_lbre(BBCA.replace("767.281 759.569 7.712", "0 1.375 1.375"))
+    assert (f.holders, f.holders_prev, f.holders_sid, f.holders_basis) == (1375, 0, 1375, "pemilik_sid")
+
+
+def test_the_old_template_with_a_zero_current_count_is_left_out_too():
+    block = "Jumlah Pemegang Saham Nasabah Pemilik SID\nBulan Sebelumnya Bulan Sekarang Perubahan\n767.281 759.569 7.712"
+    assert block in BBCA
+    old_ok = BBCA.replace(block, "Jumlah Pemegang Saham Bulan Sebelumnya Bulan Sekarang Perubahan 5.000 5.100 100")
+    f_ok = ff.parse_lbre(old_ok)
+    assert (f_ok.holders, f_ok.holders_prev, f_ok.holders_basis, f_ok.holders_sid) == (5100, 5000, "jumlah_pemegang_saham", None)      # the sample really is the old template
+    f = ff.parse_lbre(old_ok.replace("5.000 5.100 100", "5.000 0 5.000"))
+    assert f is not None and (f.holders, f.holders_prev, f.holders_basis, f.holders_sid) == (None, None, None, None)
+
+
+def test_a_dash_and_a_normal_report_are_as_before():
+    assert ff.parse_lbre(BBCA.replace("767.281 759.569 7.712", "- - -")).holders is None
+    f = ff.parse_lbre(BBCA)
+    assert (f.holders, f.holders_prev, f.holders_sid, f.holders_basis) == (759_569, 767_281, 759_569, "pemilik_sid")
+
+
+# ---- re-reading the archived PDFs of the stored zero-count reports -----------------------------------------------------------------------
+
+class _HCur:
+    def __init__(self, rows):
+        self.rows, self.sql = rows, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def cursor(self):
+        return self
+
+    def execute(self, sql, params=None):
+        self.sql.append((sql, params))
+
+    def fetchall(self):
+        return self.rows
+
+
+def _reparse_env(monkeypatch, tmp_path, rows, files):
+    """files: {stem: [pdf text, ...]} written under <artifact_dir>/idx_lbre_pdf/<stem>/; the 'PDF' is its own text (pdfplumber is stubbed)."""
+    import types
+
+    import vg.config
+    import vg.db
+
+    monkeypatch.setattr(vg.config, "CONFIG", types.SimpleNamespace(artifact_dir=tmp_path))
+    for stem, texts in files.items():
+        d = tmp_path / ff.RAW_PDF_SOURCE / stem
+        d.mkdir(parents=True)
+        for i, t in enumerate(texts):
+            (d / f"{i:016d}.pdf").write_bytes(t.encode())
+    monkeypatch.setattr(ff, "_pdf_text", lambda blob: blob.decode())
+    cur = _HCur(rows)
+    monkeypatch.setattr(vg.db, "connect", lambda: cur)
+    return cur
+
+
+def _row(t, no, sid=0, hold=0, prev=17427, basis="pemilik_sid", month=date(2026, 10, 31)):
+    return (t, month, no, sid, hold, prev, basis)
+
+
+def test_the_zero_reports_are_corrected_from_their_archived_pdf_and_only_the_holder_columns(monkeypatch, tmp_path):
+    zero = BBCA.replace("767.281 759.569 7.712", "17.427 0 17.427")
+    cur = _reparse_env(monkeypatch, tmp_path, [_row("ADCP", "DE/XI/2026-3418")], {"ADCP-DE_XI_2026-3418": [zero]})
+    plan = ff.reparse_holders()
+    assert plan["candidates"] == 1 and plan["changed"] == [("ADCP", "2026-10-31", (0, 0, 17427), (None, None, None))] and plan["updated"] == 0
+    assert not [s for s, _p in cur.sql if s.startswith("UPDATE")]                                  # counting only
+    done = ff.reparse_holders(apply=True)
+    updates = [(s, p) for s, p in cur.sql if s.startswith("UPDATE")]
+    assert done["updated"] == 1 and len(updates) == 1
+    assert updates[0][1] == (None, None, None, None, "ADCP", date(2026, 10, 31))
+    assert "free_float" not in updates[0][0].split("SET")[1].split("WHERE")[0]                       # only the four holder columns are written
+
+
+def test_a_row_the_archive_cannot_settle_is_left_alone_and_listed(monkeypatch, tmp_path):
+    zero = BBCA.replace("767.281 759.569 7.712", "17.427 0 17.427")
+    fine = BBCA.replace("767.281 759.569 7.712", "17.427 17.500 73")
+    rows = [_row("NOPD", "1"), _row("TWOF", "2"), _row("SAME", "3", sid=17500, hold=17500)]
+    cur = _reparse_env(monkeypatch, tmp_path, rows, {"TWOF-2": [zero, fine], "SAME-3": [fine]})
+    res = ff.reparse_holders(apply=True)
+    assert res["no_pdf"] == [("NOPD", "2026-10-31")] and res["ambiguous"] == [("TWOF", "2026-10-31")]       # two files that disagree: not guessed
+    assert res["unchanged"] == 1 and res["updated"] == 0 and not [s for s, _p in cur.sql if s.startswith("UPDATE")]
+
+
+def test_the_reparse_command_counts_by_default_and_writes_only_with_apply(monkeypatch, capsys):
+    import vg.__main__ as cli
+
+    seen = []
+    monkeypatch.setattr(ff, "reparse_holders", lambda apply=False: (seen.append(apply), {"candidates": 22, "changed": [("ADCP", "2026-10-31", (0, 0, 17427), (None, None, None))],
+                        "unchanged": 0, "no_pdf": [], "unreadable": [], "ambiguous": [], "updated": 1 if apply else 0})[1])
+    assert cli.main(["reparse-holders"]) == 0 and "nothing written (use --apply)" in capsys.readouterr().out and seen == [False]
+    assert cli.main(["reparse-holders", "--apply"]) == 0 and "1 updated" in capsys.readouterr().out and seen == [False, True]
