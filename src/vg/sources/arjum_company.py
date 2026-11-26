@@ -33,7 +33,8 @@ FINANCIAL_LIMIT_MAX = 40             # /api/financial-statements: limit max 40 p
 REPORT_TYPES = ("INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW_REPORT")
 PERIODS = ("quarterly", "annually")
 MOVER_CATEGORIES = ("chg", "value", "lot", "freq")
-PARSER_VERSION = 1
+PARSER_VERSION = 2                    # 2: insider rows without a name are kept as UNNAMED (version 1 dropped them)
+UNNAMED = "(no name given)"           # what the feed left blank; the row's other fields (date, action, size, price) are real
 
 
 @dataclass(slots=True)
@@ -117,7 +118,10 @@ def parse_financials(raw: bytes) -> tuple[list[dict], dict]:
 
 def insider_row_hash(ticker: str, r: dict) -> str:
     """One row's identity: the feed gives no id. Same person, day, action, size and price on the same stock = the same row."""
-    key = "|".join(str(x) for x in (ticker, r.get("date"), r.get("name"), r.get("action_type"), r.get("changes_value"),
+    name = r.get("name")
+    if name is None or not str(name).strip():
+        name = ""                                           # every blank form (missing, null, spaces) is one identity; a real name is hashed as it came (stored hashes stay valid)
+    key = "|".join(str(x) for x in (ticker, r.get("date"), name, r.get("action_type"), r.get("changes_value"),
                                     r.get("current_value"), r.get("price_formatted")))
     return hashlib.sha1(key.encode("utf-8")).hexdigest()[:20]  # noqa: S324 - an identity, not a secret
 
@@ -125,17 +129,18 @@ def insider_row_hash(ticker: str, r: dict) -> str:
 def parse_insiders(raw: bytes, ticker: str) -> tuple[list[dict], dict]:
     """{stock_code, count, total, page, page_size, total_pages, items:[{name, date, action_type, nationality, previous_value, previous_percentage,
     current_value, current_percentage, changes_value, changes_percentage, price_formatted, broker_code, badges}]}. Numbers arrive as
-    strings with thousands commas and signs; units of the percentage fields are the feed's (not converted)."""
+    strings with thousands commas and signs; units of the percentage fields are the feed's (not converted). An item needs a date; a blank
+    name is stored as UNNAMED. `meta["dropped"]` counts the items without a usable date."""
     doc = json.loads(raw)
     ticker = _code(doc.get("stock_code")) or ticker.upper()
     rows, dropped = [], 0
     for it in doc.get("items") or []:
         d, name = _date(it.get("date")), (it.get("name") or "").strip()
-        if d is None or not name:
-            dropped += 1                                    # no usable date or name: counted, so an unreadable page is not mistaken for an empty one
+        if d is None:
+            dropped += 1                                    # no usable date: counted, so an unreadable page is not mistaken for an empty one
             continue
-        rows.append({
-            "ticker": ticker, "trade_date": d, "name": name, "action_type": (it.get("action_type") or "").strip().lower() or None,
+        rows.append({                                       # a blank name is kept (26 Nov 2026: 179 real rows, 154 of them BAYU's, came without one)
+            "ticker": ticker, "trade_date": d, "name": name or UNNAMED, "action_type": (it.get("action_type") or "").strip().lower() or None,
             "nationality": it.get("nationality"), "previous_value": _num(it.get("previous_value")),
             "previous_percentage": _num(it.get("previous_percentage")), "current_value": _num(it.get("current_value")),
             "current_percentage": _num(it.get("current_percentage")), "changes_value": _num(it.get("changes_value")),

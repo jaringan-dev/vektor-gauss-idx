@@ -165,3 +165,22 @@ def test_the_page_shows_the_company_panels_when_the_tables_have_rows(client, mon
 def test_the_page_has_no_company_panels_without_rows(client, monkeypatch):
     r = _render(client, monkeypatch, {"profile": None, "market_cap": None, "fin": [], "insiders": [], "insider_total": 0})
     assert r.status_code == 200 and 'id="financials"' not in r.text and 'id="insider-feed"' not in r.text
+
+
+def test_unnamed_insider_rows_are_flagged_so_the_page_can_say_so():
+    rows = [(date(2023, 8, 10), "(no name given)", "sell", None, -35100, 1000, None, 250, None, []),
+            (date(2023, 8, 9), "A PERSON", "buy", None, 5, 55, None, 250, None, [])]
+    v = company.insiders_view(rows, 2, (2, 1, 1, True))
+    assert v["any_unnamed"] is True and v["rows"][0]["name"] == "(no name given)"
+    assert company.insiders_view(insider_rows(), 2, (2, 1, 1, True))["any_unnamed"] is False
+
+
+def test_the_page_says_some_rows_come_without_a_name(client, monkeypatch):  # noqa: F811
+    raw = {"profile": None, "market_cap": None, "fin": [], "insider_total": 2, "insider_state": (2, 1, 1, True),
+           "insiders": [(date(2023, 8, 10), "(no name given)", "sell", None, -35100, 1000, None, 250, None, []),
+                        (date(2023, 8, 9), "A PERSON", "buy", None, 5, 55, None, 250, None, [])]}
+    r = _render(client, monkeypatch, raw)
+    assert r.status_code == 200 and 'id="insider-feed"' in r.text
+    assert "(no name given)" in r.text and "Some rows come from the feed without a name" in r.text
+    raw["insiders"] = raw["insiders"][1:]
+    assert "Some rows come from the feed without a name" not in _render(client, monkeypatch, raw).text

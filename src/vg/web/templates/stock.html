@@ -586,7 +586,8 @@
         <span class="badge probation">Not tested</span>.
         {% if ins.partial %}Older rows of this stock are not loaded yet, so this list is only its newest part, not its history.{% endif %}
         {% if ins.any_other %}Only <i>Bought</i>, <i>Sold</i> and <i>Cross</i> are trades on the market; the other kinds (rights issue, option exercise, split, transfer and so on) are corporate actions or transfers and are marked.{% endif %}
-        The feed's list can also name holders who are not directors or commissioners (for example a depositary bank).</p>
+        The feed's list can also name holders who are not directors or commissioners (for example a depositary bank).
+        {% if ins.any_unnamed %}Some rows come from the feed without a name; they are shown as "(no name given)" with their date, size and price as the feed gave them.{% endif %}</p>
       <div class="table-scroll" role="region" aria-label="Insider transactions, scrolls inside this box" tabindex="0">
       <table aria-label="Insider transactions">
         <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Who</th><th scope="col" style="text-align:left">Role</th>

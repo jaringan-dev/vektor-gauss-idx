@@ -66,9 +66,9 @@ def test_financial_periods_need_a_year_and_a_dict_and_an_annual_one_is_quarter_z
     assert meta["ticker"] == "BBCA" and meta["report_type"] == "INCOME_STATEMENT" and meta["period"] == "quarterly"
 
 
-def test_insider_numbers_are_read_from_the_feeds_strings_and_rows_without_a_name_or_date_are_dropped():
+def test_insider_numbers_are_read_from_the_feeds_strings_and_only_a_row_without_a_date_is_dropped():
     rows, meta = ac.parse_insiders(_j(INSIDERS), "bbca")
-    assert len(rows) == 1
+    assert len(rows) == 2 and rows[1]["name"] == ac.UNNAMED and rows[1]["trade_date"] == date(2026, 3, 24)        # a blank name is kept, only a bad date drops a row
     r = rows[0]
     assert (r["ticker"], r["trade_date"], r["action_type"]) == ("BBCA", date(2026, 3, 25), "buy")
     assert r["changes_value"] == Decimal("317892") and r["previous_value"] == Decimal("7502058") and r["price"] == Decimal("6982")
@@ -379,7 +379,7 @@ def test_insider_pages_record_how_far_a_stock_has_been_read(monkeypatch, archive
     monkeypatch.setattr(ac.ArjumInsidersSource, "fetch", lambda self, t, page=1, limit=15: res)
     cur, stored = _db(monkeypatch, [("FROM insider_trades", [])])
     out, n = ajc._insiders_one(("BBCA", 1), "first", date(2026, 11, 26))
-    assert n == 1 and out.status == "ok" and out.rows == 1 and stored[0][0] == "insider_trades"
+    assert n == 1 and out.status == "ok" and out.rows == 2 and stored[0][0] == "insider_trades"        # the sample page's unnamed row is kept now (3 items, 1 without a date)
     state = [p for s, p in cur.sql if "INSERT INTO insider_fetch_state" in s][0]
     assert state == ("BBCA", 85, 9, 1, False)                                       # 9 pages, 1 read, not complete
     out, _ = ajc._insiders_one(("BBCA", 9), "rest", date(2026, 11, 26))
@@ -464,7 +464,7 @@ def _page_result(ticker, page, total_pages, *, items=2, unreadable=False, status
     """What the feed would answer for one page, parsed by the real parser (so `dropped` and the row hashes are the real ones)."""
     if status:
         return ac.ArjumResult(status, "arjum_insiders", 3, detail="HTTP 500" if status == "error" else "")
-    its = [{"name": "" if unreadable else f"P{page}-{i}", "date": f"2026-01-{i + 1:02d}", "action_type": "buy", "changes_value": f"+{page}{i}",
+    its = [{"name": f"P{page}-{i}", "date": "soon" if unreadable else f"2026-01-{i + 1:02d}", "action_type": "buy", "changes_value": f"+{page}{i}",
             "current_value": "10", "price_formatted": "100"} for i in range(items)]
     raw = _j({"stock_code": ticker, "total": total_pages * items, "page": page, "page_size": items, "total_pages": total_pages, "items": its})
     rows, meta = ac.parse_insiders(raw, ticker)
@@ -518,10 +518,10 @@ def _visit_env(monkeypatch, pages, *, state=None):
     return cur, asked, stored
 
 
-def test_the_parser_counts_the_items_it_could_not_use():
+def test_the_parser_counts_the_items_without_a_usable_date():
     rows, meta = ac.parse_insiders(_j({"stock_code": "BAYU", "total": 3, "page": 4, "total_pages": 14,
                                        "items": [{"name": "", "date": "2026-01-01"}, {"name": "X", "date": "soon"}, {"name": "OK", "date": "2026-01-02"}]}), "BAYU")
-    assert len(rows) == 1 and meta["dropped"] == 2 and meta["total_pages"] == 14
+    assert [r["name"] for r in rows] == [ac.UNNAMED, "OK"] and meta["dropped"] == 1 and meta["total_pages"] == 14
 
 
 def test_one_visit_reads_a_stock_page_after_page_until_it_is_complete(monkeypatch, archive):
@@ -557,7 +557,7 @@ def test_a_skipped_single_page_reports_why_and_advances_the_counter(monkeypatch,
     cur, asked, _ = _visit_env(monkeypatch, pages, state={"BAYU": {"total_pages": 14, "pages_done": 3, "complete": False}})
     out, n = ajc._insiders_one(("BAYU", 4), "first", date(2026, 11, 26))              # not a 'rest' visit: one page, no continuation
     assert n == 1 and asked == [("BAYU", 4)] and out.status == "no_data"
-    assert "2 item(s) without a date or name" in out.detail and "skipped" in out.detail
+    assert "2 item(s) without a usable date" in out.detail and "skipped" in out.detail
     assert cur.state["BAYU"]["pages_done"] == 4
 
 
@@ -573,7 +573,7 @@ def test_a_first_page_with_only_unreadable_items_is_not_remembered_as_empty(monk
     pages = {("ZZZZ", 1): _page_result("ZZZZ", 1, 1, unreadable=True)}
     cur, _a, _s = _visit_env(monkeypatch, pages)
     out, n = ajc._insiders_one(("ZZZZ", 1), "first", date(2026, 11, 26))
-    assert out.status == "no_data" and "without a date or name" in out.detail and n == 1
+    assert out.status == "no_data" and "without a usable date" in out.detail and n == 1
     assert "ZZZZ" not in cur.state                                                                   # no 'complete, 0 rows' marker: it stays visible as never read
 
 
@@ -596,3 +596,80 @@ def test_a_whole_rest_run_never_spends_more_than_its_budget_across_stocks(monkey
     run = ajc.collect_insiders("rest", budget=7, pause=0)
     assert run.calls == 7 and len(asked) == 7                                                        # 5 pages of AAAA, then 2 of BBBB: cut at the budget
     assert state["AAAA"]["complete"] is True and state["BBBB"]["pages_done"] == 3 and run.stopped == "budget"
+
+
+# ---- rows the feed sends without a name (BAYU, 26 Nov 2026) and re-reading the raw archive -------------------------------------------
+
+def test_a_row_without_a_name_is_kept_with_its_real_fields_and_its_own_identity():
+    raw = _j({"stock_code": "BAYU", "total": 2, "page": 4, "total_pages": 14, "items": [
+        {"name": "", "date": "2023-08-10", "action_type": "sell", "changes_value": "-35,100", "current_value": "1,000", "price_formatted": "250"},
+        {"name": "  ", "date": "2023-08-10", "action_type": "sell", "changes_value": "-58,200", "current_value": "900", "price_formatted": "250"},
+        {"name": None, "date": "2023-08-10", "action_type": "sell", "changes_value": "-35,100", "current_value": "1,000", "price_formatted": "250"}]})
+    rows, meta = ac.parse_insiders(raw, "BAYU")
+    assert [r["name"] for r in rows] == [ac.UNNAMED] * 3 and meta["dropped"] == 0
+    assert rows[0]["changes_value"] == Decimal("-35100") and rows[0]["price"] == Decimal("250") and rows[0]["action_type"] == "sell"
+    assert rows[0]["row_hash"] != rows[1]["row_hash"] and rows[0]["row_hash"] == rows[2]["row_hash"]       # different size = different row; the same row twice = one
+
+
+def _archive_dir(tmp_path, monkeypatch):
+    root = tmp_path / "arjum_insiders"
+    monkeypatch.setattr(ajc, "CONFIG", types.SimpleNamespace(artifact_dir=tmp_path, feed_delay_seconds=0))
+    return root
+
+
+def _put(root, stem, doc):
+    (root / stem).mkdir(parents=True, exist_ok=True)
+    (root / stem / "aaaaaaaaaaaaaaaa.json").write_bytes(_j(doc))
+
+
+def _bayu_page(page, names):
+    return {"stock_code": "BAYU", "total": 4, "page": page, "page_size": 15, "total_pages": 2,
+            "items": [{"name": n, "date": f"2023-08-{page}{i}", "action_type": "sell", "changes_value": f"-{page}{i}00", "current_value": "10", "price_formatted": "250"}
+                      for i, n in enumerate(names)]}
+
+
+def test_the_archive_is_re_read_and_only_the_rows_the_table_lacks_are_added(monkeypatch, tmp_path):
+    root = _archive_dir(tmp_path, monkeypatch)
+    _put(root, "BAYU-p1", _bayu_page(1, ["A NAMED PERSON", "B NAMED PERSON"]))                 # already stored below
+    _put(root, "BAYU-p2", _bayu_page(2, ["", ""]))                                              # the unnamed ones the first parser dropped
+    _put(root, "step0-BBCA-p1", _bayu_page(1, ["X"]))                                           # a step 0 probe: not a page of a stock
+    stored_hashes = [r["row_hash"] for r in ac.parse_insiders(_j(_bayu_page(1, ["A NAMED PERSON", "B NAMED PERSON"])), "BAYU")[0]]
+    cur, stored = _db(monkeypatch, [("FROM insider_trades", [(h,) for h in stored_hashes])])
+    plan = ajc.reparse_insiders()
+    assert plan["files"] == 3 and plan["skipped_files"] == 1 and plan["pages_with_rows"] == 2 and plan["rows_seen"] == 4
+    assert plan["new_rows"] == 2 and plan["by_ticker"] == {"BAYU": 2} and plan["stored"] == 0 and stored == []       # counting only
+    done = ajc.reparse_insiders(apply=True)
+    assert done["stored"] == 2 and len(stored) == 1 and stored[0][0] == "insider_trades"
+    rows = stored[0][2]
+    assert len(rows) == 2 and all(r[2] == ac.UNNAMED for r in rows)                             # (ticker, trade_date, name, ...)
+    import hashlib
+    assert rows[0][-3] == hashlib.sha256((root / "BAYU-p2" / "aaaaaaaaaaaaaaaa.json").read_bytes()).hexdigest()   # points at the file it came from
+
+
+def test_re_reading_twice_adds_nothing_the_second_time(monkeypatch, tmp_path):
+    root = _archive_dir(tmp_path, monkeypatch)
+    _put(root, "BAYU-p2", _bayu_page(2, ["", ""]))
+    hashes = [r["row_hash"] for r in ac.parse_insiders(_j(_bayu_page(2, ["", ""])), "BAYU")[0]]
+    _db(monkeypatch, [("FROM insider_trades", [(h,) for h in hashes])])
+    assert ajc.reparse_insiders(apply=True)["new_rows"] == 0
+
+
+def test_the_reparse_command_counts_by_default_and_never_touches_the_feed(monkeypatch, capsys):
+    import vg.__main__ as cli
+
+    calls = []
+    monkeypatch.setattr(ajc, "reparse_insiders", lambda apply=False: (calls.append(apply), {"files": 9, "skipped_files": 1, "unreadable_files": 0, "pages_with_rows": 8,
+                        "rows_seen": 100, "new_rows": 12, "stored": 12 if apply else 0, "by_ticker": {"BAYU": 10, "DSNG": 2}})[1])
+    monkeypatch.setattr("vg.feedcalls.get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no request to the feed")))
+    assert cli.main(["reparse-insiders"]) == 0 and "12 rows not in the table yet (BAYU 10, DSNG 2)" in capsys.readouterr().out and calls == [False]
+    assert cli.main(["reparse-insiders", "--apply"]) == 0 and "12 stored" in capsys.readouterr().out and calls == [False, True]
+
+
+def test_the_identity_of_a_named_row_is_what_it_was_when_the_rows_already_stored_were_made():
+    # 85,000 stored rows carry a hash made by the first version; if it changed, re-reading the archive would add every one of them a second time.
+    import hashlib
+
+    row = {"name": "TONNY KUSNADI", "date": "2026-03-25", "action_type": "buy", "changes_value": "+317,892", "current_value": "7,819,950", "price_formatted": "6,982"}
+    old = hashlib.sha1("BBCA|2026-03-25|TONNY KUSNADI|buy|+317,892|7,819,950|6,982".encode()).hexdigest()[:20]  # noqa: S324
+    assert ac.insider_row_hash("BBCA", row) == old
+    assert ac.insider_row_hash("BBCA", {**row, "name": ""}) == ac.insider_row_hash("BBCA", {**row, "name": None}) == ac.insider_row_hash("BBCA", {**row, "name": "   "})

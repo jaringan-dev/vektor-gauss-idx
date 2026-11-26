@@ -177,6 +177,11 @@ def build_parser() -> argparse.ArgumentParser:
     cfs.add_argument("--budget", type=int, default=None, metavar="CALLS", help="stop after about this many requests (can only lower the daily cap)")
     cfs.add_argument("--plan", action="store_true", help="count what is pending, request nothing")
 
+    rpi = sub.add_parser("reparse-insiders",
+                         help="read the archived insider pages again with the current parser and add the rows insider_trades lacks (no feed request; "
+                              "counts only without --apply)")
+    rpi.add_argument("--apply", action="store_true", help="store the missing rows (the default only counts them)")
+
     cin = sub.add_parser("collect-insiders",
                          help="arjum feed insider transactions (pages of 15) -> insider_trades; a backfill like collect-financials")
     cin.add_argument("--mode", choices=("first", "rest", "updates"), default="first",
@@ -655,6 +660,16 @@ def main(argv: list[str] | None = None) -> int:
                 _print(o)
             ok = sum(1 for o in outs if o.status == "ok")
             print(f"done: {ok}/{len(outs)} tickers with data")
+        return 0
+
+    if args.cmd == "reparse-insiders":
+        from . import arjum_collect as ajc
+
+        res = ajc.reparse_insiders(apply=args.apply)
+        top = ", ".join(f"{t} {n}" for t, n in sorted(res["by_ticker"].items(), key=lambda kv: -kv[1])[:8])
+        print(f"reparse-insiders: {res['files']} archived files ({res['skipped_files']} skipped, {res['unreadable_files']} unreadable), {res['pages_with_rows']} pages with rows, "
+              f"{res['rows_seen']} rows seen; {res['new_rows']} rows not in the table yet" + (f" ({top})" if top else "") + "; "
+              + (f"{res['stored']} stored" if args.apply else "nothing stored (use --apply)"))
         return 0
 
     if args.cmd in ("collect-market-cap", "collect-movers", "collect-screener", "collect-financials", "collect-insiders"):

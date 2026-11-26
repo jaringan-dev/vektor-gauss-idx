@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 
+from ..sources.arjum_company import UNNAMED
 from . import fmt
 
 FIN_QUARTERS = 8                 # quarterly periods read per statement type
@@ -232,7 +233,7 @@ def insiders_view(rows, total: int = 0, state=None) -> dict | None:
     else:
         headline = f"{len(out)} rows"
     return {"rows": out, "shown": len(out), "loaded": loaded, "feed_total": feed_total, "partial": partial, "headline": headline,
-            "any_other": any(not r["market"] for r in out)}
+            "any_other": any(not r["market"] for r in out), "any_unnamed": any(r["name"] == UNNAMED for r in out)}
 
 
 def build(raw: dict | None) -> dict:

@@ -13,7 +13,9 @@ Nothing here touches the engine, the ruleset or `outcomes2` (observation mode): 
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -413,7 +415,7 @@ def _insiders_page(item: tuple[str, int], mode: str, sd: date):
     if res.status == "no_data" and page == 1:
         if dropped:                                        # items came but none was usable: not 'no insider rows', so nothing is remembered and it shows
             _store(res, sd, f"{ticker}-p{page}")
-            return collect.CollectOutcome(sd, "no_data", 0, f"{ticker} p1: {dropped} item(s) without a date or name, not stored"), 1, False
+            return collect.CollectOutcome(sd, "no_data", 0, f"{ticker} p1: {dropped} item(s) without a usable date, not stored"), 1, False
         # a stock with no insider rows: remember it, so it is not asked again as 'never read'
         with connect() as conn, conn.cursor() as cur:
             cur.execute("INSERT INTO insider_fetch_state (ticker, total, total_pages, pages_done, complete) VALUES (%s, 0, 0, 1, true) "
@@ -427,7 +429,7 @@ def _insiders_page(item: tuple[str, int], mode: str, sd: date):
             cur.execute(_STATE_SKIP, (page, page, ticker))
             got = cur.fetchone()
         total_pages, complete = (got[0] or 0, bool(got[1])) if got else (0, True)
-        why = f"{dropped} item(s) without a date or name" if dropped else (res.detail or "empty answer")
+        why = f"{dropped} item(s) without a usable date" if dropped else (res.detail or "empty answer")
         return (collect.CollectOutcome(sd, "no_data", 0, f"{ticker} p{page}/{total_pages}: no readable rows ({why}), skipped"), 1,
                 mode == "rest" and not complete and page < total_pages)
     if res.status != "ok":
@@ -505,3 +507,58 @@ def collect_insiders(mode: str = "first", *, tickers: list[str] | None = None, s
     r.pending = len(todo)
     _run_log("collect_insiders", sd, r, note=f"mode {mode}; {len(todo)} pending before the run")
     return r
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Re-reading the raw archive of insider pages (no feed request)
+# ---------------------------------------------------------------------------------------------------------------
+
+_INSIDER_STEM = re.compile(r"^([A-Z0-9]{3,6})-p(\d+)$")
+
+
+def reparse_insiders(*, apply: bool = False) -> dict:
+    """Read every archived insider page again with the CURRENT parser and store the rows the table does not have yet. Makes no request to the feed:
+    the raw answers were kept for exactly this (raw-archive rule). Written for 26 Nov 2026, when the first parser dropped rows that came without
+    a name (179 rows, 154 of them BAYU's) and the pages were already read. Without `apply` it only counts what it would add. Files whose folder is
+    not `<TICKER>-p<page>` (the step 0 probes) are skipped. Stores rows with the sha of the file they came from."""
+    from .db import connect, upsert_many
+
+    root = artifacts.on_disk(CONFIG.artifact_dir / ArjumInsidersSource.name)
+    files = sorted(root.glob("*/*.json")) if root.exists() else []
+    by_ticker: dict[str, list[tuple[dict, str]]] = {}
+    out = {"files": len(files), "skipped_files": 0, "pages_with_rows": 0, "rows_seen": 0, "unreadable_files": 0, "new_rows": 0, "stored": 0, "by_ticker": {}}
+    for f in files:
+        m = _INSIDER_STEM.match(f.parent.name)
+        if not m:
+            out["skipped_files"] += 1
+            continue
+        raw = f.read_bytes()
+        try:
+            rows, _meta = ac.parse_insiders(raw, m.group(1))
+        except Exception:  # noqa: BLE001 - counted and reported, never hidden
+            out["unreadable_files"] += 1
+            continue
+        if rows:
+            out["pages_with_rows"] += 1
+            sha = hashlib.sha256(raw).hexdigest()
+            by_ticker.setdefault(m.group(1), []).extend((r, sha) for r in rows)
+    with connect() as conn, conn.cursor() as cur:
+        for ticker, items in sorted(by_ticker.items()):
+            out["rows_seen"] += len(items)
+            cur.execute("SELECT row_hash FROM insider_trades WHERE ticker = %s", (ticker,))
+            known = {x[0] for x in cur.fetchall()}
+            seen, new = set(), []
+            for r, sha in items:
+                if r["row_hash"] in known or r["row_hash"] in seen:
+                    continue
+                seen.add(r["row_hash"])
+                new.append((r, sha))
+            if not new:
+                continue
+            out["new_rows"] += len(new)
+            out["by_ticker"][ticker] = len(new)
+            if apply:
+                out["stored"] += upsert_many(cur, "insider_trades", IT_COLS,
+                                             [tuple(r[col] for col in IT_COLS[:15]) + (sha, ArjumInsidersSource.name, ac.TIER) for r, sha in new],
+                                             conflict=("ticker", "row_hash"))
+    return out
