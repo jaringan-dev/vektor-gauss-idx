@@ -963,3 +963,15 @@ CREATE TABLE IF NOT EXISTS feed_screener_daily (
     fetched_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (session_date, ticker)
 );
+
+-- Statement requests the feed answered with nothing (HTTP 404/422 or an empty list): remembered so the stock is not asked again on every run
+-- (26 Nov 2026: 15 stocks, among them WIKA and WSKT, have no statements in the feed and would have cost 3 requests each per run). Asked again
+-- once the marker is older than arjum_collect.NO_DATA_RETRY_DAYS, because a new listing gets its first statements later.
+CREATE TABLE IF NOT EXISTS financial_no_data (
+    ticker       TEXT NOT NULL,
+    report_type  TEXT NOT NULL,
+    period       TEXT NOT NULL,
+    checked_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    detail       TEXT,
+    PRIMARY KEY (ticker, report_type, period)
+);

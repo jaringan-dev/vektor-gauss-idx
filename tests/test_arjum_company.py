@@ -420,3 +420,39 @@ def test_nothing_the_engine_or_the_frozen_rules_use_reads_the_new_tables():
               root / "sources" / "vektorgauss.py"]
     offenders = [f"{p.name}: {t}" for p in frozen for t in tables if t in p.read_text(encoding="utf-8")]
     assert not offenders, offenders
+
+
+# ---- stocks the feed has no statements for are remembered -------------------------------------------------------------------------
+
+def test_an_empty_answer_is_remembered_but_an_error_or_a_block_is_not(monkeypatch, archive):
+    cur, _ = _db(monkeypatch)
+    for status, detail in (("no_data", "HTTP 404"), ("error", "HTTP 500"), ("blocked", "HTTP 429")):
+        monkeypatch.setattr(ac.ArjumFinancialsSource, "fetch",
+                            lambda self, t, rt, period, _s=status, _d=detail, **k: ac.ArjumResult(_s, "arjum_financials", 3, detail=_d))
+        out, n = ajc._financials_one(("WSKT", "BALANCE_SHEET"), "quarterly", date(2026, 11, 26))
+        assert out.status == status and n == 1
+    marks = [p for s, p in cur.sql if "INSERT INTO financial_no_data" in s]
+    assert marks == [("WSKT", "BALANCE_SHEET", "quarterly", "HTTP 404")]            # only the empty answer, with the feed's own words
+
+
+def test_a_remembered_empty_answer_is_not_asked_again_until_it_is_old(monkeypatch):
+    now = datetime.now(WIB)
+    fresh, stale = now.replace(year=now.year) - (now - now) , now
+    from datetime import timedelta
+
+    fresh = now - timedelta(days=ajc.NO_DATA_RETRY_DAYS - 1)
+    stale = now - timedelta(days=ajc.NO_DATA_RETRY_DAYS + 1)
+    cur, _ = _db(monkeypatch, [("FROM price_bars", [("AAAA",), ("BBBB",), ("CCCC",)]),
+                               ("FROM financial_statements", [("CCCC", "INCOME_STATEMENT", now)]),
+                               ("FROM financial_no_data", [("AAAA", "INCOME_STATEMENT", fresh), ("BBBB", "INCOME_STATEMENT", stale),
+                                                           ("CCCC", "INCOME_STATEMENT", fresh)])])
+    got = ajc.pending_financials(cur, types=("INCOME_STATEMENT",))
+    assert got == [("BBBB", "INCOME_STATEMENT")]                                     # AAAA: fresh marker; CCCC: already stored; BBBB: marker too old
+    assert ajc.pending_financials(cur, types=("INCOME_STATEMENT",), tickers=["AAAA"]) == []       # also when the stock is asked for by name
+
+
+def test_the_new_table_is_in_the_schema_and_not_read_by_the_engine():
+    root = Path(__file__).resolve().parents[1]
+    assert "CREATE TABLE IF NOT EXISTS financial_no_data" in (root / "db" / "schema.sql").read_text(encoding="utf-8")
+    frozen = [*root.joinpath("src", "vg", "engine").rglob("*.py"), root / "src" / "vg" / "ruleset.py", root / "src" / "vg" / "outcomes2.py"]
+    assert not [p.name for p in frozen if "financial_no_data" in p.read_text(encoding="utf-8")]

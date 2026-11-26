@@ -37,6 +37,7 @@ CAP_UNTIL = date(2026, 12, 17)        # the plan quota drops from 61,000 to 1,00
 CAP_BEFORE, CAP_AFTER = 1000, 100     # requests a day these commands may add: until / after CAP_UNTIL (owner decision 26 Nov 2026)
 EOD_WINDOW = (dtime(18, 45), dtime(21, 30))
 MAX_ERROR_STREAK = 10
+NO_DATA_RETRY_DAYS = 90               # a stock the feed has no statements for is asked again after this many days (a new listing files later)
 UPDATE_MODES = ("first", "rest", "updates")
 
 
@@ -305,11 +306,17 @@ def pending_financials(cur, *, tickers: list[str] | None = None, types=ac.REPORT
     names = _universe(cur, tickers)
     cur.execute("SELECT ticker, report_type, max(fetched_at) FROM financial_statements WHERE period = %s GROUP BY 1, 2", (period,))
     have = {(t, r): f for t, r, f in cur.fetchall()}
+    cur.execute("SELECT ticker, report_type, checked_at FROM financial_no_data WHERE period = %s", (period,))
+    empty = {(t, r): at for t, r, at in cur.fetchall()}
+    now = datetime.now(WIB).timestamp()
     out = []
-    cutoff = None if refresh_days is None else datetime.now(WIB).timestamp() - refresh_days * 86400
+    cutoff = None if refresh_days is None else now - refresh_days * 86400
     for t in names:
         for rt in types:
             f = have.get((t, rt))
+            marked = empty.get((t, rt))
+            if marked is not None and f is None and marked.timestamp() > now - NO_DATA_RETRY_DAYS * 86400:
+                continue                                   # the feed had nothing for it recently: not asked again yet
             if f is None or (cutoff is not None and f.timestamp() < cutoff):
                 out.append((t, rt))
     return out
@@ -321,6 +328,11 @@ def _financials_one(item: tuple[str, str], period: str, sd: date):
     ticker, rtype = item
     res = ArjumFinancialsSource().fetch(ticker, rtype, period)
     if res.status != "ok":
+        if res.status == "no_data":                        # remember an empty answer (not an error, not a block) so it is not asked again every run
+            with connect() as conn, conn.cursor() as cur:
+                cur.execute("INSERT INTO financial_no_data (ticker, report_type, period, detail) VALUES (%s, %s, %s, %s) "
+                            "ON CONFLICT (ticker, report_type, period) DO UPDATE SET checked_at = now(), detail = EXCLUDED.detail",
+                            (ticker, rtype, period, (res.detail or "empty answer")[:200]))
         return collect.CollectOutcome(sd, res.status, 0, f"{ticker} {rtype}: {res.detail}"), 1
     art = _store(res, sd, f"{ticker}-{rtype}-{period}")
     from psycopg.types.json import Jsonb
