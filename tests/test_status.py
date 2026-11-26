@@ -344,3 +344,17 @@ def test_ksei_lag_reaches_the_report():
     c = _by(st.build_checks(_facts(ksei_lag={"month_end": "2026-03-31", "lag_days": 10})))
     assert c["KSEI lag"].level == st.WARN
     assert "KSEI lag" not in _by(st.build_checks(_facts()))
+
+
+def test_a_saved_quota_reading_is_tagged_with_its_age_and_the_log_now():
+    from datetime import datetime, timezone
+
+    from vg import status
+
+    at = datetime(2026, 11, 26, 12, 1, tzinfo=timezone.utc)
+    saved = {"remaining": 58320, "limit": 61000, "logged_today": 2700}
+    out = status.quota_with_age(saved, at, 10200)
+    assert out == {"remaining": 58320, "limit": 61000, "logged_today": 2700, "as_of": at.isoformat(), "logged_now": 10200}
+    assert saved == {"remaining": 58320, "limit": 61000, "logged_today": 2700}          # the saved dict is not changed
+    assert status.quota_with_age(None, at, 5) is None and status.quota_with_age({}, at, 5) == {}
+    assert status.quota_with_age(saved, None, 5) == saved                              # no timestamp: nothing to say about its age

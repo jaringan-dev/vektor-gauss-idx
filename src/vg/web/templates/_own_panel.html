@@ -52,11 +52,12 @@
       {% set hs = v.holders %}
       <h3 style="font-size:14px;margin:16px 0 4px">Number of shareholders</h3>
       <p class="note">Holders with an investor ID (SID), from the company's own monthly registry report to the exchange. Latest {{ hs.latest.month }}:
-        <b>{{ hs.latest.holders }}</b>{% if hs.latest.change %} (<span class="{{ hs.latest.change_c }}">{{ hs.latest.change }}, {{ hs.latest.change_pct }}</span> on the month before){% endif %}.
+        <b>{{ hs.latest.holders }}</b>{% if hs.latest.change %} (<span class="{{ hs.latest.change_c }}">{{ hs.latest.change }}{% if hs.latest.change_pct %}, {{ hs.latest.change_pct }}{% endif %}</span> on the month before){% endif %}.
         Fewer holders can mean shares gathering in fewer hands; it describes, it does not predict.</p>
       <table aria-label="Number of shareholders by month">
         <thead><tr><th scope="col" style="text-align:left">Month</th><th scope="col">Shareholders</th><th scope="col">Change</th></tr></thead>
         <tbody>{% for r in hs.rows %}<tr><td style="text-align:left">{{ r.month }}</td><td>{{ r.holders }}</td>
-          <td class="{{ r.change_c }}">{% if r.change %}{{ r.change }} ({{ r.change_pct }}){% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
+          <td class="{{ r.change_c }}">{% if r.change %}{{ r.change }}{% if r.change_pct %} ({{ r.change_pct }}){% endif %}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
       </table>
+      {% if hs.skipped %}<p class="note">Left out: {{ hs.skipped|join(', ') }}. The report gave 0 holders for {{ 'that month' if hs.skipped|length == 1 else 'those months' }}, which is a blank or unreadable cell and not a count, so the change is taken against the last month with a real number.</p>{% endif %}
       {% endif %}

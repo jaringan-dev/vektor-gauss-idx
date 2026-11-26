@@ -459,9 +459,13 @@ def holding_view(rows, months: int = HOLDING_MONTHS) -> dict | None:
 def holders_view(rows, today: date | None = None, months: int = HOLDERS_MONTHS) -> dict | None:
     """Number of shareholders (SID holders) per month from the issuer's own monthly registry report (LBRE, free_float_monthly),
     newest first, with the change against the month before. rows: [(month_end, holders_sid)] in any order. A month dated in the
-    future (a misread report month) is left out. Pure. None without data."""
+    future (a misread report month) is left out. A month with 0 holders is not a count (22 such reports on 26 Nov 2026, 19 stocks:
+    a blank or unreadable cell, not a company without shareholders), so it is left out too and listed in `skipped`; the change is then
+    taken against the last month that has a real count, and a change from a base of 0 is never computed. Pure. None without data."""
     today = today or date.today()  # noqa: DTZ011
-    pts = sorted(((d, int(h)) for d, h in rows or [] if h is not None and d <= today), key=lambda r: r[0])
+    dated = sorted(((d, int(h)) for d, h in rows or [] if h is not None and d <= today), key=lambda r: r[0])
+    skipped = [d.strftime("%b %Y") for d, h in dated if h <= 0][::-1]
+    pts = [(d, h) for d, h in dated if h > 0]
     out = []
     for i, (d, h) in enumerate(pts):
         prev = pts[i - 1][1] if i else None
@@ -469,7 +473,7 @@ def holders_view(rows, today: date | None = None, months: int = HOLDERS_MONTHS) 
         out.append({"month": d.strftime("%b %Y"), "holders": f"{h:,}", "change": None if chg is None else f"{chg:+,}",
                     "change_pct": None if not prev else fmt.pct(chg / prev, 1), "change_c": "" if not chg else fmt.signcls(chg)})
     out = out[::-1][:months]
-    return {"rows": out, "latest": out[0]} if out else None
+    return {"rows": out, "latest": out[0], "skipped": skipped} if out else None
 
 
 def _vr(x) -> str:

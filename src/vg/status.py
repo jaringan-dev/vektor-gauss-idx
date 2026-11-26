@@ -430,6 +430,30 @@ def _quota_fact() -> dict | None:
     return {"remaining": num("x-ratelimit-remaining"), "limit": num("x-ratelimit-limit")}
 
 
+def _logged_calls_today(now: datetime) -> int:
+    """Requests the vg commands have logged today (WIB) in feed_call_log (written when a command ends, so a run in progress is not in it yet)."""
+    from zoneinfo import ZoneInfo
+
+    from .db import connect
+
+    day = now.astimezone(ZoneInfo("Asia/Jakarta")).date()
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT coalesce(sum(calls), 0) FROM feed_call_log WHERE day = %s", (day,))
+        return int(cur.fetchone()[0])
+
+
+def quota_with_age(saved_quota: dict | None, as_of: datetime | None, logged_now: int | None) -> dict | None:
+    """The allowance reading saved by the last full `vg status`, tagged with when it was made and what is logged now, so `watch.assess_quota`
+    can say how old it is and estimate what is left. A reading saved before this existed (no `logged_today`) only gets its age. Pure."""
+    if not saved_quota:
+        return saved_quota
+    out = dict(saved_quota)
+    if as_of is not None:
+        out["as_of"] = as_of.isoformat()
+        out["logged_now"] = logged_now
+    return out
+
+
 def _deep_plan() -> dict:
     from . import collect
 
@@ -466,8 +490,11 @@ def gather(now: datetime | None = None, *, full: bool = True) -> dict:
         f["backup"], f["dashboard"] = saved.get("backup"), True          # a page that renders is the dashboard answering
     if full:
         f["quota"] = _try(errors, "feed allowance", _quota_fact)
+        if f["quota"]:                       # the calls the vg commands had logged today at this moment: a later page view subtracts what came after
+            f["quota"] = {**f["quota"], "logged_today": _try(errors, "feed call log", lambda: _logged_calls_today(now))}
     else:
-        f["quota"] = saved.get("quota")
+        f["quota"] = quota_with_age(saved.get("quota"), last_saved[1] if last_saved else None,
+                                    _try(errors, "feed call log", lambda: _logged_calls_today(now)))
     watch_facts = _try(errors, "collector runs", lambda: watch.load(now))
     f["watch"] = [list(t) for t in watch.checks(watch_facts, f["quota"])] if (watch_facts is not None or f["quota"]) else []
     f["app_tree"] = _try(errors, "app folder", _app_tree_fact)

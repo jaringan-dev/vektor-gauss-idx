@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
 
 OK, WARN, BAD = "ok", "warn", "bad"
 
@@ -172,18 +173,44 @@ def assess_recorder(inp: WatchInputs) -> list[tuple[str, str, str]]:
     return [(OK, name, (f"recorded the last {len(judged)} sessions" if len(judged) > 1 else "recorded the last session") + f"; {_d(newest)}: {total:,} trades")]
 
 
-def assess_quota(q: dict | None) -> list[tuple[str, str, str]]:
-    """The data feed's daily call allowance, read from the response headers of one probe call."""
+_WIB = ZoneInfo("Asia/Jakarta")
+
+
+def assess_quota(q: dict | None, *, today: date | None = None) -> list[tuple[str, str, str]]:
+    """The data feed's daily call allowance, read from the response headers of one probe call.
+
+    A reading made by `vg status` is kept and shown again by the dashboard, so it can be hours old (26 Nov 2026: the page said 58,320 left at
+    20:56 while the 19:01 reading was the latest). When `q` carries `as_of` (when the reading was made), `logged_today` (calls the vg commands had
+    logged that day at that moment) and `logged_now`, the estimate subtracts what was logged since and says so; the quota resets at midnight WIB,
+    so a reading from an earlier day is reported as not yet read today. Without `as_of` the text is the plain one (a live probe)."""
     if not q:
         return []
     remaining, limit = q.get("remaining"), q.get("limit")
     if remaining is None and limit is None:
         return [(WARN, "Feed quota", "the feed did not report its allowance")]
+    note = ""
+    as_of = q.get("as_of")
+    if as_of:
+        try:
+            at = datetime.fromisoformat(as_of).astimezone(_WIB)
+        except (TypeError, ValueError):
+            at = None
+        if at is not None:
+            today = today or datetime.now(_WIB).date()
+            if at.date() != today:
+                return [(OK, "Feed quota", f"today's allowance has not been read yet (the last reading, {at.strftime('%d %b')}: "
+                                           f"{'?' if remaining is None else f'{remaining:,}'} calls left)")]
+            delta = None
+            if remaining is not None and q.get("logged_today") is not None and q.get("logged_now") is not None:
+                delta = max(int(q["logged_now"]) - int(q["logged_today"]), 0)
+                remaining = max(remaining - delta, 0)
+            note = f" (read at {at.strftime('%H:%M')}" + (f", minus {delta:,} calls logged since" if delta is not None else "") + ")"
+    about = "about " if note and "minus" in note else ""
     if limit is not None and limit < QUOTA_PLAN_FLOOR:
         return [(WARN, "Feed quota", f"daily limit is only {limit:,} calls ({'' if remaining is None else f'{remaining:,} left; '}the paid plan has ended?) - the nightly collection needs more")]
     if remaining is not None and remaining < QUOTA_LOW:
-        return [(WARN, "Feed quota", f"only {remaining:,} calls left today" + ("" if limit is None else f" of {limit:,}") + " - the next collection may be cut short")]
-    return [(OK, "Feed quota", f"{'?' if remaining is None else f'{remaining:,}'} calls left today" + ("" if limit is None else f" of {limit:,}"))]
+        return [(WARN, "Feed quota", f"only {about}{remaining:,} calls left today" + ("" if limit is None else f" of {limit:,}") + note + " - the next collection may be cut short")]
+    return [(OK, "Feed quota", f"{about}{'?' if remaining is None else f'{remaining:,}'} calls left today" + ("" if limit is None else f" of {limit:,}") + note)]
 
 
 def checks(facts: dict | None, quota: dict | None) -> list[tuple[str, str, str]]:

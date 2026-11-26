@@ -53,3 +53,26 @@ def test_the_panel_renders_both_sections_and_no_longer_says_the_count_is_missing
     html = webapp._TEMPLATES.env.get_template("_own_panel.html").render(v=v)
     assert "Local vs foreign" in html and "Number of shareholders" in html and "-2 (-20.0%)" in html
     assert "not in our data" not in html
+
+
+def test_a_month_with_zero_holders_is_not_a_count_and_never_a_base_for_a_percentage():
+    # SCMA, 26 Nov 2026: April 2026 stored as 0 (a blank cell), May then showed "+32,437 (None)" on the page.
+    rows = [(date(2026, 3, 31), 32884), (date(2026, 4, 30), 0), (date(2026, 5, 31), 32437), (date(2026, 7, 31), 32649)]
+    v = stockmod.holders_view(rows, today=date(2026, 11, 11))
+    assert v["skipped"] == ["Apr 2026"]
+    assert [r["month"] for r in v["rows"]] == ["Jul 2026", "May 2026", "Mar 2026"]
+    may = v["rows"][1]
+    assert may["change"] == "-447" and may["change_pct"] is not None            # against March, the last real count
+    assert all(r["holders"] != "0" for r in v["rows"])
+    assert stockmod.holders_view([(date(2026, 4, 30), 0)], today=date(2026, 11, 11)) is None      # only zeros: nothing to show
+
+
+def test_the_own_panel_never_prints_none_for_a_missing_percentage():
+    from vg.web import app as webapp
+
+    env = webapp._TEMPLATES.env
+    hs = {"latest": {"month": "May 2026", "holders": "32,437", "change": "+5", "change_c": "pos", "change_pct": None},
+          "rows": [{"month": "May 2026", "holders": "32,437", "change": "+5", "change_pct": None, "change_c": "pos"}], "skipped": ["Apr 2026"]}
+    html = env.get_template("_own_panel.html").render(v={"holders": hs, "own_chart": None, "ownership": [], "holding": None, "sector": "x"}, ticker="SCMA")
+    assert "None" not in html and "+5" in html
+    assert "Left out: Apr 2026" in html and "blank or unreadable cell" in html

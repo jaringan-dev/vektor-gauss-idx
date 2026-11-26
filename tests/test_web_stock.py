@@ -725,7 +725,7 @@ def test_stock_page_sections_have_anchors_for_the_on_this_page_bar(client, monke
     monkeypatch.setattr(stockmod, "load", lambda t: _raw())
     t = inline_assets(client.get("/stock/BBCA").text)
     assert '<nav id="toc" class="toc" aria-label="On this page" hidden></nav>' in t       # hidden until the script fills it
-    for sid in ("patterns", "risk", "recent", "historical-edge", "ownership", "filings", "brokers"):
+    for sid in ("patterns", "risk", "last-sessions", "historical-edge", "ownership", "filings", "brokers"):      # was "recent": that id belongs to the sidebar nav
         assert re.search(rf'class="panel[^"]*" id="{sid}"', t), sid
         assert f'"{sid}":' in t, sid                                                          # every anchor has a short label in the bar
     assert t.index('id="toc"') < t.index('id="patterns"')                                    # the bar comes before the sections
@@ -929,3 +929,13 @@ def test_first_visit_after_new_data_shows_the_new_rows(client, monkeypatch):
     assert "(after the run)" in client.get("/stock/BBCA").text           # the very first visit, no second reload
     state["name"] = "Bank Central Asia (not yet run)"                    # same version: the cached page is reused, nothing reloaded
     assert "(after the run)" in client.get("/stock/BBCA").text
+
+
+def test_every_id_on_the_stock_page_is_unique(client, monkeypatch):  # noqa: F811
+    # The Last 10 sessions panel once shared id="recent" with the sidebar's recent-stocks nav (all stock pages, found 26 Nov 2026 on the live site).
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_raw()) if t == "BBCA" else None)
+    html = client.get("/stock/bbca?capital=100&risk_pct=1").text
+    ids = re.findall(r'\sid="([^"]+)"', html)
+    dup = sorted({i for i in ids if ids.count(i) > 1})
+    assert not dup, f"duplicate ids: {dup}"
+    assert 'id="last-sessions"' in html and 'id="recent"' in html            # the panel moved; the sidebar nav keeps its id (base.js reads it)

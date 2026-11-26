@@ -219,3 +219,46 @@ def test_quota_probe_without_a_feed_makes_no_call(monkeypatch):
     feed("", "", monkeypatch)
     monkeypatch.setattr(httpx, "get", lambda *a, **k: pytest.fail("must not call"))
     assert st._quota_fact() is None
+
+
+# ---- how old the allowance reading is (26 Nov 2026: the health page showed the 19:01 reading at 20:56) -----------------------------
+
+def _wib(h, m, day=26):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    return datetime(2026, 11, day, h, m, tzinfo=ZoneInfo("Asia/Jakarta"))
+
+
+def test_a_saved_reading_says_when_it_was_made_and_subtracts_what_was_logged_since():
+    from datetime import date
+
+    q = {"remaining": 58320, "limit": 61000, "logged_today": 2700, "logged_now": 10200, "as_of": _wib(19, 1).isoformat()}
+    level, name, text = watch.assess_quota(q, today=date(2026, 11, 26))[0]
+    assert (level, name) == ("ok", "Feed quota")
+    assert text == "about 50,820 calls left today of 61,000 (read at 19:01, minus 7,500 calls logged since)"
+    # without the log counts only the age is added, and the number is the reading's own
+    only_age = watch.assess_quota({"remaining": 58320, "limit": 61000, "as_of": _wib(19, 1).isoformat()}, today=date(2026, 11, 26))[0][2]
+    assert only_age == "58,320 calls left today of 61,000 (read at 19:01)"
+
+
+def test_the_estimate_is_what_decides_a_warning_not_the_old_reading():
+    from datetime import date
+
+    q = {"remaining": 5000, "limit": 61000, "logged_today": 100, "logged_now": 4500, "as_of": _wib(19, 1).isoformat()}      # 5,000 at 19:01, 4,400 logged since
+    level, _n, text = watch.assess_quota(q, today=date(2026, 11, 26))[0]
+    assert level == "warn" and "only about 600 calls left" in text and "minus 4,400" in text
+    over = watch.assess_quota({**q, "logged_now": 9000}, today=date(2026, 11, 26))[0][2]
+    assert "only about 0 calls left" in over                                   # never negative
+
+
+def test_a_reading_from_an_earlier_day_is_not_shown_as_todays_allowance():
+    from datetime import date
+
+    q = {"remaining": 300, "limit": 61000, "logged_today": 1, "logged_now": 2, "as_of": _wib(19, 1, day=25).isoformat()}      # yesterday's low number
+    level, _n, text = watch.assess_quota(q, today=date(2026, 11, 26))[0]
+    assert level == "ok" and "has not been read yet" in text and "25 Nov" in text and "300" in text
+
+
+def test_an_unreadable_timestamp_falls_back_to_the_plain_text():
+    assert watch.assess_quota({"remaining": 5583, "limit": 41000, "as_of": "yesterday-ish"}) == [("ok", "Feed quota", "5,583 calls left today of 41,000")]
