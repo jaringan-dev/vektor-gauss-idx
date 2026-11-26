@@ -22,14 +22,18 @@ STATEMENT_TITLE = {"INCOME_STATEMENT": "Income statement", "BALANCE_SHEET": "Bal
 ACTION_WORD = {"buy": "Bought", "sell": "Sold", "cross": "Cross"}
 
 # Accounts picked for the short table: (label, statement, regex on the account's OWN name, matched whole). The first account that matches in a period
-# is used; no match shows a dash, never a guess (a loose pattern would pick 'net profit per share' for 'net profit'). The names are guesses at the feed's
-# Indonesian snake_case account names until the first real statements are stored (plan step 0: read them for a bank, a manufacturer and an insurer).
+# is used; no match shows a dash, never a guess (a loose pattern would pick 'profit per share' for 'profit'). The names were read from real statements on
+# 26 Nov 2026 (step 0 of the plan: BBCA bank, TLKM non-bank, BFIN finance company, newest period Q3 2026): all three use `aset`, `ekuitas`, `laba_rugi`
+# and `arus_kas_bersih_yang_diperoleh_dari_digunakan_untuk_aktivitas_operasi`; only TLKM has a single revenue line (a bank or a finance company reports
+# several kinds of income, so it shows a dash there). Other sectors (insurers, property, mining) are not checked yet.
 HEADLINE = (
-    ("Revenue", "INCOME_STATEMENT", re.compile(r"^(pendapatan_usaha|penjualan_bersih|penjualan|pendapatan_bersih|jumlah_pendapatan|total_pendapatan|pendapatan_bunga_bersih)$")),
-    ("Net profit", "INCOME_STATEMENT", re.compile(r"^(laba_bersih|laba_rugi_bersih|laba_periode_berjalan|laba_tahun_berjalan|jumlah_laba_periode_berjalan)$")),
-    ("Total assets", "BALANCE_SHEET", re.compile(r"^(total_aset|jumlah_aset|total_aktiva|jumlah_aktiva)$")),
-    ("Total equity", "BALANCE_SHEET", re.compile(r"^(total_ekuitas|jumlah_ekuitas)$")),
-    ("Operating cash flow", "CASH_FLOW_REPORT", re.compile(r"^(kas_bersih_(yang_)?(diperoleh_dari|digunakan_untuk|dari|untuk)_aktivitas_operasi|arus_kas_bersih_dari_aktivitas_operasi)$")),
+    ("Revenue", "INCOME_STATEMENT", re.compile(r"^(penjualan_dan_pendapatan_usaha|pendapatan_usaha|penjualan_bersih|penjualan)$")),
+    ("Profit for the period", "INCOME_STATEMENT", re.compile(r"^laba_rugi$")),
+    ("Profit to parent owners", "INCOME_STATEMENT", re.compile(r"^laba_rugi_yang_dapat_diatribusikan_ke_entitas_induk$")),
+    ("Total assets", "BALANCE_SHEET", re.compile(r"^aset$")),
+    ("Total liabilities", "BALANCE_SHEET", re.compile(r"^liabilitas$")),
+    ("Total equity", "BALANCE_SHEET", re.compile(r"^ekuitas$")),
+    ("Operating cash flow", "CASH_FLOW_REPORT", re.compile(r"^arus_kas_bersih_yang_diperoleh_dari_digunakan_untuk_aktivitas_operasi$")),
 )
 
 

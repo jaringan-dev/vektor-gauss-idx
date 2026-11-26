@@ -18,9 +18,9 @@ from vg.web.narrative import FORBIDDEN  # noqa: E402
 
 from .test_web_stock import _raw, _with_zones, client  # noqa: E402,F401  (the page tests' own minimal stock and app client)
 
-STMT_Q1 = {"pendapatan_dan_beban_operasional": {"pendapatan_bunga": 24592248000000, "beban_bunga": -7829473000000}, "laba_bersih": 12100000000000, "note": "x"}
-STMT_Q4 = {"pendapatan_dan_beban_operasional": {"pendapatan_bunga": 23000000000000}, "laba_bersih": -5000000}
-BAL_Q1 = {"aset": {"total_aset": 1_500_000_000_000_000}, "ekuitas": {"total_ekuitas": 350_000_000_000_000}}
+STMT_Q1 = {"pendapatan_dan_beban_operasional": {"pendapatan_bunga": 24592248000000, "beban_bunga": -7829473000000}, "laba_rugi": 12100000000000, "note": "x"}
+STMT_Q4 = {"pendapatan_dan_beban_operasional": {"pendapatan_bunga": 23000000000000}, "laba_rugi": -5000000}
+BAL_Q1 = {"aset": {"aset": 1_500_000_000_000_000}, "liabilitas_dan_ekuitas": {"ekuitas": {"ekuitas": 350_000_000_000_000}}}
 STAMP = datetime(2026, 11, 20, 9, 0)
 
 
@@ -37,7 +37,7 @@ def test_rupiah_uses_the_unit_a_reader_expects():
 def test_accounts_are_flattened_in_order_and_non_numbers_are_dropped():
     flat = company.flatten(STMT_Q1)
     assert [(p, n) for p, n, _v in flat] == [("pendapatan_dan_beban_operasional / pendapatan_bunga", "pendapatan_bunga"),
-                                              ("pendapatan_dan_beban_operasional / beban_bunga", "beban_bunga"), ("laba_bersih", "laba_bersih")]
+                                              ("pendapatan_dan_beban_operasional / beban_bunga", "beban_bunga"), ("laba_rugi", "laba_rugi")]
     assert company.pretty("pendapatan_dan_beban_operasional / beban_bunga") == "Pendapatan dan beban operasional / beban bunga"
 
 
@@ -45,10 +45,15 @@ def test_the_short_table_picks_an_account_only_when_its_own_name_matches_whole()
     v = company.financials_view(fin_rows())
     assert v["periods"] == ["Q1 2026", "Q4 2025"]
     by = {r["label"]: r for r in v["short"]}
-    assert by["Net profit"]["cells"] == ["12.10T", "-5M"] and by["Net profit"]["negative"] == [False, True]
+    assert by["Profit for the period"]["cells"] == ["12.10T", "-5M"] and by["Profit for the period"]["negative"] == [False, True]
     assert by["Total assets"]["cells"] == ["1,500.00T", "—"] and by["Total equity"]["cells"] == ["350.00T", "—"]
     assert "Revenue" not in by and "Operating cash flow" not in by                      # not in the data: no row, never a guess
-    assert company.pick_account([("x / laba_bersih_per_saham", "laba_bersih_per_saham", 12.0)], company.HEADLINE[1][2]) is None
+    # the account names read from real statements (BBCA, TLKM, BFIN, Q3 2026) and the one that must NOT be taken for them
+    pats = {label: pat for label, _st, pat in company.HEADLINE}
+    assert pats["Operating cash flow"].match("arus_kas_bersih_yang_diperoleh_dari_digunakan_untuk_aktivitas_operasi")
+    assert pats["Revenue"].match("penjualan_dan_pendapatan_usaha") and not pats["Revenue"].match("pendapatan_lainnya")
+    assert not pats["Profit for the period"].match("laba_rugi_per_saham_dasar_dari_operasi_yang_dilanjutkan")
+    assert not pats["Profit for the period"].match("laba_rugi_komprehensif") and not pats["Total assets"].match("aset_lancar")
 
 
 def test_the_full_statements_show_the_newest_period_of_each_type_with_every_numeric_account():
