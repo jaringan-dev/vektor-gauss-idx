@@ -128,10 +128,11 @@ def parse_insiders(raw: bytes, ticker: str) -> tuple[list[dict], dict]:
     strings with thousands commas and signs; units of the percentage fields are the feed's (not converted)."""
     doc = json.loads(raw)
     ticker = _code(doc.get("stock_code")) or ticker.upper()
-    rows = []
+    rows, dropped = [], 0
     for it in doc.get("items") or []:
         d, name = _date(it.get("date")), (it.get("name") or "").strip()
         if d is None or not name:
+            dropped += 1                                    # no usable date or name: counted, so an unreadable page is not mistaken for an empty one
             continue
         rows.append({
             "ticker": ticker, "trade_date": d, "name": name, "action_type": (it.get("action_type") or "").strip().lower() or None,
@@ -142,7 +143,7 @@ def parse_insiders(raw: bytes, ticker: str) -> tuple[list[dict], dict]:
             "broker_code": (it.get("broker_code") or "").strip() or None, "badges": [str(b) for b in (it.get("badges") or [])],
             "row_hash": insider_row_hash(ticker, it)})
     meta = {"ticker": ticker, "total": _int(doc.get("total")), "page": _int(doc.get("page")), "page_size": _int(doc.get("page_size")),
-            "total_pages": _int(doc.get("total_pages"))}
+            "total_pages": _int(doc.get("total_pages")), "dropped": dropped}
     return rows, meta
 
 

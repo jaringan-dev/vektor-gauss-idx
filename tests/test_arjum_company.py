@@ -456,3 +456,143 @@ def test_the_new_table_is_in_the_schema_and_not_read_by_the_engine():
     assert "CREATE TABLE IF NOT EXISTS financial_no_data" in (root / "db" / "schema.sql").read_text(encoding="utf-8")
     frozen = [*root.joinpath("src", "vg", "engine").rglob("*.py"), root / "src" / "vg" / "ruleset.py", root / "src" / "vg" / "outcomes2.py"]
     assert not [p.name for p in frozen if "financial_no_data" in p.read_text(encoding="utf-8")]
+
+
+# ---- insider visits: a page without readable rows is skipped, and one visit reads a stock page after page ----------------------------
+
+def _page_result(ticker, page, total_pages, *, items=2, unreadable=False, status=None):
+    """What the feed would answer for one page, parsed by the real parser (so `dropped` and the row hashes are the real ones)."""
+    if status:
+        return ac.ArjumResult(status, "arjum_insiders", 3, detail="HTTP 500" if status == "error" else "")
+    its = [{"name": "" if unreadable else f"P{page}-{i}", "date": f"2026-01-{i + 1:02d}", "action_type": "buy", "changes_value": f"+{page}{i}",
+            "current_value": "10", "price_formatted": "100"} for i in range(items)]
+    raw = _j({"stock_code": ticker, "total": total_pages * items, "page": page, "page_size": items, "total_pages": total_pages, "items": its})
+    rows, meta = ac.parse_insiders(raw, ticker)
+    return ac.ArjumResult("ok" if rows else "no_data", "arjum_insiders", 3, raw_bytes=raw, rows=rows, meta=meta)
+
+
+class _StateCur:
+    """A cursor that keeps insider_fetch_state like the database does, so what a visit leaves behind can be asserted."""
+
+    def __init__(self, state=None):
+        self.state, self.inserted, self._rows = state if state is not None else {}, [], []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def cursor(self):
+        return self
+
+    def execute(self, sql, params=None):
+        self._rows = []
+        if sql.startswith("UPDATE insider_fetch_state"):
+            page, _p, ticker = params
+            st = self.state[ticker]
+            st["pages_done"] = max(st["pages_done"], page)
+            st["complete"] = st["pages_done"] >= st["total_pages"]
+            self._rows = [(st["total_pages"], st["complete"])]
+        elif sql.startswith("INSERT INTO insider_fetch_state") and "VALUES (%s, %s, %s, %s, %s)" in sql:
+            ticker, total, total_pages, page, complete = params
+            st = self.state.setdefault(ticker, {"total_pages": total_pages, "pages_done": 0, "complete": False})
+            st.update(total_pages=total_pages, complete=complete, pages_done=max(st["pages_done"], page))
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self):
+        return []
+
+
+def _visit_env(monkeypatch, pages, *, state=None):
+    """pages: {(ticker, page): ArjumResult}. Returns (the recording cursor, the list of pages requested, the rows stored)."""
+    import vg.db
+
+    cur = _StateCur(state)
+    stored, asked = [], []
+    monkeypatch.setattr(vg.db, "connect", lambda: cur)
+    monkeypatch.setattr(vg.db, "upsert_many", lambda c, table, cols, rows, **k: (stored.extend(rows), len(rows))[1])
+    monkeypatch.setattr(ac.ArjumInsidersSource, "fetch", lambda self, t, page=1, limit=15: (asked.append((t, page)), pages[(t, page)])[1])
+    return cur, asked, stored
+
+
+def test_the_parser_counts_the_items_it_could_not_use():
+    rows, meta = ac.parse_insiders(_j({"stock_code": "BAYU", "total": 3, "page": 4, "total_pages": 14,
+                                       "items": [{"name": "", "date": "2026-01-01"}, {"name": "X", "date": "soon"}, {"name": "OK", "date": "2026-01-02"}]}), "BAYU")
+    assert len(rows) == 1 and meta["dropped"] == 2 and meta["total_pages"] == 14
+
+
+def test_one_visit_reads_a_stock_page_after_page_until_it_is_complete(monkeypatch, archive):
+    pages = {("AAAA", p): _page_result("AAAA", p, 5) for p in range(1, 6)}
+    cur, asked, stored = _visit_env(monkeypatch, pages, state={"AAAA": {"total_pages": 5, "pages_done": 1, "complete": False}})
+    out, n = ajc._insiders_one(("AAAA", 2), "rest", date(2026, 11, 26), budget_left=100)
+    assert asked == [("AAAA", 2), ("AAAA", 3), ("AAAA", 4), ("AAAA", 5)] and n == 4
+    assert out.status == "ok" and out.rows == 8 and len(stored) == 8 and "4 requests" in out.detail
+    assert cur.state["AAAA"] == {"total_pages": 5, "pages_done": 5, "complete": True}
+
+
+def test_a_visit_stops_at_the_budget_and_leaves_the_counter_where_it_got_to(monkeypatch, archive):
+    pages = {("AAAA", p): _page_result("AAAA", p, 9) for p in range(1, 10)}
+    cur, asked, _ = _visit_env(monkeypatch, pages, state={"AAAA": {"total_pages": 9, "pages_done": 1, "complete": False}})
+    out, n = ajc._insiders_one(("AAAA", 2), "rest", date(2026, 11, 26), budget_left=3)
+    assert asked == [("AAAA", 2), ("AAAA", 3), ("AAAA", 4)] and n == 3
+    assert cur.state["AAAA"]["pages_done"] == 4 and cur.state["AAAA"]["complete"] is False          # the next run starts at page 5
+
+
+def test_a_page_without_readable_rows_is_skipped_and_the_visit_goes_on(monkeypatch, archive):
+    # BAYU, 26 Nov 2026: page 4 of 14 had no usable rows; the old code asked for it again on every pass and never moved to page 5.
+    pages = {("BAYU", p): _page_result("BAYU", p, 6, unreadable=(p == 4)) for p in range(1, 7)}
+    cur, asked, stored = _visit_env(monkeypatch, pages, state={"BAYU": {"total_pages": 6, "pages_done": 3, "complete": False}})
+    out, n = ajc._insiders_one(("BAYU", 4), "rest", date(2026, 11, 26), budget_left=100)
+    assert asked == [("BAYU", 4), ("BAYU", 5), ("BAYU", 6)] and n == 3
+    assert cur.state["BAYU"] == {"total_pages": 6, "pages_done": 6, "complete": True}                # it moved past page 4
+    assert out.rows == 4 and "1 page(s) skipped" in out.detail                                       # pages 5 and 6 stored, page 4 only reported
+    assert archive and any(stem.endswith("BAYU-p4") for _s, _d, stem, _r in archive)                 # its raw answer is kept
+
+
+def test_a_skipped_single_page_reports_why_and_advances_the_counter(monkeypatch, archive):
+    pages = {("BAYU", 4): _page_result("BAYU", 4, 14, unreadable=True)}
+    cur, asked, _ = _visit_env(monkeypatch, pages, state={"BAYU": {"total_pages": 14, "pages_done": 3, "complete": False}})
+    out, n = ajc._insiders_one(("BAYU", 4), "first", date(2026, 11, 26))              # not a 'rest' visit: one page, no continuation
+    assert n == 1 and asked == [("BAYU", 4)] and out.status == "no_data"
+    assert "2 item(s) without a date or name" in out.detail and "skipped" in out.detail
+    assert cur.state["BAYU"]["pages_done"] == 4
+
+
+def test_an_error_inside_a_visit_stops_it_and_keeps_the_pages_already_read(monkeypatch, archive):
+    pages = {("AAAA", 2): _page_result("AAAA", 2, 5), ("AAAA", 3): _page_result("AAAA", 3, 5, status="error")}
+    cur, asked, _ = _visit_env(monkeypatch, pages, state={"AAAA": {"total_pages": 5, "pages_done": 1, "complete": False}})
+    out, n = ajc._insiders_one(("AAAA", 2), "rest", date(2026, 11, 26), budget_left=100)
+    assert asked == [("AAAA", 2), ("AAAA", 3)] and n == 2 and out.status == "error" and out.rows == 2 and "stopped" in out.detail
+    assert cur.state["AAAA"]["pages_done"] == 2                                                      # page 3 is asked again next time
+
+
+def test_a_first_page_with_only_unreadable_items_is_not_remembered_as_empty(monkeypatch, archive):
+    pages = {("ZZZZ", 1): _page_result("ZZZZ", 1, 1, unreadable=True)}
+    cur, _a, _s = _visit_env(monkeypatch, pages)
+    out, n = ajc._insiders_one(("ZZZZ", 1), "first", date(2026, 11, 26))
+    assert out.status == "no_data" and "without a date or name" in out.detail and n == 1
+    assert "ZZZZ" not in cur.state                                                                   # no 'complete, 0 rows' marker: it stays visible as never read
+
+
+def test_the_first_and_updates_modes_still_read_exactly_one_page(monkeypatch, archive):
+    pages = {("AAAA", 1): _page_result("AAAA", 1, 5)}
+    for mode in ("first", "updates"):
+        cur, asked, _ = _visit_env(monkeypatch, pages)
+        out, n = ajc._insiders_one(("AAAA", 1), mode, date(2026, 11, 26), budget_left=100)
+        assert asked == [("AAAA", 1)] and n == 1
+
+
+def test_a_whole_rest_run_never_spends_more_than_its_budget_across_stocks(monkeypatch, archive):
+    monkeypatch.delenv("VG_COMPANY_DAILY_CAP", raising=False)
+    pages = {(t, p): _page_result(t, p, 6) for t in ("AAAA", "BBBB") for p in range(1, 7)}
+    state = {"AAAA": {"total_pages": 6, "pages_done": 1, "complete": False}, "BBBB": {"total_pages": 6, "pages_done": 1, "complete": False}}
+    cur, asked, _ = _visit_env(monkeypatch, pages, state=state)
+    monkeypatch.setattr(ajc, "pending_insiders", lambda c, mode, **k: [("AAAA", 2), ("BBBB", 2)])
+    monkeypatch.setattr(ajc, "budget_for", lambda requested, day=None: requested)
+    monkeypatch.setattr(ajc, "_run_log", lambda *a, **k: None)
+    run = ajc.collect_insiders("rest", budget=7, pause=0)
+    assert run.calls == 7 and len(asked) == 7                                                        # 5 pages of AAAA, then 2 of BBBB: cut at the budget
+    assert state["AAAA"]["complete"] is True and state["BBBB"]["pages_done"] == 3 and run.stopped == "budget"

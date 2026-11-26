@@ -392,21 +392,47 @@ def pending_insiders(cur, mode: str, *, tickers: list[str] | None = None, since_
     return [(t, 1) for t in names if t in filed and t in state and state[t][2]]
 
 
-def _insiders_one(item: tuple[str, int], mode: str, sd: date):
+_STATE_UPSERT = ("INSERT INTO insider_fetch_state (ticker, total, total_pages, pages_done, complete) VALUES (%s, %s, %s, %s, %s) "
+                 "ON CONFLICT (ticker) DO UPDATE SET total = EXCLUDED.total, total_pages = EXCLUDED.total_pages, "
+                 "pages_done = GREATEST(insider_fetch_state.pages_done, EXCLUDED.pages_done), complete = EXCLUDED.complete, updated_at = now()")
+_STATE_SKIP = ("UPDATE insider_fetch_state SET pages_done = GREATEST(pages_done, %s), complete = (GREATEST(pages_done, %s) >= total_pages), "
+               "updated_at = now() WHERE ticker = %s RETURNING total_pages, complete")
+
+
+def _insiders_page(item: tuple[str, int], mode: str, sd: date):
+    """One page of one stock -> (outcome, requests made, more). `more` = the stock has a next page that a 'rest' visit should read now.
+
+    A page the feed answers with no readable rows (26 Nov 2026: BAYU page 4, asked again on every one of 110 passes and never moving on)
+    is SKIPPED: its raw answer is kept, the stock's page counter moves past it and the outcome says so, instead of leaving the page pending forever."""
     from .db import connect, upsert_many
 
     ticker, page = item
     res = ArjumInsidersSource().fetch(ticker, page)
+    meta = res.meta or {}
+    dropped = meta.get("dropped") or 0
     if res.status == "no_data" and page == 1:
+        if dropped:                                        # items came but none was usable: not 'no insider rows', so nothing is remembered and it shows
+            _store(res, sd, f"{ticker}-p{page}")
+            return collect.CollectOutcome(sd, "no_data", 0, f"{ticker} p1: {dropped} item(s) without a date or name, not stored"), 1, False
         # a stock with no insider rows: remember it, so it is not asked again as 'never read'
         with connect() as conn, conn.cursor() as cur:
             cur.execute("INSERT INTO insider_fetch_state (ticker, total, total_pages, pages_done, complete) VALUES (%s, 0, 0, 1, true) "
                         "ON CONFLICT (ticker) DO UPDATE SET total = 0, total_pages = 0, pages_done = 1, complete = true, updated_at = now()", (ticker,))
-        return collect.CollectOutcome(sd, "no_data", 0, f"{ticker}: no insider rows"), 1
+        return collect.CollectOutcome(sd, "no_data", 0, f"{ticker}: no insider rows"), 1, False
+    if res.status == "no_data":                            # a later page without readable rows: skip it and go on
+        art = _store(res, sd, f"{ticker}-p{page}")
+        with connect() as conn, conn.cursor() as cur:
+            if art:
+                artifacts.record(cur, res.source, sd, *art)
+            cur.execute(_STATE_SKIP, (page, page, ticker))
+            got = cur.fetchone()
+        total_pages, complete = (got[0] or 0, bool(got[1])) if got else (0, True)
+        why = f"{dropped} item(s) without a date or name" if dropped else (res.detail or "empty answer")
+        return (collect.CollectOutcome(sd, "no_data", 0, f"{ticker} p{page}/{total_pages}: no readable rows ({why}), skipped"), 1,
+                mode == "rest" and not complete and page < total_pages)
     if res.status != "ok":
-        return collect.CollectOutcome(sd, res.status, 0, f"{ticker} p{page}: {res.detail}"), 1
+        return collect.CollectOutcome(sd, res.status, 0, f"{ticker} p{page}: {res.detail}"), 1, False
     art = _store(res, sd, f"{ticker}-p{page}")
-    meta = res.meta or {}
     total_pages = meta.get("total_pages") or 1
     rows = res.rows
     with connect() as conn, conn.cursor() as cur:
@@ -427,11 +453,31 @@ def _insiders_one(item: tuple[str, int], mode: str, sd: date):
                         "complete = CASE WHEN %s THEN false ELSE insider_fetch_state.complete END, updated_at = now()",
                         (ticker, meta.get("total"), total_pages, not more, more, more))
         else:
-            cur.execute("INSERT INTO insider_fetch_state (ticker, total, total_pages, pages_done, complete) VALUES (%s, %s, %s, %s, %s) "
-                        "ON CONFLICT (ticker) DO UPDATE SET total = EXCLUDED.total, total_pages = EXCLUDED.total_pages, "
-                        "pages_done = GREATEST(insider_fetch_state.pages_done, EXCLUDED.pages_done), complete = EXCLUDED.complete, updated_at = now()",
-                        (ticker, meta.get("total"), total_pages, page, page >= total_pages))
-    return collect.CollectOutcome(sd, "ok", len(new), f"{ticker} p{page}/{total_pages}: {len(new)} new of {len(rows)}"), 1
+            cur.execute(_STATE_UPSERT, (ticker, meta.get("total"), total_pages, page, page >= total_pages))
+    return collect.CollectOutcome(sd, "ok", len(new), f"{ticker} p{page}/{total_pages}: {len(new)} new of {len(rows)}"), 1, mode == "rest" and page < total_pages
+
+
+def _insiders_one(item: tuple[str, int], mode: str, sd: date, budget_left: int = 1, pause: float = 0.0):
+    """One visit to a stock. In 'rest' mode the visit goes on page after page until the stock is complete, an error or a block, or `budget_left`
+    requests are used (before 26 Nov 2026 a pass read ONE page per stock, so CYBR with 170 pages needed 170 passes). Returns (outcome, requests made)."""
+    ticker, page = item
+    first, made, rows, skipped = page, 0, 0, 0
+    while True:
+        out, n, more = _insiders_page((ticker, page), mode, sd)
+        made, rows = made + n, rows + out.rows
+        if out.status == "no_data" and page > 1:
+            skipped += 1
+        if not more or made >= max(budget_left, 1):
+            break
+        page += 1
+        if pause:
+            time.sleep(pause)
+    if made == 1:
+        return out, 1                                      # a single page reads exactly as before
+    detail = f"{ticker} p{first}-p{page}: {made} requests, {rows} new rows" + (f", {skipped} page(s) skipped" if skipped else "")
+    if out.status not in ("ok", "no_data"):
+        detail += f"; stopped: {out.detail}"
+    return collect.CollectOutcome(sd, out.status, rows, detail), made
 
 
 def collect_insiders(mode: str = "first", *, tickers: list[str] | None = None, since_days: int = 14, budget: int | None = None,
@@ -446,7 +492,16 @@ def collect_insiders(mode: str = "first", *, tickers: list[str] | None = None, s
         return run
     allowed = budget_for(budget, day=sd)
     pause = CONFIG.feed_delay_seconds if pause is None else pause
-    r = _loop(todo, lambda it: _insiders_one(it, mode, sd), budget=allowed, pause=pause)
+    used = [0]                                             # requests spent so far: a long visit to one stock must not run past the budget
+
+    def visit(item):
+        out, n = _insiders_one(item, mode, sd, budget_left=allowed - used[0], pause=pause)
+        used[0] += n
+        return out, n
+
+    r = _loop(todo, visit, budget=allowed, pause=pause)
+    if r.stopped is None and used[0] >= allowed:           # the budget ran out inside the last visit: say so, a stock may be half read
+        r.stopped = "budget"
     r.pending = len(todo)
     _run_log("collect_insiders", sd, r, note=f"mode {mode}; {len(todo)} pending before the run")
     return r
