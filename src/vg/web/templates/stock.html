@@ -113,6 +113,13 @@
           {% set ex = v.execution %}{% set own_row = (ex.rows|selectattr('own')|first) if ex and ex.rows else none %}{% set first_row = ex.rows[0] if ex and ex.rows else none %}
           <dl class="kv">
             <div><dt>Sector</dt><dd>{{ v.sector or '—' }}</dd></div>
+            {% set co = v.company.profile %}{% if co %}
+            {% if co.classification %}<div><dt>Classification <span class="note">({{ co.profile_on }})</span></dt><dd>{{ co.classification|join(' › ') }}</dd></div>{% endif %}
+            {% if co.board or co.status %}<div><dt>Listing</dt><dd>{{ co.board or '—' }}{% if co.status %} · {{ co.status }}{% endif %}</dd></div>{% endif %}
+            {% if co.mcap %}<div><dt>Market cap <span class="note">({{ co.mcap.day }}, data feed)</span></dt><dd>Rp{{ co.mcap.market_cap }}</dd></div>
+            <div><dt>Shares listed</dt><dd>{{ co.mcap.shares }}</dd></div>
+            <div><dt>Turnover ratio</dt><dd>{{ co.mcap.turnover }}</dd></div>{% endif %}
+            {% endif %}
             <div><dt title="High Shareholding Concentration: the official IDX/KSEI list of stocks a few holders own nearly all of">HSC list</dt><dd>{% if hsc_info(ticker) %}on the list since {{ hsc_info(ticker).since_text }}{% else %}not listed{% endif %}</dd></div>
             <div><dt>Traded value, {{ v.latest }}</dt><dd>{{ ex.day_value if ex else '—' }}</dd></div>
             <div><dt>Median value ({{ ex.n_value_days if ex else 0 }} sessions)</dt><dd>{{ ex.median_value if ex else '—' }}</dd></div>
@@ -538,6 +545,59 @@
       <p class="note">Broker data is not available for this stock. Per-broker coverage is limited to about 200 liquid stocks.</p>
       {% endif %}
     </details>
+
+    {#- Financial statements and insider transactions from the arjum data feed (company.py): descriptions of what was reported, not signals. -#}
+    {% set fn = v.company.financials %}
+    {% if fn %}
+    <details class="panel fold" id="financials">
+      <summary><h2>Financial statements <span class="note">quarterly · {{ fn.types|join(', ') }} · stored {{ fn.stored or '—' }}</span></h2></summary>
+      <p class="note">What the company reported, as the data feed gives it. Amounts are rupiah (T = trillion, B = billion, M = million). Account names differ by
+        sector, so the short table shows only the accounts this page can recognise; the full newest statements are below it. A description of past results, not a forecast.</p>
+      {% if fn.short %}
+      <div class="table-scroll" role="region" aria-label="Key accounts by quarter, scrolls inside this box" tabindex="0">
+      <table aria-label="Key accounts by quarter">
+        <thead><tr><th scope="col" style="text-align:left">Account</th>{% for p in fn.periods %}<th scope="col">{{ p }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for r in fn.short %}
+          <tr><td style="text-align:left">{{ r.label }}</td>{% for c in r.cells %}<td class="{{ 'neg' if r.negative[loop.index0] else '' }}">{{ c }}</td>{% endfor %}</tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}<p class="note">No account in these statements matched the short table; the full statements are below.</p>{% endif %}
+      {% for st in fn.full %}
+      <details class="subfold">
+        <summary>{{ st.title }}, {{ st.period }} <span class="note">{{ st.n }} accounts</span></summary>
+        <div class="table-scroll" role="region" aria-label="{{ st.title }}, {{ st.period }}, scrolls inside this box" tabindex="0">
+        <table aria-label="{{ st.title }}, {{ st.period }}">
+          <thead><tr><th scope="col" style="text-align:left">Account</th><th scope="col">Rupiah</th></tr></thead>
+          <tbody>{% for a in st.accounts %}<tr><td style="text-align:left">{{ a.name }}</td><td class="{{ 'neg' if a.negative else '' }}">{{ a.value }}</td></tr>{% endfor %}</tbody>
+        </table>
+        </div>
+      </details>
+      {% endfor %}
+    </details>
+    {% endif %}
+
+    {% set ins = v.company.insiders %}
+    {% if ins %}
+    <details class="panel fold" id="insider-feed">
+      <summary><h2>Insider transactions <span class="note">data feed · {{ ins.shown }}{% if ins.total > ins.shown %} of {{ ins.total }}{% endif %} newest</span></h2></summary>
+      <p class="note">Share transactions reported by directors and commissioners, newest first. Holding after the transaction and the percentage are shown in the
+        feed's own units. This is a record of what insiders did, not a signal: no test here has shown that it precedes a price move
+        <span class="badge probation">Not tested</span>.</p>
+      <div class="table-scroll" role="region" aria-label="Insider transactions, scrolls inside this box" tabindex="0">
+      <table aria-label="Insider transactions">
+        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Who</th><th scope="col" style="text-align:left">Role</th>
+          <th scope="col" style="text-align:left">Action</th><th scope="col">Shares changed</th><th scope="col">Holding after</th><th scope="col">Percent after</th>
+          <th scope="col">Price</th><th scope="col" style="text-align:left">Broker</th></tr></thead>
+        <tbody>{% for r in ins.rows %}
+          <tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ r.name }}</td><td style="text-align:left">{{ r.role }}</td>
+            <td style="text-align:left">{{ r.action }}</td><td class="{{ r.change_c }}">{{ r.change }}</td><td>{{ r.after }}</td><td>{{ r.after_pct }}</td>
+            <td>{{ r.price }}</td><td style="text-align:left">{{ r.broker }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </details>
+    {% endif %}
 
     {#- Shareholders above 1% (holders1pct.py): KSEI's monthly list, published by IDX. A description of who holds the stock, not a signal. -#}
     {% if v.holders1 %}{% set h1 = v.holders1 %}

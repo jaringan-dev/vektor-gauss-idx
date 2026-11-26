@@ -81,6 +81,42 @@
       <p class="note">No stock qualifies for this ranking on this session.</p>
       {% endif %}
     </div>
+    {% if feed_error %}<p class="note" role="status">The data-feed block could not be read: {{ feed_error }}</p>{% endif %}
+    {% if v.feed %}{% set fd = v.feed %}
+    {#- The arjum data feed's own tables (vg collect-market-cap / collect-movers / collect-screener): descriptions of the day, not signals. -#}
+    <section class="panel" id="feed-data">
+      <h2>From the data feed</h2>
+      <p class="note">The feed's own end-of-day answers, stored as received and dated separately from the ranking above. They can differ a little from it
+        (another cut-off for the board and for the liquid line). Nothing here is a signal or a score.</p>
+      {% if fd.lists %}
+      <h3 class="subhead">Rankings of {{ fd.movers_day }}</h3>
+      <div class="grid kpis">
+        {% for lst in fd.lists %}
+        <div class="kpi"><div class="k">{{ lst.title }}</div>
+          <div class="s">{% for r in lst.rows %}<div>{{ ticker(r.ticker) }} <span class="{{ r.chg.c }}">{{ r.chg.t }}</span> · {{ r.value }}</div>{% endfor %}</div></div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% if fd.mcap %}
+      <h3 class="subhead">Largest by market cap, {{ fd.mcap_day }} <span class="note">{{ fd.mcap_total }} stocks on file</span></h3>
+      <div class="table-scroll" role="region" aria-label="Largest stocks by market cap, scrolls inside this box" tabindex="0">
+      <table aria-label="Largest stocks by market cap">
+        <thead><tr><th scope="col">#</th><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Name</th><th scope="col">Close</th>
+          <th scope="col">Market cap</th><th scope="col">Shares listed</th><th scope="col">Turnover</th></tr></thead>
+        <tbody>{% for r in fd.mcap %}
+          <tr><td>{{ r.rank }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.name }}</td><td>{{ r.close }}</td>
+            <td>{{ r.market_cap }}</td><td>{{ r.shares }}</td><td>{{ r.turn }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% endif %}
+      {% if fd.screener %}
+      <h3 class="subhead">The feed's screener list, {{ fd.screener_day }} <span class="badge probation">Not tested</span></h3>
+      <p class="note">Codes only. The feed does not publish its criteria, and no test here has shown that a stock on this list does better afterwards.</p>
+      <p>{% for c in fd.screener %}{{ ticker(c.ticker) }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+      {% endif %}
+    </section>
+    {% endif %}
   {% endif %}
 {% endblock %}
 

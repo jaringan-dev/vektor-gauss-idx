@@ -148,6 +148,12 @@ fi
 # Broker inventory (~80 td cum net per broker) for watchlist+holdings — historical
 # feed data for the Transaction/Inventory/Compare charts. Best-effort, Tier 3.
 feed vg collect-broker-inventory --universe || true
+# Company data from the arjum feed (26 Nov 2026; web pages only, nothing in the engine reads it): the whole market's market cap (~20 requests), the feed's
+# daily rankings (4) and its screener list (1). Best-effort. The statements and insider backfills are NOT here: they are run by hand, outside this
+# window, with the owner's permission and a daily cap (vg collect-financials / collect-insiders --plan).
+feed vg collect-market-cap || true
+feed vg collect-movers || true
+feed vg collect-screener || true
 # Rebuild the split/bonus/dividend factors from today's corp_actions (~1 min) so adjusted prices and returns never run on
 # factors that miss a newly announced action (audit 2026-11-07: they were last rebuilt by hand, days behind). Best-effort.
 vg compute-adj || true

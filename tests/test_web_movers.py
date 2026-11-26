@@ -305,3 +305,82 @@ def test_the_home_page_shows_the_tape_and_cards_and_survives_a_movers_failure(pa
     monkeypatch.setattr(movers, "load", boom)
     r = page.get("/")
     assert r.status_code == 200 and 'class="tape"' not in r.text and "Top movers could not be loaded" in r.text
+
+
+# ---- the arjum-feed block (feed_movers_daily, market_cap_daily, feed_screener_daily) ---------------------------------------------
+
+FEED = {"mcap_day": date(2026, 11, 5), "mcap_total": 963,
+        "mcap": [("BBCA", "Bank Central Asia Tbk.", 6250, 762_764_371_875_000, 122_042_299_500, 0.000733), ("BBRI", None, 4000, 500e12, 150e9, None)],
+        "movers_day": date(2026, 11, 5),
+        "movers": [("chg", "gainers", 1, "ENAK", 240, 24.35, 6_360_000), ("chg", "losers", 1, "VKTR", 665, -20.36, 2_327_500),
+                   ("value", "top", 1, "BBCA", 6250, 1.2, 900e9), ("lot", "odd", 1, "XXXX", 10, 0, 1)],
+        "screener_day": date(2026, 11, 5), "screener": [("PEGE", "Panca Global Kapital Tbk."), ("AAAA", None)]}
+
+
+def test_the_feed_view_names_the_lists_and_scales_the_percentages():
+    v = movers.feed_view(FEED)
+    titles = [x["title"] for x in v["lists"]]
+    assert titles == ["Top gainers", "Top losers", "Top value", "lot / odd"]                  # an unknown list keeps the feed's own key
+    gain = v["lists"][0]["rows"][0]
+    assert gain["ticker"] == "ENAK" and gain["chg"]["t"] == "+24.35%" and gain["chg"]["c"] == "pos" and gain["price"] == "240"
+    assert v["lists"][1]["rows"][0]["chg"]["c"] == "neg"
+    assert [(r["rank"], r["ticker"], r["market_cap"], r["turn"]) for r in v["mcap"]] == [(1, "BBCA", "762.8T", "0.073%"), (2, "BBRI", "500.0T", "n/a")]
+    assert v["mcap_total"] == 963 and v["screener"] == [{"ticker": "PEGE", "name": "Panca Global Kapital Tbk."}, {"ticker": "AAAA", "name": ""}]
+    assert movers.feed_view(None) is None
+    assert movers.feed_view({"movers": [], "mcap": [], "screener": []}) is None
+
+
+class _FeedCur:
+    def __init__(self, fail=()):
+        self.fail, self.sql, self._row = fail, [], None
+
+    def execute(self, sql, params=None):
+        self.sql.append(sql)
+        if any(k in sql for k in self.fail):
+            raise RuntimeError("relation does not exist")
+        self._row = (None,) if sql.startswith("SELECT max(") else None
+
+    def fetchone(self):
+        return self._row
+
+    def fetchall(self):
+        return []
+
+
+def test_a_feed_table_that_is_not_there_yet_only_hides_its_block():
+    cur = _FeedCur(fail=("market_cap_daily", "feed_screener_daily"))
+    got = movers.load_feed(cur, SD)
+    assert got["mcap"] == [] and got["screener"] == [] and got["movers"] == []
+    assert any(s.startswith("ROLLBACK TO SAVEPOINT fd_mc") for s in cur.sql) and any(s.startswith("ROLLBACK TO SAVEPOINT fd_sc") for s in cur.sql)
+    assert any(s.startswith("RELEASE SAVEPOINT fd_mv") for s in cur.sql)                      # the movers table was fine (empty)
+
+
+def test_the_page_shows_the_feed_block_with_codes_only_for_the_screener(client, monkeypatch):  # noqa: F811
+    webapp._MOVERS_CACHE.clear()
+    monkeypatch.setattr(movers, "load", lambda want=None: {"session_date": SD, "days": [SD], "rows": MARKET, "wanted": None})
+    monkeypatch.setattr(movers, "load_feed_block", lambda session: FEED)
+    r = client.get("/movers")
+    assert r.status_code == 200 and 'id="feed-data"' in r.text
+    html = r.text[r.text.index('id="feed-data"'):]
+    assert "Top gainers" in html and "762.8T" in html and "PEGE" in html and "Not tested" in html and "963 stocks on file" in html
+    assert "SINYAL" not in html.upper() and "potential" not in html.lower()
+
+
+def test_the_page_has_no_feed_block_when_nothing_is_stored(client, monkeypatch):  # noqa: F811
+    webapp._MOVERS_CACHE.clear()
+    monkeypatch.setattr(movers, "load", lambda want=None: {"session_date": SD, "days": [SD], "rows": MARKET, "wanted": None})
+    monkeypatch.setattr(movers, "load_feed_block", lambda session: None)
+    assert 'id="feed-data"' not in client.get("/movers").text
+
+
+def test_a_failing_feed_block_is_shown_and_the_rankings_still_render(client, monkeypatch):  # noqa: F811
+    webapp._MOVERS_CACHE.clear()
+    monkeypatch.setattr(movers, "load", lambda want=None: {"session_date": SD, "days": [SD], "rows": MARKET, "wanted": None})
+
+    def boom(session):
+        raise RuntimeError("feed tables unreadable")
+
+    monkeypatch.setattr(movers, "load_feed_block", boom)
+    r = client.get("/movers")
+    assert r.status_code == 200 and "The data-feed block could not be read: RuntimeError: feed tables unreadable" in r.text
+    assert "Top gainer" in r.text and 'id="feed-data"' not in r.text

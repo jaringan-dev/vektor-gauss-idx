@@ -64,6 +64,65 @@ def load(want: date | None = None) -> dict:
     return {"session_date": session, "days": days, "wanted": want, "rows": rows}
 
 
+FEED_TOP = 10                    # rows per feed ranking
+FEED_MCAP_ROWS = 20              # largest stocks by the feed's market cap
+
+
+def load_feed_block(session: date | None) -> dict | None:
+    """The feed block for the page, read on a connection of its own so `load()` stays exactly what it was (and the home page's tape never waits for it)."""
+    if session is None:
+        return None
+    with connect() as conn, conn.cursor() as cur:
+        return load_feed(cur, session)
+
+
+def load_feed(cur, session: date) -> dict:
+    """The arjum-feed tables for this page (market_cap_daily, feed_movers_daily, feed_screener_daily), each in its own SAVEPOINT so a table that
+    does not exist yet only hides its block. The newest snapshot on or before the session is used; its own date is shown."""
+    def attempt(name, work, default):
+        try:
+            cur.execute(f"SAVEPOINT {name}")
+            out = work()
+            cur.execute(f"RELEASE SAVEPOINT {name}")
+            return out
+        except Exception:  # noqa: BLE001
+            cur.execute(f"ROLLBACK TO SAVEPOINT {name}")
+            return default
+
+    def mcap():
+        cur.execute("SELECT max(session_date) FROM market_cap_daily WHERE session_date <= %s", (session,))
+        day = cur.fetchone()[0]
+        if day is None:
+            return None, 0, []
+        cur.execute("SELECT count(*) FROM market_cap_daily WHERE session_date = %s", (day,))
+        total = cur.fetchone()[0]
+        cur.execute("SELECT ticker, name, close, market_cap, listed_shares, turnover_ratio FROM market_cap_daily WHERE session_date = %s "
+                    "AND market_cap IS NOT NULL ORDER BY market_cap DESC LIMIT %s", (day, FEED_MCAP_ROWS))
+        return day, total, cur.fetchall()
+
+    def movers():
+        cur.execute("SELECT max(session_date) FROM feed_movers_daily WHERE session_date <= %s", (session,))
+        day = cur.fetchone()[0]
+        if day is None:
+            return None, []
+        cur.execute("SELECT category, list_name, rank, ticker, last_price, change_pct, value FROM feed_movers_daily WHERE session_date = %s "
+                    "AND rank <= %s ORDER BY category, list_name, rank", (day, FEED_TOP))
+        return day, cur.fetchall()
+
+    def screener():
+        cur.execute("SELECT max(session_date) FROM feed_screener_daily WHERE session_date <= %s", (session,))
+        day = cur.fetchone()[0]
+        if day is None:
+            return None, []
+        cur.execute("SELECT ticker, name FROM feed_screener_daily WHERE session_date = %s ORDER BY ticker", (day,))
+        return day, cur.fetchall()
+
+    mc_day, mc_total, mc_rows = attempt("fd_mc", mcap, (None, 0, []))
+    mv_day, mv_rows = attempt("fd_mv", movers, (None, []))
+    sc_day, sc_rows = attempt("fd_sc", screener, (None, []))
+    return {"mcap_day": mc_day, "mcap_total": mc_total, "mcap": mc_rows, "movers_day": mv_day, "movers": mv_rows, "screener_day": sc_day, "screener": sc_rows}
+
+
 def change(row: dict) -> float | None:
     """Fraction the close moved against the previous close; None when either is missing or the previous close is not positive."""
     close, prev = row.get("close"), row.get("prev")
@@ -179,6 +238,30 @@ def tape(raw: dict, per_board: int = TAPE_PER_BOARD) -> dict:
     return {"session_date": session, "boards": boards, "preview": PREVIEW, "seconds": max(30, round(n * 2.4))}
 
 
+_FEED_LISTS = {("chg", "gainers"): "Top gainers", ("chg", "losers"): "Top losers", ("value", "top"): "Top value", ("lot", "top"): "Top volume (lots)",
+               ("freq", "top"): "Top frequency"}
+
+
+def feed_view(feed: dict | None) -> dict | None:
+    """The feed's own rankings, market cap table and screener codes, as the page shows them. None when none of the three is stored. Pure.
+    The screener block carries codes and names only: the feed's own buckets, summaries and 'potential' are untested claims and are not shown."""
+    if not feed:
+        return None
+    lists: dict = {}
+    for cat, name, rank_, ticker, price, chg, value in feed.get("movers") or []:
+        title = _FEED_LISTS.get((cat, name)) or f"{cat} / {name}"
+        lists.setdefault(title, []).append({"rank": rank_, "ticker": ticker, "price": _int(_f(price)),
+                                            "chg": fmt.cell(None if chg is None else float(chg) / 100), "value": _money(_f(value))})
+    mcap = [{"rank": i, "ticker": t, "name": n or "", "close": _int(_f(c)), "market_cap": _money(_f(m)), "shares": _int(_f(sh)),
+             "turn": "n/a" if tr is None else f"{float(tr) * 100:.3f}%"} for i, (t, n, c, m, sh, tr) in enumerate(feed.get("mcap") or [], start=1)]
+    codes = [{"ticker": t, "name": n or ""} for t, n in feed.get("screener") or []]
+    if not (lists or mcap or codes):
+        return None
+    return {"movers_day": feed["movers_day"].isoformat() if feed.get("movers_day") else None, "lists": [{"title": k, "rows": v} for k, v in lists.items()],
+            "mcap_day": feed["mcap_day"].isoformat() if feed.get("mcap_day") else None, "mcap_total": feed.get("mcap_total") or 0, "mcap": mcap,
+            "screener_day": feed["screener_day"].isoformat() if feed.get("screener_day") else None, "screener": codes}
+
+
 def build_view(raw: dict, board: str = DEFAULT_BOARD, *, liquid: bool = False, regular: bool = False) -> dict:
     """Everything the template needs: the pills, the summary strip (leaders of every board), the table of the chosen board."""
     board = board if board in BOARD_KEYS else DEFAULT_BOARD
@@ -208,4 +291,5 @@ def build_view(raw: dict, board: str = DEFAULT_BOARD, *, liquid: bool = False, r
         "pills": pills, "toggles": toggles, "summary": summary, "rows": rank(rows, board, liquid=liquid, regular=regular),
         "n_stocks": len(rows), "liquid": liquid, "regular": regular, "notice": notice,
         "days": [{"iso": d.isoformat(), "on": d == session} for d in days],
+        "feed": feed_view(raw.get("feed")),
     }

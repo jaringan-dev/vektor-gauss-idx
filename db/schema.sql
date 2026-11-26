@@ -851,3 +851,115 @@ CREATE TABLE IF NOT EXISTS feed_call_log (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (day, command, endpoint)
 );
+
+-- ---------------------------------------------------------------------------
+-- Company data from the arjum feed (src/vg/sources/arjum_company.py, src/vg/arjum_collect.py), added 26 Nov 2026.
+-- Shown on the stock and movers pages only; nothing in the engine, the ruleset or outcomes2 reads these tables (OBSERVATION-CHECKLIST.md).
+-- Every response is also kept raw (raw_artifacts); raw_sha points at the stored file.
+-- ---------------------------------------------------------------------------
+
+-- Whole-market snapshot (`vg collect-market-cap`, ~20 requests of 50 stocks): the feed's own market cap, listed shares and turnover ratio.
+CREATE TABLE IF NOT EXISTS market_cap_daily (
+    session_date    DATE NOT NULL,
+    ticker          TEXT NOT NULL,
+    name            TEXT,
+    close           NUMERIC,
+    listed_shares   NUMERIC,
+    market_cap      NUMERIC,                -- rupiah
+    turnover_ratio  NUMERIC,                -- the feed's fraction (0.000733 = 0.0733%)
+    raw_sha         TEXT,
+    source          TEXT NOT NULL,
+    source_tier     SMALLINT NOT NULL,
+    fetched_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (session_date, ticker)
+);
+CREATE INDEX IF NOT EXISTS idx_market_cap_ticker ON market_cap_daily (ticker, session_date DESC);
+
+-- Financial statements (`vg collect-financials`): one row per stock, statement type, period kind and period. `data` is the feed's nested
+-- accounts exactly as received (the account names differ by sector: a bank's income statement is not a manufacturer's). quarter 0 = annual.
+CREATE TABLE IF NOT EXISTS financial_statements (
+    ticker          TEXT NOT NULL,
+    report_type     TEXT NOT NULL,          -- INCOME_STATEMENT | BALANCE_SHEET | CASH_FLOW_REPORT
+    period          TEXT NOT NULL,          -- quarterly | annually
+    year            SMALLINT NOT NULL,
+    quarter         SMALLINT NOT NULL DEFAULT 0,
+    label           TEXT,                   -- 'Q1 2026'
+    data            JSONB NOT NULL,
+    feed_fetched_at TEXT,                   -- when the feed itself last refreshed the period (its string)
+    raw_sha         TEXT,
+    source          TEXT NOT NULL,
+    source_tier     SMALLINT NOT NULL,
+    fetched_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (ticker, report_type, period, year, quarter)
+);
+
+-- Directors' and commissioners' transactions (`vg collect-insiders`). The feed gives no id: row_hash = same stock, day, person, action,
+-- size and price. Numbers are parsed from the feed's strings; percentages keep the feed's unit.
+CREATE TABLE IF NOT EXISTS insider_trades (
+    ticker              TEXT NOT NULL,
+    trade_date          DATE NOT NULL,
+    name                TEXT NOT NULL,
+    action_type         TEXT,               -- buy | sell | cross (the feed's words)
+    nationality         TEXT,
+    previous_value      NUMERIC,            -- shares
+    previous_percentage NUMERIC,
+    current_value       NUMERIC,
+    current_percentage  NUMERIC,
+    changes_value       NUMERIC,
+    changes_percentage  NUMERIC,
+    price               NUMERIC,
+    broker_code         TEXT,
+    badges              TEXT[] NOT NULL DEFAULT '{}',
+    row_hash            TEXT NOT NULL,
+    raw_sha             TEXT,
+    source              TEXT NOT NULL,
+    source_tier         SMALLINT NOT NULL,
+    fetched_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (ticker, row_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_insider_trades_ticker_date ON insider_trades (ticker, trade_date DESC);
+
+-- How far each stock's insider pages have been read (pages come newest first, 15 rows each; the first request learns `total`).
+CREATE TABLE IF NOT EXISTS insider_fetch_state (
+    ticker          TEXT PRIMARY KEY,
+    total           INTEGER,
+    total_pages     INTEGER,
+    pages_done      INTEGER NOT NULL DEFAULT 0,
+    complete        BOOLEAN NOT NULL DEFAULT false,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- The feed's own daily rankings (`vg collect-movers`, after the close): top gainers/losers by change, and the top lists by value, lots
+-- and frequency. A snapshot of the feed's answer for that day, not recomputed here.
+CREATE TABLE IF NOT EXISTS feed_movers_daily (
+    session_date    DATE NOT NULL,
+    category        TEXT NOT NULL,          -- chg | value | lot | freq
+    list_name       TEXT NOT NULL,          -- gainers | losers | the feed's key for the other categories
+    rank            SMALLINT NOT NULL,
+    ticker          TEXT NOT NULL,
+    last_price      NUMERIC,
+    change          NUMERIC,
+    change_pct      NUMERIC,
+    freq            NUMERIC,
+    lot             NUMERIC,
+    value           NUMERIC,
+    market_status   TEXT,
+    raw_sha         TEXT,
+    source          TEXT NOT NULL,
+    source_tier     SMALLINT NOT NULL,
+    fetched_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (session_date, category, list_name, rank)
+);
+
+-- The codes on the feed's screener list for a day (`vg collect-screener`). Only code and name: the feed's buckets, summaries and
+-- 'potential' are its own untested claims, worded as advice, and stay only in the raw archive.
+CREATE TABLE IF NOT EXISTS feed_screener_daily (
+    session_date    DATE NOT NULL,
+    ticker          TEXT NOT NULL,
+    name            TEXT,
+    raw_sha         TEXT,
+    source          TEXT NOT NULL,
+    source_tier     SMALLINT NOT NULL,
+    fetched_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (session_date, ticker)
+);

@@ -159,6 +159,33 @@ def build_parser() -> argparse.ArgumentParser:
     cdd.add_argument("--max-pages", type=int, default=200, help="page cap (100 ticks/page)")
     cdd.add_argument("--force", action="store_true", help="re-fetch even if already stored")
 
+    cmc = sub.add_parser("collect-market-cap",
+                         help="arjum feed market cap, listed shares and turnover for the whole market (~20 requests) -> market_cap_daily; web pages only")
+    cmc.add_argument("--date", metavar="YYYY-MM-DD", help="a past day instead of the newest")
+    cmc.add_argument("--force", action="store_true", help="request every page even when that day is stored")
+
+    sub.add_parser("collect-movers", help="arjum feed daily rankings (gain/loss, value, lots, frequency; 4 requests, after the close) -> feed_movers_daily")
+    sub.add_parser("collect-screener", help="arjum feed screener list (1 request; codes and names only) -> feed_screener_daily")
+
+    cfs = sub.add_parser("collect-financials",
+                         help="arjum feed financial statements (1 request per stock and statement type, up to 40 periods) -> financial_statements; "
+                              "a backfill: one at a time, never 18:45-21:30 WIB, capped per day")
+    cfs.add_argument("--ticker", action="append", metavar="CODE", help="only this stock (repeat for several); default: every stock of the newest session")
+    cfs.add_argument("--period", choices=("quarterly", "annually"), default="quarterly")
+    cfs.add_argument("--types", metavar="LIST", help="comma list of INCOME_STATEMENT,BALANCE_SHEET,CASH_FLOW_REPORT (default all three)")
+    cfs.add_argument("--refresh-days", type=int, default=None, metavar="N", help="also request what was stored more than N days ago")
+    cfs.add_argument("--budget", type=int, default=None, metavar="CALLS", help="stop after about this many requests (can only lower the daily cap)")
+    cfs.add_argument("--plan", action="store_true", help="count what is pending, request nothing")
+
+    cin = sub.add_parser("collect-insiders",
+                         help="arjum feed insider transactions (pages of 15) -> insider_trades; a backfill like collect-financials")
+    cin.add_argument("--mode", choices=("first", "rest", "updates"), default="first",
+                     help="first: page 1 of stocks never read; rest: the next unread pages; updates: page 1 again for stocks with a recent IDX ownership filing")
+    cin.add_argument("--ticker", action="append", metavar="CODE", help="only this stock (repeat for several)")
+    cin.add_argument("--since-days", type=int, default=14, metavar="N", help="updates: filings of the last N days")
+    cin.add_argument("--budget", type=int, default=None, metavar="CALLS", help="stop after about this many requests (can only lower the daily cap)")
+    cin.add_argument("--plan", action="store_true", help="count what is pending, request nothing")
+
     ch = sub.add_parser("collect-halts",
                         help="IDX trading-halt announcements -> trading_halts")
     gh_ = ch.add_mutually_exclusive_group(required=True)
@@ -629,6 +656,53 @@ def main(argv: list[str] | None = None) -> int:
             ok = sum(1 for o in outs if o.status == "ok")
             print(f"done: {ok}/{len(outs)} tickers with data")
         return 0
+
+    if args.cmd in ("collect-market-cap", "collect-movers", "collect-screener", "collect-financials", "collect-insiders"):
+        from . import arjum_collect as ajc
+
+        def _show(run, label):
+            print(f"{label}: {run.calls} requests, {run.stored} rows stored, {run.ok} ok / {run.no_data} no data / {run.errors} errors"
+                  + (f"; stopped: {run.stopped}" if run.stopped else ""))
+            for o in run.outcomes[:5] + (run.outcomes[-3:] if len(run.outcomes) > 8 else []):
+                print(f"  {o.session_date} {o.status}: {o.detail}")
+            return 1 if run.errors and not run.ok else 0
+
+        if args.cmd == "collect-market-cap":
+            return _show(ajc.collect_market_cap(_d(args.date) if args.date else None, force=args.force), args.cmd)
+        if args.cmd == "collect-movers":
+            return _show(ajc.collect_movers(), args.cmd)
+        if args.cmd == "collect-screener":
+            return _show(ajc.collect_screener(), args.cmd)
+
+        # the two backfills: not in the EOD window, one feed backfill at a time, capped per day
+        if not args.plan:
+            if ajc.in_eod_window():
+                print("NOT STARTED: it is inside the EOD window (18:45-21:30 WIB on weekdays); the EOD owns the feed quota then. Run it outside that time.")
+                return 3
+            from . import runlock as _runlock
+
+            _lock = _runlock.acquire(_runlock.FEED_BACKFILL, " ".join(["vg", args.cmd, *(argv or sys.argv[1:])[1:]]))
+            if _lock is None:
+                print(f"NOT STARTED: another feed backfill is running ({_runlock.acquire.last_holder}). "
+                      "Wait for it to finish; two at once spend the shared feed quota twice as fast.")
+                return 3
+        if args.cmd == "collect-financials":
+            types = tuple(t.strip().upper() for t in args.types.split(",")) if args.types else ajc.ac.REPORT_TYPES
+            bad = [t for t in types if t not in ajc.ac.REPORT_TYPES]
+            if bad:
+                print(f"unknown statement type(s): {bad}; use {', '.join(ajc.ac.REPORT_TYPES)}")
+                return 2
+            run = ajc.collect_financials(tickers=args.ticker, types=types, period=args.period, refresh_days=args.refresh_days,
+                                         budget=args.budget, plan_only=args.plan)
+            label = "collect-financials"
+        else:
+            run = ajc.collect_insiders(args.mode, tickers=args.ticker, since_days=args.since_days, budget=args.budget, plan_only=args.plan)
+            label = f"collect-insiders ({args.mode})"
+        cap = ajc.daily_cap()
+        print(f"pending: {run.pending} requests; daily cap {cap} (this command, all runs today)")
+        if args.plan:
+            return 0
+        return _show(run, label)
 
     if args.cmd == "collect-done-details":
         day = _d(args.date) if args.date else None

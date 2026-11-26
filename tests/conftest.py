@@ -26,7 +26,7 @@ def _no_live_hsc_list(monkeypatch):
     hsc.invalidate()
 
 
-_PAGE_CACHES = ("_STOCK_CACHE", "_HEALTH_CACHE", "_RUNLOG_CACHE")
+_PAGE_CACHES = ("_STOCK_CACHE", "_HEALTH_CACHE", "_RUNLOG_CACHE", "_MOVERS_FEED_CACHE")
 
 
 def _clear_page_caches() -> None:

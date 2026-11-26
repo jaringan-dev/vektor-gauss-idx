@@ -15,7 +15,7 @@ from ..disclosure_rules import non_market_reason
 from ..engine import BPI_HIGH, FREEZE_SINCE, LIQUID_VALUE_IDR, WASH_OVERLAP_MIN
 from ..engine.scoring import SCORING_COLUMNS
 from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS, foreign_bound_cohort
-from . import bpi_window, brokermap, charts, edge, fmt, friction, live_scores
+from . import bpi_window, brokermap, charts, company, edge, fmt, friction, live_scores
 from .fmt import corp_detail  # noqa: F401  (also imported from here by the tests)
 from .glossary import plain_tag, quad_key, quad_word
 from .home import foreign_bound, sample_state
@@ -196,6 +196,7 @@ def load(ticker: str) -> dict | None:
             cur.execute("RELEASE SAVEPOINT h1")
         except Exception:  # noqa: BLE001
             cur.execute("ROLLBACK TO SAVEPOINT h1")
+        company_raw = company.load(cur, ticker)          # profile, market cap, financial statements, insider rows (company.py; absent tables = no panel)
         peers = []
         if meta and meta[1]:                             # the most traded stocks of the same sector on the latest session (not this one)
             cur.execute(
@@ -203,7 +204,7 @@ def load(ticker: str) -> dict | None:
                 "WHERE pb.session_date = %s AND t.sector = %s AND pb.ticker <> %s AND pb.value > 0 "
                 "ORDER BY pb.value DESC LIMIT %s", (latest, meta[1], ticker, PEERS_MAX))
             peers = cur.fetchall()
-    return {"range_rows": range_rows, "peers": peers, "holders1": holders1, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
+    return {"company": company_raw, "range_rows": range_rows, "peers": peers, "holders1": holders1, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
             "chart_bars": chart_bars, "chart_flow": chart_flow, "chart_brokers": chart_brokers,
             "bpi_levels": bpi_levels, "bpi_values": bpi_values, "research": research_verdicts(flagged_today),
             "bmap_day": bmap_day, "bmap_rows": bmap_rows,
@@ -931,4 +932,5 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "disclosures": disclosure_view(raw.get("disclosures")),
         "range52": range52(raw.get("range_rows")), "peers": peers_view(raw.get("peers"), t),
         "holders1": holders1pct_view(raw.get("holders1")),
+        "company": company.build(raw.get("company")),
     }

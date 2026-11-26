@@ -713,6 +713,7 @@ def ranking(h: str = "5d") -> HTMLResponse:
 
 
 _MOVERS_CACHE = TTLCache(ttl_seconds=300)
+_MOVERS_FEED_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=40, wait_on_new_version=True)
 
 
 @app.get("/movers", response_class=HTMLResponse)
@@ -725,7 +726,12 @@ def movers(board: str = "gainer", liquid: str = "0", reg: str = "0", d: str = Qu
         except ValueError:
             want = None                                     # a mistyped date falls back to the newest session
         raw, _wall, _hit = _MOVERS_CACHE.get_or_compute(("movers", want), lambda: moversmod.load(want), version=_data_version())
-        ctx["v"] = moversmod.build_view(raw, board, liquid=liquid == "1", regular=reg == "1")
+        try:                                                # the arjum-feed block is extra: a failure there is shown on the page, it never takes the rankings down
+            feed, _w, _h = _MOVERS_FEED_CACHE.get_or_compute(("feed", raw.get("session_date")), lambda: moversmod.load_feed_block(raw.get("session_date")),
+                                                             version=_data_version())
+        except Exception as exc:  # noqa: BLE001
+            feed, ctx["feed_error"] = None, f"{type(exc).__name__}: {exc}"
+        ctx["v"] = moversmod.build_view({**raw, "feed": feed}, board, liquid=liquid == "1", regular=reg == "1")
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
     return _render("movers.html", ctx)

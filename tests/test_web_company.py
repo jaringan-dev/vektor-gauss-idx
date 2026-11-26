@@ -1,0 +1,137 @@
+"""The company panels of /stock/{ticker}: profile lines, financial statements, insider transactions (src/vg/web/company.py).
+
+Views are pure and tested with rows as the loader returns them; the page is rendered through the app with the loader stubbed, so what is asserted is
+the HTML a visitor gets (panels present or absent, no advice wording), not the source text of the template."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+import pytest
+
+pytest.importorskip("psycopg")
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from vg.web import company  # noqa: E402
+from vg.web.narrative import FORBIDDEN  # noqa: E402
+
+from .test_web_stock import _raw, _with_zones, client  # noqa: E402,F401  (the page tests' own minimal stock and app client)
+
+STMT_Q1 = {"pendapatan_dan_beban_operasional": {"pendapatan_bunga": 24592248000000, "beban_bunga": -7829473000000}, "laba_bersih": 12100000000000, "note": "x"}
+STMT_Q4 = {"pendapatan_dan_beban_operasional": {"pendapatan_bunga": 23000000000000}, "laba_bersih": -5000000}
+BAL_Q1 = {"aset": {"total_aset": 1_500_000_000_000_000}, "ekuitas": {"total_ekuitas": 350_000_000_000_000}}
+STAMP = datetime(2026, 11, 20, 9, 0)
+
+
+def fin_rows():
+    return [("INCOME_STATEMENT", 2026, 1, "Q1 2026", STMT_Q1, STAMP), ("INCOME_STATEMENT", 2025, 4, "Q4 2025", STMT_Q4, STAMP),
+            ("BALANCE_SHEET", 2026, 1, "Q1 2026", BAL_Q1, STAMP)]
+
+
+def test_rupiah_uses_the_unit_a_reader_expects():
+    assert company.rupiah(24_592_248_000_000) == "24.59T" and company.rupiah(7_800_000_000) == "7.8B" and company.rupiah(340_000_000) == "340M"
+    assert company.rupiah(-1_200) == "-1,200" and company.rupiah(None) == "—" and company.rupiah(-5_000_000) == "-5M"
+
+
+def test_accounts_are_flattened_in_order_and_non_numbers_are_dropped():
+    flat = company.flatten(STMT_Q1)
+    assert [(p, n) for p, n, _v in flat] == [("pendapatan_dan_beban_operasional / pendapatan_bunga", "pendapatan_bunga"),
+                                              ("pendapatan_dan_beban_operasional / beban_bunga", "beban_bunga"), ("laba_bersih", "laba_bersih")]
+    assert company.pretty("pendapatan_dan_beban_operasional / beban_bunga") == "Pendapatan dan beban operasional / beban bunga"
+
+
+def test_the_short_table_picks_an_account_only_when_its_own_name_matches_whole():
+    v = company.financials_view(fin_rows())
+    assert v["periods"] == ["Q1 2026", "Q4 2025"]
+    by = {r["label"]: r for r in v["short"]}
+    assert by["Net profit"]["cells"] == ["12.10T", "-5M"] and by["Net profit"]["negative"] == [False, True]
+    assert by["Total assets"]["cells"] == ["1,500.00T", "—"] and by["Total equity"]["cells"] == ["350.00T", "—"]
+    assert "Revenue" not in by and "Operating cash flow" not in by                      # not in the data: no row, never a guess
+    assert company.pick_account([("x / laba_bersih_per_saham", "laba_bersih_per_saham", 12.0)], company.HEADLINE[1][2]) is None
+
+
+def test_the_full_statements_show_the_newest_period_of_each_type_with_every_numeric_account():
+    v = company.financials_view(fin_rows())
+    assert [s["title"] for s in v["full"]] == ["Income statement", "Balance sheet"]
+    inc = v["full"][0]
+    assert inc["period"] == "Q1 2026" and inc["n"] == 3 and inc["accounts"][1] == {"name": "Pendapatan dan beban operasional / beban bunga", "value": "-7.83T", "negative": True}
+    assert v["stored"] == "2026-11-20" and v["types"] == ["Income statement", "Balance sheet"]
+    assert company.financials_view([]) is None and company.financials_view(None) is None
+
+
+def test_the_profile_lines_and_market_cap():
+    v = company.profile_view((date(2026, 10, 3), "Financials", "Banks", "Commercial Banks", None, "Main", "Listed"),
+                             (date(2026, 9, 25), 6250, 122042299500, 762764371875000, 0.000733))
+    assert v["classification"] == ["Financials", "Banks", "Commercial Banks"] and v["board"] == "Main" and v["profile_on"] == "2026-10-03"
+    assert v["mcap"] == {"day": "2026-09-25", "market_cap": "762.76T", "shares": "122,042,299,500", "turnover": "0.073%", "close": "6,250"}
+    assert company.profile_view(None, None) is None and company.profile_view(None, (date(2026, 9, 25), None, None, None, None))["mcap"]["market_cap"] == "—"
+
+
+def insider_rows():
+    return [(date(2026, 3, 25), "TONNY KUSNADI", "buy", "local", 317892, 7819950, 0.0063, 6982, None, ["KOMISARIS"]),
+            (date(2026, 3, 20), "A DIRECTOR", "sell", None, -1000, 5000, None, 7000, "YP", [])]
+
+
+def test_insider_rows_use_plain_words_and_keep_the_feeds_units():
+    v = company.insiders_view(insider_rows(), 85)
+    assert v["shown"] == 2 and v["total"] == 85
+    a, b = v["rows"]
+    assert (a["action"], a["role"], a["nationality"], a["change"], a["change_c"], a["after"], a["after_pct"], a["price"], a["broker"]) == \
+        ("Bought", "Komisaris", "Local", "+317,892", "pos", "7,819,950", "0.0063", "6,982", "—")
+    assert (b["action"], b["role"], b["change"], b["change_c"], b["after_pct"], b["broker"]) == ("Sold", "—", "-1,000", "neg", "—", "YP")
+    assert company.insiders_view([], 0) is None
+
+
+class _Cur:
+    def __init__(self, fail_on=()):
+        self.fail_on, self.sql, self._rows = fail_on, [], []
+
+    def execute(self, sql, params=None):
+        self.sql.append(sql)
+        if any(k in sql for k in self.fail_on):
+            raise RuntimeError('relation "x" does not exist')
+
+    def fetchone(self):
+        return None
+
+    def fetchall(self):
+        return []
+
+
+def test_a_table_that_does_not_exist_yet_hides_its_panel_and_rolls_back_to_its_savepoint():
+    cur = _Cur(fail_on=("FROM financial_statements", "FROM insider_trades"))
+    raw = company.load(cur, "BBCA")
+    assert raw["fin"] == [] and raw["insiders"] == [] and raw["insider_total"] == 0
+    assert any(s.startswith("ROLLBACK TO SAVEPOINT co_fin") for s in cur.sql) and any(s.startswith("ROLLBACK TO SAVEPOINT co_ins") for s in cur.sql)
+    assert company.build(raw) == {"profile": None, "financials": None, "insiders": None}
+
+
+# ---- the rendered page ----------------------------------------------------------------------------------------------------------
+
+def _render(client, monkeypatch, raw_company):
+    from vg.web import stock as stockmod
+
+    base = _with_zones(_raw())
+    base["company"] = raw_company
+    monkeypatch.setattr(stockmod, "load", lambda t: base if t == "BBCA" else None)
+    return client.get("/stock/bbca?capital=100&risk_pct=1")
+
+
+def test_the_page_shows_the_company_panels_when_the_tables_have_rows(client, monkeypatch):
+    raw = {"profile": (date(2026, 10, 3), "Financials", "Banks", None, None, "Main", "Listed"),
+           "market_cap": (date(2026, 9, 25), 6250, 122042299500, 762764371875000, 0.000733),
+           "fin": fin_rows(), "insiders": insider_rows(), "insider_total": 85}
+    r = _render(client, monkeypatch, raw)
+    assert r.status_code == 200
+    html = r.text
+    assert 'id="financials"' in html and 'id="insider-feed"' in html
+    assert "Financials › Banks" in html and "762.76T" in html and "Q1 2026" in html and "Not tested" in html
+    assert "TONNY KUSNADI" in html and "Bought" in html and "2 of 85 newest" in html
+    panels = html[html.index('id="financials"'):html.index('id="holders1pct"')] if 'id="holders1pct"' in html else html[html.index('id="financials"'):]
+    assert not [w for w in FORBIDDEN if w in panels.lower()]
+
+
+def test_the_page_has_no_company_panels_without_rows(client, monkeypatch):
+    r = _render(client, monkeypatch, {"profile": None, "market_cap": None, "fin": [], "insiders": [], "insider_total": 0})
+    assert r.status_code == 200 and 'id="financials"' not in r.text and 'id="insider-feed"' not in r.text
