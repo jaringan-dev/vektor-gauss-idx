@@ -79,13 +79,36 @@ def insider_rows():
 
 
 def test_insider_rows_use_plain_words_and_keep_the_feeds_units():
-    v = company.insiders_view(insider_rows(), 85)
-    assert v["shown"] == 2 and v["total"] == 85
+    v = company.insiders_view(insider_rows(), 2, (85, 6, 1, False))
+    assert v["shown"] == 2 and v["loaded"] == 2 and v["feed_total"] == 85
     a, b = v["rows"]
     assert (a["action"], a["role"], a["nationality"], a["change"], a["change_c"], a["after"], a["after_pct"], a["price"], a["broker"]) == \
         ("Bought", "Komisaris", "Local", "+317,892", "pos", "7,819,950", "0.0063", "6,982", "—")
     assert (b["action"], b["role"], b["change"], b["change_c"], b["after_pct"], b["broker"]) == ("Sold", "—", "-1,000", "neg", "—", "YP")
     assert company.insiders_view([], 0) is None
+
+
+def test_the_headline_says_how_much_of_the_feeds_list_is_loaded():
+    rows = insider_rows()
+    v = company.insiders_view(rows, 2, (85, 6, 1, False))                         # page 1 of 6 read: the page is not the history
+    assert v["partial"] is True and v["headline"] == "showing the 2 newest · 2 of 85 rows in the feed loaded"
+    v = company.insiders_view(rows, 2, (2, 1, 1, True))                           # everything the feed has is stored
+    assert v["partial"] is False and v["headline"] == "2 rows"
+    v = company.insiders_view(rows, 40, (40, 3, 3, True))                         # more stored than shown
+    assert v["partial"] is False and v["headline"] == "showing the 2 newest of 40"
+    v = company.insiders_view(rows, 2, None)                                      # no read state (a stock loaded some other way): nothing is claimed
+    assert v["partial"] is False and v["feed_total"] is None and v["headline"] == "2 rows"
+
+
+def test_every_action_type_the_feed_uses_has_words_and_only_market_trades_are_called_trades():
+    for key, word in (("buy", "Bought"), ("sell", "Sold"), ("cross", "Cross"), ("right_issue", "Rights issue"), ("warrant_exercise", "Warrant exercise"),
+                      ("stock_split", "Stock split"), ("mesop_option", "MESOP option"), ("bond_conversion", "Bond conversion")):
+        assert company.action_word(key) == word
+    assert company.action_word("some_new_kind") == "Some new kind" and company.action_word(None) == "—" and company.action_word(" BUY ") == "Bought"
+    rows = [(date(2026, 3, 25), "A", "right_issue", "local", 100, 1100, 0.1, 500, None, []), (date(2026, 3, 24), "B", "buy", "local", 5, 55, 0.1, 500, None, [])]
+    v = company.insiders_view(rows, 2, (2, 1, 1, True))
+    assert [(r["action"], r["market"]) for r in v["rows"]] == [("Rights issue", False), ("Bought", True)] and v["any_other"] is True
+    assert company.insiders_view(insider_rows(), 2, (2, 1, 1, True))["any_other"] is False
 
 
 class _Cur:
@@ -105,9 +128,9 @@ class _Cur:
 
 
 def test_a_table_that_does_not_exist_yet_hides_its_panel_and_rolls_back_to_its_savepoint():
-    cur = _Cur(fail_on=("FROM financial_statements", "FROM insider_trades"))
+    cur = _Cur(fail_on=("FROM financial_statements", "FROM insider_trades", "FROM insider_fetch_state"))
     raw = company.load(cur, "BBCA")
-    assert raw["fin"] == [] and raw["insiders"] == [] and raw["insider_total"] == 0
+    assert raw["fin"] == [] and raw["insiders"] == [] and raw["insider_total"] == 0 and raw["insider_state"] is None
     assert any(s.startswith("ROLLBACK TO SAVEPOINT co_fin") for s in cur.sql) and any(s.startswith("ROLLBACK TO SAVEPOINT co_ins") for s in cur.sql)
     assert company.build(raw) == {"profile": None, "financials": None, "insiders": None}
 
@@ -126,13 +149,15 @@ def _render(client, monkeypatch, raw_company):
 def test_the_page_shows_the_company_panels_when_the_tables_have_rows(client, monkeypatch):
     raw = {"profile": (date(2026, 10, 3), "Financials", "Banks", None, None, "Main", "Listed"),
            "market_cap": (date(2026, 9, 25), 6250, 122042299500, 762764371875000, 0.000733),
-           "fin": fin_rows(), "insiders": insider_rows(), "insider_total": 85}
+           "fin": fin_rows(), "insiders": insider_rows() + [(date(2026, 3, 1), "A COMPANY", "right_issue", None, 10, 20, None, None, None, [])],
+           "insider_total": 3, "insider_state": (85, 6, 1, False)}
     r = _render(client, monkeypatch, raw)
     assert r.status_code == 200
     html = r.text
     assert 'id="financials"' in html and 'id="insider-feed"' in html
     assert "Financials › Banks" in html and "762.76T" in html and "Q1 2026" in html and "Not tested" in html
-    assert "TONNY KUSNADI" in html and "Bought" in html and "2 of 85 newest" in html
+    assert "TONNY KUSNADI" in html and "Bought" in html and "showing the 3 newest · 3 of 85 rows in the feed loaded" in html
+    assert "not loaded yet" in html and "Rights issue" in html and "not a market trade" in html and "depositary bank" in html
     panels = html[html.index('id="financials"'):html.index('id="holders1pct"')] if 'id="holders1pct"' in html else html[html.index('id="financials"'):]
     assert not [w for w in FORBIDDEN if w in panels.lower()]
 
