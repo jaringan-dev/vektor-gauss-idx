@@ -36,7 +36,7 @@ Nilai: **A** lengkap & terverifikasi · **B** bisa dipakai dengan catatan · **C
 | Aksi korporasi | 4.137 dividen, 371 split, 347 rights, 22 saham | **B+** | 0 perubahan jumlah saham tanpa catatan CA. Satuan dividen belum diverifikasi (ada nilai `0,1504`). |
 | Broker (`broker_flows`) | 105 hari, 952 saham, 94 broker; sejak 3 Jun 2026 | **C** | Hanya 20 net-buyer teratas; jual-kotor ≈ 32% nilai transaksi vs beli ≈ 75% (§2-Q2). |
 | Inventori broker | 4.579 baris, top-6 | **C** | Kumulatif 80 hari; sempit. |
-| Disclosure >5%/insider | 1.332 pengumuman, 2.975 holding | **B** | Parse PDF; cakupan sejak 2023-09. |
+| Disclosure >5%/insider | 1.332 pengumuman, 2.975 holding (per audit ini; 1.730 dan 3.896 per 26 Nov 2026) | **B** | Parse PDF. **Cakupan berurutan HANYA sejak 2026-07-01** (backfill 4 Sep 2026, lalu EOD harian). Sebelumnya hanya lima hari sampel untuk uji format (18 Sep 2023, 18 Mar 2024, 17 Mar 2025, 16 Sep 2025, 16 Mar 2026: 62 laporan; 16 Sep 2024 kosong). **April-Juni 2026 tidak pernah dikumpulkan (0 laporan)**: bukan karena IDX tidak punya, sampel 2023 menunjukkan IDX melayani hari lama. *Koreksi 26 Nov 2026: baris ini sebelumnya menulis "cakupan sejak 2023-09", yang keliru.* |
 | Profil/sektor | 2 snapshot (9 Sep, 3 Okt) | **C** | Tidak point-in-time; 1 saham tanpa sektor (GOTOM). |
 | Universe / delisting | 989 saham pernah ada, 26 menghilang | **C** | `delisting_date` **0 terisi**; 25 saham hilang tanpa alasan tercatat. |
 | Margin / short-sell | 12 hari (24 Sep) | **D** | Basi dan tidak masuk EOD. |

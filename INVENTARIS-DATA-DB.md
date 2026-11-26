@@ -17,8 +17,8 @@ Legenda status olahan: ✅ sudah ada di VG · 🟡 data lengkap, tinggal dibuat 
 | `paper_trades` | 66.240 | 24 MB | 2020 → 2026-10-29 | simulasi mekanis entry/SL/target per sinyal, hasil R-multiple (937 saham) |
 | `index_bars` | 68.517 | 20 MB | 2020 → 2026-10-30 | **57 indeks** termasuk COMPOSITE, LQ45, IDX30, dan 11 indeks sektoral (IDXENERGY, IDXFINANCE, …) |
 | `raw_artifacts` / `run_log` | 27.447 / 34.033 | 10 / 5 MB | — | arsip respons mentah + log koleksi |
-| `disclosure_filings` | 1.332 | 3 MB | 2023-09 → 2026-10-30 | pengumuman kepemilikan >5% / insider (judul, pihak, PDF) |
-| `disclosure_holdings` | 2.975 | 1 MB | 2023-09 → 2026-10-30 | hasil parse PDF: pelapor, jabatan, saham sebelum/sesudah, harga, arah (2.891 baris ber-arah, 242 saham) |
+| `disclosure_filings` | 1.332 | 3 MB | berurutan 2026-07-01 → 2026-10-30, ditambah 5 hari sampel 2023-09 → 2026-03 (bukan cakupan sejak 2023-09; koreksi 26 Nov 2026: April-Juni 2026 tidak pernah dikumpulkan) | pengumuman kepemilikan >5% / insider (judul, pihak, PDF) |
+| `disclosure_holdings` | 2.975 | 1 MB | sama dengan `disclosure_filings` (berurutan sejak 2026-07-01; sebelumnya hanya 5 hari sampel) | hasil parse PDF: pelapor, jabatan, saham sebelum/sesudah, harga, arah (2.891 baris ber-arah, 242 saham) |
 | `corp_actions` | 4.855 | 3 MB | 2015 → 2026-10-22 | dividen tunai 4.118 · perubahan jumlah saham 371 · rights 344 · dividen saham 22 |
 | `broker_inventory` | 4.579 | 1,5 MB | 2026-06-03 → 2026-10-29 | kumulatif net per broker (top-6 per saham likuid) |
 | `ticker_profile_history` | 1.059 | 0,3 MB | 2 snapshot (9 Sep, 3 Okt) | sektor, sub-sektor, industri, papan, status — **962 saham ber-sektor** |
