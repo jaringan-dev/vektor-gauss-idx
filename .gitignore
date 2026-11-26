@@ -31,3 +31,6 @@ Thumbs.db
 scripts/trading_watchlist*.txt
 /check_*.py
 /analyze_*.py
+
+# Claude Code per-machine files (plugins enabled here, local permission rules, the session lock): not part of the project
+.claude/
