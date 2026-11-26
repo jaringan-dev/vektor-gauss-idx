@@ -52,7 +52,7 @@ from .sources.base import (
     DoneByPriceResult,
     PriceBar,
 )
-from .sources.idx import IdxIndexSummarySource, IdxStockSummarySource
+from .sources.idx import IdxAccessBlocked, IdxIndexSummarySource, IdxStockSummarySource
 from .sources.ksei import KseiCaScheduleSource, KseiOwnershipSource
 from .sources.trading_halt import IdxTradingHaltSource, TradingHaltEvent, TradingHaltFetchResult
 
@@ -605,6 +605,17 @@ def _existing_pdf_paths(cur: psycopg.Cursor, nos: list[str]) -> dict[str, str]:
     return {no: p for no, p in cur.fetchall() if p and Path(p).exists()}
 
 
+IDX_REFUSAL = ("HTTP 403", "HTTP 429")     # Cloudflare / IDX turning the request away (403 = blocked or challenge page, 429 = rate limit)
+DISCLOSURE_PDF_FAIL_STREAK = 5              # this many PDF downloads failing one after the other count as a refusal too
+
+
+def idx_refused(exc: BaseException) -> bool:
+    """True when IDX/Cloudflare turned a request away: an `IdxAccessBlocked`, or any error that says HTTP 403 or 429 (the announcement-list call
+    raises a plain RuntimeError with that text). 27 Nov 2026: a week-by-week backfill of April 2026 was refused with 403 after ~100 PDFs
+    and, with no stop, went on asking for the remaining days and PDFs of its chunk (the wrapper script's own check was the only brake)."""
+    return isinstance(exc, IdxAccessBlocked) or any(code in str(exc) for code in IDX_REFUSAL)
+
+
 def _collect_disclosure(res: DisclosureFetchResult) -> CollectOutcome:
     sd = res.session_date
     if res.status not in ("ok", "no_data"):
@@ -619,9 +630,8 @@ def _collect_disclosure(res: DisclosureFetchResult) -> CollectOutcome:
     pdf_arts: list[tuple] = []          # (source, logical_date, path, sha, nbytes)
     notes: list[str] = []
     src = IdxDisclosureSource()
-    for f in res.rows:
-        if f.no_pengumuman in have or not f.attachments:
-            continue
+    refused, fails, todo = "", 0, [f for f in res.rows if f.no_pengumuman not in have and f.attachments]
+    for i, f in enumerate(todo):
         url = f.attachments[0]["full_save_path"]
         stem = Path(f.attachments[0].get("original_filename") or f.no_pengumuman).stem \
             or f.no_pengumuman.replace("/", "-")
@@ -630,8 +640,17 @@ def _collect_disclosure(res: DisclosureFetchResult) -> CollectOutcome:
             art = artifacts.store("idx_disclosure_pdf", f.filed_date, pdf, ext="pdf", stem=stem)
             pdf_paths[f.no_pengumuman] = str(art[0])
             pdf_arts.append(("idx_disclosure_pdf", f.filed_date, *art))
-        except Exception as exc:  # noqa: BLE001 — one bad PDF never aborts the day
+            fails = 0
+        except Exception as exc:  # noqa: BLE001 — one bad PDF never aborts the day; a REFUSAL by IDX does (below)
             notes.append(f"{f.no_pengumuman}: {type(exc).__name__}")
+            fails += 1
+            if idx_refused(exc):
+                refused = f"IDX refused a PDF ({str(exc)[:90]})"
+            elif fails >= DISCLOSURE_PDF_FAIL_STREAK:
+                refused = f"{fails} PDF downloads in a row failed"
+            if refused:
+                notes.append(f"STOPPED: {refused}; {len(todo) - i - 1} PDF(s) of this day not requested")
+                break                                          # the filing rows below are still stored; a later run fetches the missing PDFs
         time.sleep(CONFIG.request_delay_seconds)
 
     list_art = (
@@ -646,8 +665,9 @@ def _collect_disclosure(res: DisclosureFetchResult) -> CollectOutcome:
                 artifacts.record(cur, source, ld, path, sha, nbytes)
             rows = _persist_disclosure(cur, res, pdf_paths) if res.status == "ok" else 0
             detail = "; ".join(x for x in [res.detail, *notes] if x)
-            _log(cur, sd, res.status, rows, detail or None, "collect_disclosure")
-        return CollectOutcome(sd, res.status, rows, detail)
+            status = "blocked" if refused else res.status
+            _log(cur, sd, status, rows, detail or None, "collect_disclosure")
+        return CollectOutcome(sd, status, rows, detail)
     except Exception as exc:
         _log_error(sd, exc, "collect_disclosure")
         return CollectOutcome(sd, "error", 0, f"{type(exc).__name__}: {exc}")
@@ -658,18 +678,22 @@ def collect_disclosure_day(session_date: date) -> CollectOutcome:
         res = IdxDisclosureSource().fetch(session_date)
     except Exception as exc:
         _log_error(session_date, exc, "collect_disclosure")
-        return CollectOutcome(session_date, "error", 0, f"{type(exc).__name__}: {exc}")
+        return CollectOutcome(session_date, "blocked" if idx_refused(exc) else "error", 0, f"{type(exc).__name__}: {exc}")
     return _collect_disclosure(res)
 
 
 def collect_disclosure_range(start: date, end: date) -> list[CollectOutcome]:
     """Inclusive. Skips weekends locally; the feed simply returns no_data for days
-    with no filings (KSEI occasionally posts on a Saturday — a --date catches those)."""
+    with no filings (KSEI occasionally posts on a Saturday — a --date catches those).
+    Stops at the first day IDX refuses (403/429, a list call or a PDF): the days after it are not requested, the caller sees status
+    'blocked' on the last outcome. Days already stored are cheap to repeat (their PDFs are skipped), so the run can simply be started again later."""
     out: list[CollectOutcome] = []
     d = start
     while d <= end:
         if d.weekday() < 5:
             out.append(collect_disclosure_day(d))
+            if out[-1].status == "blocked":
+                break
             time.sleep(CONFIG.request_delay_seconds)
         d += timedelta(days=1)
     return out

@@ -138,7 +138,7 @@ TradeRecorder) harus tetap nonaktif: feed hanya mengizinkan satu koneksi WebSock
 |---|---|---|---|
 | IDX Stock Summary | `sources/idx.py` | `collect-price` | `price_bars`, `trading_calendar` |
 | IDX Index Summary | `sources/idx.py` | `collect-index` | `index_bars` |
-| IDX pengumuman (halts, filing) | `sources/trading_halt.py`, `sources/disclosure.py` | `collect-halts`, `collect-disclosure` | `trading_halts`, `disclosure_filings` |
+| IDX pengumuman (halts, filing) | `sources/trading_halt.py`, `sources/disclosure.py` | `collect-halts`, `collect-disclosure` (berhenti pada penolakan IDX pertama, HTTP 403/429 pada daftar atau PDF, atau 5 unduhan PDF gagal berturut-turut: hari itu tercatat `blocked`, hari berikutnya tidak diminta, kode keluar 2; baris laporan hari itu tetap disimpan dan PDF yang kurang diambil pada run berikutnya) | `trading_halts`, `disclosure_filings` |
 | PDF formulir KSEI | `sources/disclosure_pdf.py` | `parse-disclosure` | `disclosure_holdings` |
 | KSEI kepemilikan bulanan | `sources/ksei.py` | `collect-ownership` (`--pending` tiap hari), `ownership` | `ownership_monthly` |
 | Free float riil (LBRE bulanan emiten) | `freefloat.py` (pengumuman BEI "Registrasi Pemegang Efek", PDF templat BEI) | `collect-free-float` (`--recent` tiap hari, `--backfill`) | `free_float_monthly` (dipakai `FLOAT2-ASING-PADAT`). Jumlah pemegang: `holders_sid` (pemilik SID bulan ini, templat baru) dan `holders`, `holders_prev`, `holders_basis` (dua bulan dari laporan yang SAMA; basis `pemilik_sid` atau `jumlah_pemegang_saham` untuk templat lama, yang berganti antara Jan dan Jun 2026; jangan membandingkan level lintas basis) |

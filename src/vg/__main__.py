@@ -568,9 +568,11 @@ def main(argv: list[str] | None = None) -> int:
             if latest is None:
                 print("no trading_calendar rows — run collect-price first")
                 return 1
-            _print(collect.collect_disclosure_day(latest))
+            outs = [collect.collect_disclosure_day(latest)]
+            _print(outs[0])
         elif args.date:
-            _print(collect.collect_disclosure_day(_d(args.date)))
+            outs = [collect.collect_disclosure_day(_d(args.date))]
+            _print(outs[0])
         else:
             start, end = _d(args.backfill[0]), _d(args.backfill[1])
             print(f"backfill {start} .. {end}")
@@ -579,6 +581,10 @@ def main(argv: list[str] | None = None) -> int:
                 _print(o)
             ok = sum(1 for o in outs if o.status == "ok")
             print(f"done: {ok}/{len(outs)} days with filings")
+        if outs and outs[-1].status == "blocked":      # exit code 2 so a wrapper (eod.sh run_or_alert, a backfill script) can stop and alert
+            print(f"STOPPED: IDX refused the request on {outs[-1].session_date} ({outs[-1].detail[:150]}). "
+                  "The days after it were not requested. Wait, then run the same command again: stored days are skipped.")
+            return 2
         return 0
 
     if args.cmd == "collect-holders1pct":
