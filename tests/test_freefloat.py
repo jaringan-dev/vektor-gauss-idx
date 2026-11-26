@@ -236,11 +236,51 @@ def test_the_zero_reports_are_corrected_from_their_archived_pdf_and_only_the_hol
 def test_a_row_the_archive_cannot_settle_is_left_alone_and_listed(monkeypatch, tmp_path):
     zero = BBCA.replace("767.281 759.569 7.712", "17.427 0 17.427")
     fine = BBCA.replace("767.281 759.569 7.712", "17.427 17.500 73")
+    other = BBCA.replace("767.281 759.569 7.712", "17.427 18.000 573")
     rows = [_row("NOPD", "1"), _row("TWOF", "2"), _row("SAME", "3", sid=17500, hold=17500)]
-    cur = _reparse_env(monkeypatch, tmp_path, rows, {"TWOF-2": [zero, fine], "SAME-3": [fine]})
+    cur = _reparse_env(monkeypatch, tmp_path, rows, {"TWOF-2": [fine, other], "SAME-3": [fine]})
     res = ff.reparse_holders(apply=True)
-    assert res["no_pdf"] == [("NOPD", "2026-10-31")] and res["ambiguous"] == [("TWOF", "2026-10-31")]       # two files that disagree: not guessed
+    assert res["no_pdf"] == [("NOPD", "2026-10-31")] and res["ambiguous"] == [("TWOF", "2026-10-31")]       # two DIFFERENT usable counts: not guessed
     assert res["unchanged"] == 1 and res["updated"] == 0 and not [s for s, _p in cur.sql if s.startswith("UPDATE")]
+
+
+# ---- one announcement with two PDFs: a usable twin wins over the one that prints 0 (BWPT, Sep-2026) -----------------------------------------
+
+def test_the_choice_between_attachments_is_the_first_usable_one_of_the_same_report():
+    def fig(**o):
+        base = dict(free_float_shares=100.0, listed_shares=400.0, free_float_pct=25.0, prev_free_float_shares=100.0, prev_listed_shares=400.0,
+                    holders_sid=1200, consistent=True, holders=1200, holders_prev=1100, holders_basis="pemilik_sid")
+        base.update(o)
+        return ff.LbreFigures(**base)
+
+    zero = fig(holders_sid=None, holders=None, holders_prev=None, holders_basis=None)
+    good, good2 = fig(), fig(holders=1300, holders_sid=1300)
+    other_report = fig(free_float_shares=90.0, free_float_pct=22.5)
+    assert ff.pick_figures([]) is None
+    assert ff.pick_figures([(zero, "a", None), (good, "b", None)])[1] == "b"                      # the usable twin beats the 0
+    assert ff.pick_figures([(good, "a", None), (good2, "b", None)])[1] == "a"                     # both usable: the first stays
+    assert ff.pick_figures([(zero, "a", None), (zero, "b", None)])[1] == "a"                      # none usable: the first, as before
+    assert ff.pick_figures([(zero, "a", None), (other_report, "b", None)])[1] == "a"              # a usable attachment of ANOTHER report is not taken
+    assert ff.same_report(good, good2) and not ff.same_report(good, other_report)
+
+
+def test_two_pdfs_of_one_announcement_are_settled_when_only_one_is_usable_and_it_agrees_with_the_stored_previous_count(monkeypatch, tmp_path):
+    zero = BBCA.replace("767.281 759.569 7.712", "36.195 0 36.195")
+    good = BBCA.replace("767.281 759.569 7.712", "36.195 36.585 390")
+    cur = _reparse_env(monkeypatch, tmp_path, [_row("BWPT", "071", prev=36195, month=date(2026, 9, 30))], {"BWPT-071": [zero, good]})
+    res = ff.reparse_holders(apply=True)
+    assert res["ambiguous"] == [] and res["changed"] == [("BWPT", "2026-09-30", (0, 0, 36195), (36585, 36585, 36195))] and res["updated"] == 1
+    assert [p for s, p in cur.sql if s.startswith("UPDATE")] == [(36585, 36585, 36195, "pemilik_sid", "BWPT", date(2026, 9, 30))]
+
+
+def test_the_usable_twin_is_not_taken_when_it_disagrees_with_the_stored_row_or_describes_another_report(monkeypatch, tmp_path):
+    zero = BBCA.replace("767.281 759.569 7.712", "36.195 0 36.195")
+    good = BBCA.replace("767.281 759.569 7.712", "36.195 36.585 390")
+    elsewhere = good.replace("42,46 42,46", "40,00 40,00").replace("51.820.646.928", "48.816.919.800")        # another report's free float
+    rows = [_row("PREV", "1", prev=30000), _row("ELSE", "2", prev=36195)]
+    cur = _reparse_env(monkeypatch, tmp_path, rows, {"PREV-1": [zero, good], "ELSE-2": [zero, elsewhere]})
+    res = ff.reparse_holders(apply=True)
+    assert sorted(res["ambiguous"]) == [("ELSE", "2026-10-31"), ("PREV", "2026-10-31")] and res["updated"] == 0 and not res["changed"]
 
 
 def test_the_reparse_command_counts_by_default_and_writes_only_with_apply(monkeypatch, capsys):

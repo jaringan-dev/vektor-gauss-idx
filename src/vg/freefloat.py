@@ -123,6 +123,25 @@ def parse_lbre(text: str) -> LbreFigures | None:
                        basis if cur_h is not None else None)
 
 
+def same_report(a: LbreFigures, b: LbreFigures) -> bool:
+    """Two attachments that describe one report: the same listed shares and the same free-float shares and percentage."""
+    return a.listed_shares == b.listed_shares and a.free_float_shares == b.free_float_shares and abs(a.free_float_pct - b.free_float_pct) < 0.005
+
+
+def pick_figures(candidates: list):
+    """The figures to keep for ONE announcement. `candidates` = [(figures, url, month)] in attachment order. Rule (26 Nov 2026, BWPT Sep-2026: the
+    announcement had two PDFs, `36.195 0 36.195` came first and was stored, the other said `36.195 36.585 390`, and next month's report confirmed 36,585):
+    the first attachment whose holder block is usable AND that describes the same report as the first one; when none does, the first. A PDF that prints
+    0 under "Bulan Sekarang" has no usable holder block (`parse_lbre`), so a valid twin wins over it. None without candidates."""
+    if not candidates:
+        return None
+    first = candidates[0]
+    for c in candidates:
+        if c[0].holders is not None and same_report(c[0], first[0]):
+            return c
+    return first
+
+
 def report_month(announced: datetime) -> date:
     """Fallback for the month an LBRE describes: the month BEFORE it was announced (it is due in the first days of the next
     month). Returned as that month's last calendar day. `stated_month` (from the PDF) wins when present: a correction filed
@@ -223,6 +242,7 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                     if (a["ticker"], a["no"]) in have and not refetch:
                         stats["skipped"] += 1
                         continue
+                    cands: list = []        # every attachment that parsed, until one has a usable holder block (see pick_figures)
                     fig, url, month = None, None, None
                     for u in a["urls"]:
                         try:
@@ -254,10 +274,13 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                             continue
                         finally:
                             time.sleep(pause)
-                        fig = parse_lbre(text)
-                        if fig is not None:
-                            url, month = u, stated_month(text)
-                            break
+                        got = parse_lbre(text)
+                        if got is not None:
+                            cands.append((got, u, stated_month(text)))
+                            if got.holders is not None:
+                                break               # a usable holder block: no need to download the other attachments
+                    best = pick_figures(cands)
+                    fig, url, month = best if best else (None, None, None)
                     if stats["blocked"]:
                         break                       # 429: stop asking; the day's stored rows are committed below
                     if fig is None:
@@ -330,19 +353,32 @@ def reparse_holders(*, apply: bool = False) -> dict:
             if not files:
                 out["no_pdf"].append((ticker, month.isoformat()))
                 continue
-            results = set()
+            figs = []
             try:
                 for f in files:
                     with open(f, "rb") as fh:
-                        fig = parse_lbre(_pdf_text(fh.read()))
-                    results.add(None if fig is None else (fig.holders_sid, fig.holders, fig.holders_prev, fig.holders_basis))
+                        figs.append(parse_lbre(_pdf_text(fh.read())))
             except Exception:  # noqa: BLE001 - a corrupt file is reported, not hidden
                 out["unreadable"].append((ticker, month.isoformat()))
                 continue
-            if len(results) != 1 or None in results:
+            if None in figs:
                 out["ambiguous"].append((ticker, month.isoformat()))
                 continue
-            new = next(iter(results))
+            tuples = {(g.holders_sid, g.holders, g.holders_prev, g.holders_basis) for g in figs}
+            if len(tuples) == 1:
+                new = next(iter(tuples))
+            else:
+                # the files disagree. Only one case is settled: every file describes the same report, exactly one holder block is usable and the others
+                # are the unusable (0) kind, and the usable one agrees with the stored row on the previous month's count. Anything else is listed, not guessed.
+                usable = {t for g, t in ((g, (g.holders_sid, g.holders, g.holders_prev, g.holders_basis)) for g in figs) if g.holders is not None}
+                same = all(same_report(g, figs[0]) for g in figs)
+                if not (same and len(usable) == 1):
+                    out["ambiguous"].append((ticker, month.isoformat()))
+                    continue
+                new = next(iter(usable))
+                if prev is not None and new[2] != prev:
+                    out["ambiguous"].append((ticker, month.isoformat()))
+                    continue
             if new == (sid, hold, prev, basis):
                 out["unchanged"] += 1
                 continue

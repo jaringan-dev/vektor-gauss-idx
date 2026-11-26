@@ -228,3 +228,50 @@ def test_idx_reset_session_clears_the_shared_session():
     idxmod._cffi_session, idxmod._cffi_warm = object(), True
     idxmod.reset_session()
     assert idxmod._cffi_session is None and idxmod._cffi_warm is False
+
+
+# ---- one announcement with several attachments: a usable holder block wins over a printed 0 (BWPT, Sep-2026) ---------------------------------
+
+def _two_attachments(monkeypatch, rig, figs):
+    """The announcement of AAAA has two PDFs; `figs` are what parse_lbre says about them in order. Returns what was inserted and which PDFs were downloaded."""
+    calls, _plan = rig
+    seen = []
+    orig = _Cur.execute
+
+    def spy(self, sql="", params=None, *a, **k):
+        if "INSERT INTO free_float_monthly" in sql:
+            seen.append(params)
+        return orig(self, sql, params, *a, **k)
+
+    monkeypatch.setattr(_Cur, "execute", spy)
+    monkeypatch.setattr(ff, "_announcements", lambda src, day, cur=None: [{"ticker": "AAAA", "no": "A-1", "at": datetime(day.year, day.month, day.day, 8),
+                                                                           "urls": ["https://x/a.pdf", "https://x/b.pdf"], "correction": False}])
+    it = iter(figs)
+    monkeypatch.setattr(ff, "parse_lbre", lambda text: next(it))
+    stats = ff.collect(D1, D1)
+    return stats, seen, calls["pdfs"]
+
+
+def test_a_printed_zero_in_the_first_attachment_is_replaced_by_a_usable_second_one(rig, monkeypatch):
+    zero = _figures(holders_sid=None, holders=None, holders_prev=None, holders_basis=None)
+    good = _figures(holders_sid=36585, holders=36585, holders_prev=36195)
+    stats, seen, pdfs = _two_attachments(monkeypatch, rig, [zero, good])
+    assert pdfs == ["a", "b"] and stats["stored"] == 1 and len(seen) == 1
+    assert (seen[0]["sid"], seen[0]["h"], seen[0]["hp"], seen[0]["url"]) == (36585, 36585, 36195, "https://x/b.pdf")
+
+
+def test_a_usable_first_attachment_is_enough_and_the_second_is_never_downloaded(rig, monkeypatch):
+    stats, seen, pdfs = _two_attachments(monkeypatch, rig, [_figures(), _figures(holders=1, holders_sid=1)])
+    assert pdfs == ["a"] and seen[0]["h"] == 1200 and seen[0]["url"] == "https://x/a.pdf"
+
+
+def test_when_no_attachment_has_a_usable_block_the_first_is_stored_as_before(rig, monkeypatch):
+    zero = _figures(holders_sid=None, holders=None, holders_prev=None, holders_basis=None)
+    stats, seen, pdfs = _two_attachments(monkeypatch, rig, [zero, zero])
+    assert pdfs == ["a", "b"] and seen[0]["url"] == "https://x/a.pdf" and seen[0]["h"] is None and stats["stored"] == 1
+
+
+def test_a_usable_attachment_of_another_report_is_not_taken(rig, monkeypatch):
+    zero = _figures(holders_sid=None, holders=None, holders_prev=None, holders_basis=None)
+    stats, seen, pdfs = _two_attachments(monkeypatch, rig, [zero, _figures(free_float_shares=90.0, free_float_pct=22.5)])
+    assert seen[0]["url"] == "https://x/a.pdf" and seen[0]["h"] is None
