@@ -430,7 +430,9 @@ a.fchip:hover, a.fchip:focus-visible { border-color:var(--fg); }
 a.fchip.on { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); font-weight:600; }
 a.fchip.clear { color:var(--muted); border-style:dashed; }
 span.fchip.off { color:var(--muted); }
-a.sortlink { color:var(--muted); text-decoration:none; font-size:11px; margin-left:3px; }
+/* The sort icon is a 6 x 12 px glyph next to the column's term link: a 24 x 24 px box (WCAG 2.5.8; the phone rule below already did this). The margins pull
+   it back so the header row does not grow and the column barely widens: -6 px above and below, -9 px at the right into the cell's 10 px of empty padding. */
+a.sortlink { color:var(--muted); text-decoration:none; font-size:11px; margin:-6px -9px -6px 3px; display:inline-flex; align-items:center; justify-content:center; min-width:24px; min-height:24px; }
 a.sortlink.on, a.sortlink:hover { color:var(--fg); }
 nav.pager { display:flex; gap:14px; align-items:center; justify-content:center; margin-top:12px; color:var(--muted); font-size:13px; }
 .answer { background:var(--glass); border:1px solid var(--glass-edge); border-left:4px solid var(--accent); border-radius:var(--r-sm); box-shadow:var(--shadow);

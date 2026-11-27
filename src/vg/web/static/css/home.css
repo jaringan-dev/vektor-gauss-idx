@@ -75,7 +75,7 @@
 .mv-h a { font-weight:400; font-size:11px; }
 .mv-card ol { margin:0; padding:0; list-style:none; }
 .mv-card li { display:flex; gap:6px; align-items:baseline; font-variant-numeric:tabular-nums; }
-.mv-card li a { font-weight:600; min-width:44px; }
+.mv-card li a { font-weight:600; min-width:44px; min-height:24px; display:inline-flex; align-items:center; }   /* 24 px tall (WCAG 2.5.8): the ticker was 44 x 19 px next to its neighbours */
 .mv-card li .m { color:var(--muted); margin-left:auto; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .mv-rule { color:var(--muted); font-size:10px; margin-top:2px; }
 @media (max-width:1100px) {   /* below ~1100px five cards cannot show their value column: one swipeable row inside its own box: the cards never push the screener down, the page never scrolls sideways */
