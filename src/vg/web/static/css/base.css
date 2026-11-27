@@ -272,6 +272,7 @@ td.aggr { white-space:nowrap; }
 .meter i { display:block; height:100%; background:var(--pos); border-radius:999px; }
 .meter i.over { background:var(--neg); }
 details.panel-lite { margin:-6px 0 18px; }
+details.panel-lite > .table-scroll { overflow-x:auto; }   /* the fold is not inside a .panel (which scrolls itself): at 320 px its 440 px table made the whole page scroll sideways (WCAG 1.4.10) */
 tr.is-bad td:first-child { box-shadow:inset 3px 0 0 var(--neg); }
 /* stock page widgets: gauge, HAKA/HAKI split, overlap matrix */
 .widgets { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); margin:4px 0 14px; }

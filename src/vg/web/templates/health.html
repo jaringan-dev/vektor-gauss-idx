@@ -38,10 +38,12 @@
     </section>
     {% if e and e.rows|length > 1 %}
     <details class="panel-lite"><summary>Last {{ e.rows|length }} EOD runs</summary>
+      <div class="table-scroll" role="region" aria-label="Recent EOD run times, scrolls inside this box" tabindex="0">
       <table aria-label="Recent EOD run times">
         <thead><tr><th scope="col" style="text-align:left">Day</th><th scope="col">Started</th><th scope="col">Total</th><th scope="col">Order-flow harvest</th></tr></thead>
         <tbody>{% for r in e.rows %}<tr><td style="text-align:left">{{ r.day }}</td><td>{{ r.start }}</td><td>{{ r.total }}</td><td class="{{ 'neg' if r.over else '' }}">{{ r.harvest }}{% if r.over %} (over budget){% endif %}</td></tr>{% endfor %}</tbody>
       </table>
+      </div>
     </details>
     {% endif %}
 
