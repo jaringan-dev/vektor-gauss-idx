@@ -148,9 +148,9 @@
     <div class="panel" id="run-log">
       <h2>Run log</h2>
       {% if runlog %}
-      <p class="chips pills" aria-label="Run log filter">
-        <a class="fchip{{ ' on' if runlog.filter == 'all' else '' }}" href="?runs=all#run-log"{% if runlog.filter == 'all' %} aria-pressed="true"{% endif %}>All runs ({{ runlog.total }})</a>
-        <a class="fchip{{ ' on' if runlog.filter == 'problems' else '' }}" href="?runs=problems#run-log"{% if runlog.filter == 'problems' %} aria-pressed="true"{% endif %}>Problems only ({{ runlog.problems }})</a>
+      <p class="chips pills" role="group" aria-label="Run log filter">
+        <a class="fchip{{ ' on' if runlog.filter == 'all' else '' }}" href="?runs=all#run-log"{% if runlog.filter == 'all' %} aria-current="true"{% endif %}>All runs ({{ runlog.total }})</a>
+        <a class="fchip{{ ' on' if runlog.filter == 'problems' else '' }}" href="?runs=problems#run-log"{% if runlog.filter == 'problems' %} aria-current="true"{% endif %}>Problems only ({{ runlog.problems }})</a>
       </p>
       <p class="note">Every collector, compute and validation step writes a row here when it ends. A status other than ok or no_data is a problem; the reason is in the last column (hover for the full text).</p>
       {% if runlog.rows %}

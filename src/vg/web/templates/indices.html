@@ -20,7 +20,7 @@
       {% else %}
         {% set d = v.detail %}
         <h2>{{ d.code }}{% if d.name %}: {{ d.name }}{% endif %} <span class="note" style="font-weight:400">· {{ d.group }}</span></h2>
-        <p class="chips" aria-label="Range"><span data-lwc-part="idx-ranges">{% for c in v.ranges %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}#detail"{% if c.on %} aria-pressed="true"{% endif %}>{{ c.label }}</a>{% endfor %}</span>
+        <p class="chips" role="group" aria-label="Range"><span data-lwc-part="idx-ranges">{% for c in v.ranges %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}#detail"{% if c.on %} aria-current="true"{% endif %}>{{ c.label }}</a>{% endfor %}</span>
           <a class="fchip" href="{{ v.close_href }}">Close</a></p>
         {{ chart_lwc('index', none, d.chart, d.chart_m, 'Line chart of the ' ~ d.code ~ ' index, daily closes, ' ~ d.start ~ ' to ' ~ d.end ~ '. Last close ' ~ '{:,.2f}'.format(d.row.last) ~ '.', none, none, none, d.lwc) }}
       <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
@@ -33,7 +33,7 @@
 
     <div class="panel">
       <h2>All indices</h2>
-      <p class="chips" aria-label="Group">{% for c in v.chips %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}"{% if c.on %} aria-pressed="true"{% endif %}>{{ c.label }}</a>{% endfor %}</p>
+      <p class="chips" role="group" aria-label="Group">{% for c in v.chips %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}"{% if c.on %} aria-current="true"{% endif %}>{{ c.label }}</a>{% endfor %}</p>
       <p class="note">Sorted by {{ v.sort_label|lower }}. Click a column title to sort by it (biggest first); click an index for its history.</p>
       <table class="sticky" aria-label="Indices">
         <thead><tr><th scope="col" style="text-align:left"><a href="{{ v.heads[0].href }}">Index</a></th>

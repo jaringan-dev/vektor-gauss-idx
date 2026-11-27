@@ -171,6 +171,11 @@ def test_overlap_rows_and_watchlist_carry_the_quadrant():
     assert ov["rows"][0]["quad"]["word"] == "Markdown" and ov["watch"][0]["quad"]["word"] == "Markdown" and ov["watch"][1]["quad"] is None
 
 
+def test_home_filter_chips_mark_the_current_view_with_aria_current(client):
+    from .chip_a11y import assert_chip_rows_are_accessible
+    assert assert_chip_rows_are_accessible(client.get("/?fresh=1").text, rows=1, labels=("Filters",)) >= 1
+
+
 def test_home_labels_the_shown_stocks_with_their_quadrant(client):
     t = client.get("/?fresh=1").text
     boxes = re.search(r'<section class="clusters".*?</section>', t, re.DOTALL).group(0)

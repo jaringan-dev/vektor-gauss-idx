@@ -232,12 +232,19 @@ def test_the_page_shows_five_rankings_a_leader_strip_and_a_table(page):
     r = page.get("/movers")
     assert r.status_code == 200
     t = r.text
-    pills = re.search(r'<p class="chips pills" aria-label="Ranking">(.*?)</p>', t, re.DOTALL).group(1)
+    pills = re.search(r'<p class="chips pills" role="group" aria-label="Ranking">(.*?)</p>', t, re.DOTALL).group(1)
     assert [m for m in re.findall(r'>(Top [a-z]+)</a>', pills)] == ["Top gainer", "Top loser", "Top value", "Top volume", "Top frequency"]
     assert t.count('class="kpi') >= 5 and "Leaders of every ranking" in t
     body = re.search(r"<tbody.*?</tbody>", t, re.DOTALL).group(0)
     assert body.index("UPA") < body.index("UPB") and "+30.00%" in body                                  # the default board is the gainers
     assert len(re.findall(r'<a [^>]*aria-current="page"[^>]*href="/movers"|<a [^>]*href="/movers"[^>]*aria-current="page"', t)) == 1
+
+
+def test_the_ranking_and_filter_chips_mark_the_current_choice_with_aria_current(page):
+    from .chip_a11y import assert_chip_rows_are_accessible
+    assert assert_chip_rows_are_accessible(page.get("/movers").text, rows=2, labels=("Ranking", "Filters")) >= 1
+    t = page.get("/movers?board=value&liquid=1&reg=1").text
+    assert assert_chip_rows_are_accessible(t, rows=2) >= 3                                         # the board, Liquid and Regular are all on
 
 
 def test_each_board_and_both_switches_work_from_the_address(page):

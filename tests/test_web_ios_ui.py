@@ -341,6 +341,12 @@ def test_the_system_page_shows_the_eod_time_the_harvest_budget_and_the_run_log(h
     assert "feed returned 502" in only and ">collect_price<" not in only.split('id="run-log"')[1]
 
 
+def test_the_run_log_filter_marks_the_current_choice_with_aria_current(health):
+    from .chip_a11y import assert_chip_rows_are_accessible
+    assert assert_chip_rows_are_accessible(health.get("/health").text, rows=1, labels=("Run log filter",)) == 1
+    assert assert_chip_rows_are_accessible(health.get("/health?runs=problems").text, rows=1) == 1
+
+
 def test_the_system_page_still_renders_when_the_log_or_the_table_is_unavailable(health, monkeypatch):
     monkeypatch.setattr(eodlog, "load", lambda path=None, limit=7: None)
 

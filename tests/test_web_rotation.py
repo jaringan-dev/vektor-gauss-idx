@@ -383,6 +383,11 @@ def test_no_indonesian_sector_name_is_visible_anywhere_on_the_rotation_pages(cli
         assert "Financials" in text and "Consumer Non-Cyclicals" in text
 
 
+def test_rotation_chip_rows_mark_the_current_sector_and_bar_size_with_aria_current(client):
+    from .chip_a11y import assert_chip_rows_are_accessible
+    assert assert_chip_rows_are_accessible(client.get("/rotation").text, rows=2, labels=("Sector", "Bar size")) >= 1
+
+
 def test_the_sector_chips_link_with_english_names_that_round_trip(client):
     t = client.get("/rotation").text
     hrefs = re.findall(r'<a class="fchip[^"]*" href="\?sector=([^"&]+)"', t)

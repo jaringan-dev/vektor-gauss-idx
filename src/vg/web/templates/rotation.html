@@ -15,11 +15,11 @@
 
     <div class="panel">
       <h2>{% if p.sector %}{{ v.sector_name }}: stocks against the {{ v.bench_name|replace('the ', '') }}{% else %}Sectors against the Jakarta Composite{% endif %}</h2>
-      <p class="chips" aria-label="Sector">
-        {% for c in chips.sectors %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}"{% if c.on %} aria-pressed="true"{% endif %}>{{ c.label }}</a>{% endfor %}
+      <p class="chips" role="group" aria-label="Sector">
+        {% for c in chips.sectors %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}"{% if c.on %} aria-current="true"{% endif %}>{{ c.label }}</a>{% endfor %}
       </p>
-      <p class="chips" aria-label="Bar size">
-        {% for c in chips.freqs %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}"{% if c.on %} aria-pressed="true"{% endif %}>{{ c.label }}</a>{% endfor %}
+      <p class="chips" role="group" aria-label="Bar size">
+        {% for c in chips.freqs %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}"{% if c.on %} aria-current="true"{% endif %}>{{ c.label }}</a>{% endfor %}
       </p>
       {% if v.chart %}
       <p class="note">Latest bar {{ v.last_bar }}. {{ v.n_shown }} {{ 'stocks' if p.sector else 'sectors' }} shown{% if p.sector %} (the most liquid, traded above Rp5 billion a day on average){% endif %}.

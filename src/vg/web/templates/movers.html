@@ -34,11 +34,11 @@
 
     <div class="panel">
       <h2>{{ v.board_label }} — session {{ v.session_date }}</h2>
-      <p class="chips pills" aria-label="Ranking">
-        {% for p in v.pills %}<a class="fchip{{ ' on' if p.on else '' }}" href="{{ p.href }}" title="{{ p.title }}"{% if p.on %} aria-pressed="true"{% endif %}>{{ p.label }}</a>{% endfor %}
+      <p class="chips pills" role="group" aria-label="Ranking">
+        {% for p in v.pills %}<a class="fchip{{ ' on' if p.on else '' }}" href="{{ p.href }}" title="{{ p.title }}"{% if p.on %} aria-current="true"{% endif %}>{{ p.label }}</a>{% endfor %}
       </p>
-      <p class="chips pills" aria-label="Filters">
-        {% for t in v.toggles %}<a class="fchip{{ ' on' if t.on else '' }}" href="{{ t.href }}" title="{{ t.title }}"{% if t.on %} aria-pressed="true"{% endif %}>{{ t.label }}</a>{% endfor %}
+      <p class="chips pills" role="group" aria-label="Filters">
+        {% for t in v.toggles %}<a class="fchip{{ ' on' if t.on else '' }}" href="{{ t.href }}" title="{{ t.title }}"{% if t.on %} aria-current="true"{% endif %}>{{ t.label }}</a>{% endfor %}
       </p>
       <form method="get" action="/movers" class="filterbar" aria-label="Session">
         <input type="hidden" name="board" value="{{ v.board }}">

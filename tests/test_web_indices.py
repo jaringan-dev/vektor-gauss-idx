@@ -111,6 +111,12 @@ def test_indices_page_lists_the_groups_the_table_and_the_stopped_note(client):
     assert "Jakarta Composite Index (IHSG)" in r.text and 'href="?code=LQ45#detail"' in r.text
 
 
+def test_indices_chip_rows_mark_the_current_group_and_range_with_aria_current(client):
+    from .chip_a11y import assert_chip_rows_are_accessible
+    assert assert_chip_rows_are_accessible(client.get("/indices").text, rows=1, labels=("Group",)) >= 1
+    assert assert_chip_rows_are_accessible(client.get("/indices?code=COMPOSITE&range=3M").text, rows=2, labels=("Group", "Range")) >= 2
+
+
 def test_indices_page_for_one_index_draws_the_history(client):
     t = client.get("/indices?code=COMPOSITE&range=3M").text
     assert "Index history" in t and 'aria-label="Range"' in t and "sessions):" in t and "No history is available" not in t
