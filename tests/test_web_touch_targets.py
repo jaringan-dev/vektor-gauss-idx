@@ -1,8 +1,10 @@
 """Touch-target size (WCAG 2.2 2.5.8, 24 x 24 CSS px) of the controls that were measured too small, checked in a real headless Chrome.
 
-28 Nov 2026 measurement of seven pages (1280 and 500 px wide): the only targets that failed were the sort icons in table headers (`a.sortlink`, 6 x 12 px,
-next to the column's term link) and the ticker links in the home page's small mover cards (`.mv-card li a`, 44 x 19 px). Heights and widths only exist
-in a layout engine, so these tests render the page with its CSS and measure; they are skipped where no Chrome is installed.
+28 Nov 2026 measurement of 27 pages (1280 and 500 px wide, every fold open): the only targets that failed, all on desktop, were the sort icons in table
+headers (`a.sortlink`, 6 x 12 px, next to the column's term link), the ticker links in the home page's small mover cards (`.mv-card li a`, 44 x 19 px)
+and, on /movers, the card titles (`a.kpi-link`) and the leader tickers in the cards (`.kpi .s a.tk`), 14 px tall. (The first pass measured seven pages, some
+of them only in part because the render lacked the suite's autouse stubs, and missed /movers.) Heights and widths only exist in a layout engine, so
+these tests render the page with its CSS and measure; they are skipped where no Chrome is installed.
 """
 from __future__ import annotations
 
@@ -81,3 +83,9 @@ def test_the_ticker_links_in_the_home_mover_cards_are_24_px_tall(page, tmp_path)
     got = _measure(page.get("/").text, [".mv-card li a"], 1280, tmp_path)[".mv-card li a"]
     assert len(got) >= 5, got
     assert all(h >= 24 for _w, h in got), got                                    # was 19.2 px
+
+
+def test_the_movers_card_titles_and_leader_tickers_are_24_px_tall(page, tmp_path):  # noqa: F811
+    got = _measure(page.get("/movers").text, [".kpi-link", ".kpi .s a.tk"], 1280, tmp_path)
+    assert len(got[".kpi-link"]) >= 5 and len(got[".kpi .s a.tk"]) >= 5, got        # five boards, each with leaders (else this proves nothing)
+    assert all(h >= 24 for sel in got.values() for _w, h in sel), got               # was 14 px

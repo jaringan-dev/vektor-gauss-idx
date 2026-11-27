@@ -295,6 +295,7 @@ table.matrix.alert td.shared { border:2px solid var(--wash-fg); background:var(-
 .badge.warn-pill { background:var(--warn-bg); color:var(--warn-fg); }
 a.kpi-link { color:inherit; text-decoration:none; }
 a.kpi-link:hover { text-decoration:underline; }
+a.kpi-link, .kpi .s a.tk { display:inline-flex; align-items:center; min-height:24px; }   /* the card title and the leader tickers on /movers were 14 px tall (WCAG 2.5.8); the phone rule already did this, as home.css does for .hero-pop a.tk */
 .badge.ready { text-decoration:none; }
 p.pills { gap:8px; margin:0 0 12px; }
 td.bpi .bar { display:inline-block; width:48px; height:6px; margin-left:8px; vertical-align:middle; border-radius:3px; background:var(--prob-bg); overflow:hidden; }
