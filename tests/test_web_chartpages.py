@@ -16,11 +16,13 @@ from vg.web import app as webapp  # noqa: E402
 from vg.web import indices, inventory  # noqa: E402
 from vg.web import pattern as patternmod  # noqa: E402
 
+from .chart_a11y import assert_host_names_an_svg_description
 from .test_web_indices import LATEST, _days, _raw as idx_raw  # noqa: E402
 from .test_web_indices import client as idx_client  # noqa: E402, F401
 from .test_web_stock import _fwd_row, _pattern_raw, _snapshot, client  # noqa: E402, F401
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "vg" / "web" / "static"
+
 
 
 def _data(html: str) -> dict:
@@ -62,6 +64,7 @@ def test_pattern_page_embeds_the_series_keeps_the_svg_and_needs_no_request(clien
     t = client.get("/pattern/broker2-asing-akum").text
     box = _box(t, "bars")
     assert "data-src" not in box and 'role="img"' in box and " hidden" in box and "BROKER2-ASING-AKUM" in box
+    assert "Number of" in assert_host_names_an_svg_description(t, box)                              # the hidden SVG's summary stays reachable
     _loads_library_then_chart_js_and_carries_the_notice(t)
     assert _data(t)["points"][-1] == {"time": _pattern_raw()["calendar"][-1].isoformat(), "value": 77}
     assert '<svg' in t.split('class="lwc-wrap"')[1].split('class="lwc"')[0] and "How often it fires" in t
@@ -88,6 +91,7 @@ def test_index_page_embeds_the_history_and_marks_what_the_browser_will_update(id
     t = idx_client.get("/indices?code=COMPOSITE&range=3M").text
     box = _box(t, "index")
     assert "data-src" not in box and 'aria-label="Line chart of the COMPOSITE index' in box
+    assert "Daily closes from" in assert_host_names_an_svg_description(t, box)
     _loads_library_then_chart_js_and_carries_the_notice(t)
     assert len(_data(t)["points"]) == 400 and [r[0] for r in _data(t)["ranges"]] == ["1M", "3M", "6M", "1Y", "3Y", "All"]       # the order survives the JSON writer
     for name in ("start", "end", "n", "span", "lo", "hi"):
@@ -120,6 +124,7 @@ def test_inventory_page_embeds_the_series_and_keeps_the_svg_and_the_table(client
     t = client.get("/inventory?ticker=BBCA&range=3M&unit=lot").text
     box = _box(t, "inventory")
     assert "data-src" not in box and "Line chart: running net position" in box
+    assert "Running net position" in assert_host_names_an_svg_description(t, box)
     _loads_library_then_chart_js_and_carries_the_notice(t)
     d = _data(t)
     assert d["unit"] == "lot" and {ln["code"] for ln in d["lines"]} == {"AK", "YP"}

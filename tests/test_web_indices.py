@@ -117,6 +117,14 @@ def test_indices_chip_rows_mark_the_current_group_and_range_with_aria_current(cl
     assert assert_chip_rows_are_accessible(client.get("/indices?code=COMPOSITE&range=3M").text, rows=2, labels=("Group", "Range")) >= 2
 
 
+def test_the_index_chart_names_its_hidden_svg_description_that_exists_on_the_page(client):
+    t = client.get("/indices?code=COMPOSITE&range=3M").text
+    host = re.search(r'<div class="lwc"[^>]*>', t).group(0)
+    ref = re.search(r'aria-describedby="([^"]+)"', host)
+    assert ref, host                                                              # WCAG 1.1.1: the SVG is hidden once the chart is drawn, its summary must stay reachable
+    assert len(re.findall(rf'<desc id="{re.escape(ref.group(1))}">', t)) == 1     # the id it names is on this page, exactly once
+
+
 def test_indices_page_for_one_index_draws_the_history(client):
     t = client.get("/indices?code=COMPOSITE&range=3M").text
     assert "Index history" in t and 'aria-label="Range"' in t and "sessions):" in t and "No history is available" not in t

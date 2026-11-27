@@ -17,10 +17,12 @@ from vg.web import chartapi  # noqa: E402
 from vg.web import stock as stockmod  # noqa: E402
 
 from ._assets import inline_assets  # noqa: E402
+from .chart_a11y import assert_host_names_an_svg_description
 from .test_web_stock import PASSED, TRACK, _raw, _with_charts, _with_zones, client  # noqa: E402, F401
 
 STATIC = Path(__file__).resolve().parents[1] / "src" / "vg" / "web" / "static"
 D1, D2, D3 = date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 18)
+
 
 
 def _rows():
@@ -103,6 +105,7 @@ def test_stock_page_keeps_the_svg_and_adds_the_interactive_container(client, mon
     assert '<svg' in wrap and 'class="chart-wide"' in wrap and 'class="chart-narrow"' in wrap          # the fallback is still in the page
     box = re.search(r'<div class="lwc"[^>]*>', t).group(0)
     assert 'role="img"' in box and re.search(r'aria-label="Candlestick chart of BBCA[^"]+Last close', box) and " hidden" in box
+    assert "Daily candles for the last" in assert_host_names_an_svg_description(t, box)
     levels = json.loads(re.search(r"data-levels='([^']*)'", box).group(1))
     assert 'data-title="Price"' in box and levels[0] == {"price": 4900.0, "label": "Low 10%", "kind": "stop"} and levels[2]["kind"] == "target"
     assert "Price, last 90 sessions" in t                                                           # the no-JS heading is unchanged

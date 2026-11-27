@@ -275,3 +275,26 @@ def test_candles_level_labels_never_print_on_top_of_each_other():
 def test_rotation_chart_can_be_drawn_wide_to_fill_the_panel():
     items = [{"label": "A", "quad": "Outperform", "pts": [(101, 101), (102, 102)]}, {"label": "B", "quad": "Underperform", "pts": [(99, 99), (98, 98)]}]
     assert 'viewBox="0 0 1080 520"' in charts.rotation_chart(items, 2, width=1080, height=520)
+
+
+def test_the_interactive_chart_points_at_the_hidden_svg_description_so_the_data_summary_is_not_lost():
+    # 27 Nov 2026 audit (WCAG 1.1.1): once Lightweight Charts is drawn, CSS hides the SVG and its <desc>; the canvas kept only a short aria-label.
+    # aria-describedby may reference a hidden element, so the canvas now names the wide SVG's <desc>.
+    pytest.importorskip("fastapi")
+    import re
+
+    from vg.web import app as webapp
+
+    days = _days(30)
+    closes = [100 + i for i in range(30)]
+    wide = charts.index_line(days, closes, uid="idx")
+    narrow = charts.index_line(days, closes, width=charts.W_MOBILE, height=220, uid="idx-m", tips=False)
+    render = webapp._TEMPLATES.env.from_string(
+        '{% from "_macros.html" import chart_lwc %}{{ chart_lwc("index", none, wide, narrow, "Line chart of the index.", none, none, none, none) }}').render
+    out = render(wide=wide, narrow=narrow)
+    host = re.search(r'<div class="lwc"[^>]*>', out).group(0)
+    assert 'aria-label="Line chart of the index."' in host and 'aria-describedby="idx-d"' in host        # the short label stays, the summary is added
+    target = re.search(r'<desc id="idx-d">(.*?)</desc>', out, re.DOTALL)
+    assert target and "Daily closes from" in target.group(1)                                              # the id it names exists, once, with the dates and range
+    assert out.count('id="idx-d"') == 1 and 'idx-m-d' not in host                                          # not the phone variant
+    assert 'aria-describedby' not in re.search(r'<div class="lwc"[^>]*>', render(wide="<svg></svg>", narrow=None)).group(0)   # no <desc>, no dangling reference
