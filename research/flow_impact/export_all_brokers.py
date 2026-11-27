@@ -1,7 +1,7 @@
 """Ekspor lebar: net_vol (beli-jual, lembar) tiap broker per saham-hari + asing resmi. SELECT saja."""
 import os, subprocess, sys, io
 import pandas as pd
-SSH = ["ssh", "-i", os.path.expanduser("~/.ssh/vg_helipod"), "-o", "IdentitiesOnly=yes", "ubuntu@43.173.51.206"]
+from _q import SSH  # noqa: E402
 def run(sql, to=290):
     r = subprocess.run(SSH + ["sudo -u postgres psql vektorgauss -v ON_ERROR_STOP=1 -q"], input=f"SET statement_timeout='{to}s';\nCOPY ({' '.join(sql.split())}) TO STDOUT CSV HEADER;", capture_output=True, text=True)
     if r.returncode: sys.exit(r.stderr[:500])

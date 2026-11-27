@@ -1,6 +1,6 @@
 """Ekspor read-only dari VPS (SELECT saja) ke CSV lokal. Data < 2026-11-09 (in-sample)."""
 import subprocess, sys, os
-SSH = ["ssh", "-i", os.path.expanduser("~/.ssh/vg_helipod"), "-o", "IdentitiesOnly=yes", "ubuntu@43.173.51.206"]
+from _q import SSH  # noqa: E402
 RET = "'AG','CP','PD','XC','XL','YP'"   # = RETAIL_BROKERS (diverifikasi dari sources/vektorgauss.py)
 Q = {
 "flow_panel.csv": f"""
