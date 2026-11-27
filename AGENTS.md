@@ -80,6 +80,12 @@ tidak tersedia. Setiap butir berasal dari kejadian 22-24 Nov.
   protokol darurat di `OBSERVATION-CHECKLIST.md`.
 - Cache halaman memakai `_data_version()` (run_id terbaru di `run_log`) dengan `TTLCache(wait_on_new_version=True)`, supaya data
   EOD baru tampil pada kunjungan pertama. Jangan kembalikan ke cache yang menyajikan data lama setelah EOD.
+- **CodeGraph (hanya di PC, 27 Nov 2026).** Indeks kode lokal untuk mencari simbol, pemanggil, dan dampak sebuah perubahan:
+  tool MCP `codegraph_*` (butuh restart agen setelah pemasangan) atau CLI `codegraph query|callers|explore|status`. Indeks ada di
+  `.codegraph/` (tidak masuk git) dan menyinkron sendiri; bila ragu `codegraph status`, lalu `codegraph sync`. Tidak terpasang di
+  VPS dan tidak dipakai di sana. Hanya membaca kode, tidak memanggil feed (bagian 3). Telemetri dimatikan (`codegraph telemetry off`).
+  Hasilnya penunjuk, bukan bukti: sebelum mengubah fungsi atau CSS bersama tetap `grep` semua pemakainya (bagian 7), dan
+  "no tests found" tidak berarti tidak ada test.
 
 ## Rujukan
 `ARCHITECTURE.md` (peta kode, halaman, perintah), `README.md`, `deploy/hermes/README.md` (bot Telegram di VPS).
