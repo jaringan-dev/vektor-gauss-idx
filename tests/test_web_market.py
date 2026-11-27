@@ -98,3 +98,37 @@ def test_a_cash_dividend_shows_its_rupiah_amount_not_the_exercise_ratio():
             ("CCCC", date(2026, 11, 25), "rights", "5 : 1", None), ("BBBB", date(2026, 11, 2), "stock_split", None, None)]
     out = market._dedupe(rows, 10)
     assert [(r["ticker"], r["ratio"]) for r in out] == [("MIDI", "Rp 3.8 per share"), ("CCCC", "5 : 1"), ("BBBB", "—")]
+
+
+_IDLE = [("LATE", date(2026, 11, 5), 15, date(2026, 10, 19), False),     # reopened, then silent again
+         ("HLTD", date(2026, 10, 15), 30, date(2026, 10, 16), True),
+         ("NONE", date(2026, 6, 30), 105, None, None),
+         ("SHRT", date(2026, 11, 6), 4, None, None),                       # only 4 sessions: below the threshold
+         ("OLDD", None, 0, None, None)]                                    # no trade at all in the window
+
+
+def test_idle_view_lists_only_long_silent_stocks_and_counts_the_older_ones():
+    v = market.idle_view(_IDLE)
+    assert [(r["ticker"], r["idle"], r["notice"]) for r in v["rows"]] == [
+        ("LATE", 15, "Reopening notice 2026-10-19"), ("HLTD", 30, "Halt notice 2026-10-16"), ("NONE", 105, "No notice in our data")]
+    assert v["older"] == 1 and v["more"] == 0 and v["min"] == 5
+    assert market.idle_view([]) == {"min": 5, "rows": [], "more": 0, "older": 0}
+
+
+def test_idle_view_caps_the_table_and_says_how_many_are_left(monkeypatch):
+    monkeypatch.setattr(market, "IDLE_SHOWN", 2)
+    assert market.idle_view(_IDLE)["more"] == 1 and len(market.idle_view(_IDLE)["rows"]) == 2
+
+
+def test_market_page_shows_the_silent_stocks_labelled_as_an_estimate(client, monkeypatch):
+    raw = _raw()
+    raw["idle"] = _IDLE
+    monkeypatch.setattr(market, "load", lambda: raw)
+    webapp._MARKET_CACHE.clear()
+    t = client.get("/market").text
+    sec = t.split('aria-label="Stocks without trading"', 1)[1].split("High-concentration", 1)[0]
+    assert "estimate, not tested" in t and "not the exchange's list of suspended stocks" in sec
+    assert "Halt notice 2026-10-16" in sec and "Reopening notice 2026-10-19" in sec and "SHRT" not in sec and "1 further stocks" in sec
+    raw["idle"] = []
+    webapp._MARKET_CACHE.clear()
+    assert "No stock in this state." in client.get("/market").text

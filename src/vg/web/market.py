@@ -2,7 +2,9 @@
 
   * the Jakarta Composite and the day's breadth (stocks up, down, unchanged) and total traded value;
   * the day's leaders (liquid gainers, losers and most value), reusing the Top movers ranking;
-  * the latest events: ownership filings, trading halts, corporate actions still to come (and the last few done), HSC list changes.
+  * the latest events: ownership filings, trading halts, corporate actions still to come (and the last few done), HSC list changes;
+  * stocks that have not traded for several sessions, read from the price rows (volume 0). This is an estimate and is labelled so: the
+    exchange keeps a suspended stock as a daily row with the last price and volume 0, but a quiet or delisted stock looks the same.
 
 Nothing here is a forecast or a signal. An event feed that is empty says so; it is never padded. IPOs and new listings are NOT shown:
 we have no feed for them yet.
@@ -21,6 +23,9 @@ FEED = 10
 UPCOMING = 12
 RECENT = 5
 TYPE_WORDS = fmt.CORP_TYPE_WORDS
+IDLE_MIN = 5          # sessions in a row without trading before a stock is listed
+IDLE_WINDOW_DAYS = 183   # only stocks that traded within about six months are listed; older ones are counted, not listed
+IDLE_SHOWN = 40
 
 
 def load() -> dict:
@@ -29,7 +34,7 @@ def load() -> dict:
 
     base = movers.load(None)
     session = base["session_date"]
-    out = {"session": session, "rows": base["rows"], "composite": [], "filings": [], "halts": [], "upcoming": [], "recent": [], "hsc": []}
+    out = {"session": session, "rows": base["rows"], "composite": [], "filings": [], "halts": [], "upcoming": [], "recent": [], "hsc": [], "idle": []}
     if session is None:
         return out
     with connect() as conn, conn.cursor() as cur:
@@ -46,6 +51,18 @@ def load() -> dict:
         out["recent"] = cur.fetchall()
         cur.execute("SELECT ticker, action, event_at, description FROM hsc_events ORDER BY event_at DESC LIMIT %s", (FEED,))
         out["hsc"] = cur.fetchall()
+        cur.execute(
+            "WITH w AS (SELECT ticker, session_date, volume FROM price_bars WHERE session_date <= %(s)s AND session_date > %(s)s - %(d)s), "
+            "lt AS (SELECT ticker, max(session_date) FILTER (WHERE volume > 0) AS last_traded FROM w GROUP BY ticker), "
+            "sess AS (SELECT DISTINCT session_date FROM w) "
+            "SELECT p.ticker, lt.last_traded, (SELECT count(*) FROM sess WHERE lt.last_traded IS NOT NULL AND sess.session_date > lt.last_traded), "
+            "h.filed_date, h.is_halt "
+            "FROM w p JOIN lt ON lt.ticker = p.ticker "
+            "LEFT JOIN LATERAL (SELECT filed_date, is_halt FROM trading_halts t WHERE t.ticker = p.ticker AND t.filed_date <= %(s)s "
+            "ORDER BY filed_date DESC, filed_at DESC LIMIT 1) h ON true "
+            "WHERE p.session_date = %(s)s AND coalesce(p.volume, 0) = 0 ORDER BY lt.last_traded DESC NULLS LAST, p.ticker",
+            {"s": session, "d": IDLE_WINDOW_DAYS})
+        out["idle"] = cur.fetchall()
     return out
 
 
@@ -84,6 +101,21 @@ def _dedupe(rows: list[tuple], limit: int) -> list[dict]:
     return out
 
 
+def idle_view(rows: list[tuple]) -> dict:
+    """Stocks with volume 0 today that traded within the window and have been silent for IDLE_MIN sessions or more (newest silence first),
+    plus how many more had no trade at all in the window. `rows` is (ticker, last_traded, idle_sessions, notice_date, notice_is_halt)."""
+    listed, older = [], 0
+    for tk, last, idle, nd, is_halt in rows:
+        if last is None:
+            older += 1
+            continue
+        if (idle or 0) < IDLE_MIN:
+            continue
+        notice = "No notice in our data" if nd is None else (f"Halt notice {nd}" if is_halt else f"Reopening notice {nd}")
+        listed.append({"ticker": tk, "last": last, "idle": int(idle), "notice": notice})
+    return {"min": IDLE_MIN, "rows": listed[:IDLE_SHOWN], "more": max(len(listed) - IDLE_SHOWN, 0), "older": older}
+
+
 def build_view(raw: dict) -> dict:
     if raw["session"] is None:
         return {"empty": True}
@@ -98,5 +130,6 @@ def build_view(raw: dict) -> dict:
             "total_value": fmt.idr(b["total_value"]).lstrip("+") if b["total_value"] else "n/a", "leaders": leaders,
             "filings": [{"ticker": tk, "date": d, "title": t or "", "party": p or ""} for tk, d, t, p in raw["filings"]],
             "halts": [{"ticker": tk, "date": d, "title": t or "", "halt": bool(h)} for tk, d, t, h in raw["halts"]],
+            "idle": idle_view(raw.get("idle", [])),
             "upcoming": _dedupe(raw["upcoming"], UPCOMING), "recent": _dedupe(raw["recent"], RECENT),
             "hsc": [{"ticker": tk, "action": a, "date": e.date() if hasattr(e, "date") else e, "text": (t or "")} for tk, a, e, t in raw["hsc"]]}

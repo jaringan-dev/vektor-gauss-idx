@@ -63,6 +63,14 @@
         <tbody>{% for r in v.halts %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.title }}{% if not r.halt %} <span class="note">(follow-up)</span>{% endif %}</td></tr>
         {% else %}<tr><td colspan="3" class="note">No halt notices collected yet.</td></tr>{% endfor %}</tbody>
       </table>
+      <h3 style="margin:14px 0 6px;font-size:14px">Stocks without trading for {{ v.idle.min }} or more sessions <span class="note">(estimate, not tested)</span></h3>
+      <table class="sticky" aria-label="Stocks without trading">
+        <thead><tr><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Last traded</th><th scope="col">Sessions without trading</th><th scope="col" style="text-align:left">Latest halt-related notice</th></tr></thead>
+        <tbody>{% for r in v.idle.rows %}<tr><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.last }}</td><td>{{ r.idle }}</td><td style="text-align:left">{{ r.notice }}</td></tr>
+        {% else %}<tr><td colspan="4" class="note">No stock in this state.</td></tr>{% endfor %}</tbody>
+      </table>
+      <p class="wide-note">Read from the price rows: a stock whose volume is 0 on the latest session and which traded within the last six months. The exchange keeps a suspended stock as a daily row with its last price and volume 0, but a very quiet or delisted stock looks the same, so this is not the exchange's list of suspended stocks.
+        {% if v.idle.more %}{{ v.idle.more }} more are not shown. {% endif %}{% if v.idle.older %}{{ v.idle.older }} further stocks had no trade at all in the window and are not listed.{% endif %}</p>
       <h3 style="margin:14px 0 6px;font-size:14px">High-concentration (HSC) list changes</h3>
       <table class="sticky" aria-label="Latest HSC changes">
         <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Change</th></tr></thead>
