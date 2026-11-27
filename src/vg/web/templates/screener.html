@@ -36,8 +36,8 @@
         {% if p.sort != 'foreign_1w' or p.dir != 'desc' %}<input type="hidden" name="sort" value="{{ p.sort }}"><input type="hidden" name="dir" value="{{ p.dir }}">{% endif %}
         <button type="submit" class="menu-btn">Search</button>
       </form>
-      <p class="chips" aria-label="Filters">
-        {% for c in chips %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}"{% if c.on %} aria-pressed="true"{% endif %}>{{ c.label }}</a>{% endfor %}
+      <p class="chips" role="group" aria-label="Filters">
+        {% for c in chips %}<a class="fchip{{ ' on' if c.on else '' }}" href="{{ c.href }}"{% if c.on %} aria-current="true"{% endif %}>{{ c.label }}</a>{% endfor %}
         {% if filtered %}<a class="fchip clear" href="{{ clear }}">Clear filters</a>{% endif %}
       </p>
       <p class="note">

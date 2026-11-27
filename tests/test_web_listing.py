@@ -115,3 +115,32 @@ def test_screener_route_pages_filters_and_stays_small(monkeypatch):
     assert 'aria-sort="ascending"' in s.text and s.text.index("T000") < s.text.index("T001")
     assert len(r.text) < 200_000                                                      # 120 rows no longer means every row on one page
     assert c.get("/screener?page=abc&sort=bogus&quad=evil<script>").status_code == 200
+
+
+def test_screener_filter_chips_are_links_that_mark_the_active_one_with_aria_current(monkeypatch):
+    # WCAG 4.1.2 (27 Nov 2026 audit): aria-pressed is only valid on buttons, and aria-label on a bare <p> is ignored by screen readers.
+    pytest.importorskip("psycopg")
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    import re
+
+    from fastapi.testclient import TestClient
+
+    from vg.web import app as webapp
+    from vg.web import freshness
+
+    eod = date(2026, 10, 30)
+    monkeypatch.setattr(freshness, "load_inputs", lambda today=None: freshness.FreshInputs(
+        today=date(2026, 10, 31), eod_date=eod, price_counts={eod: 962}, broker_counts={eod: 190}, ksei_month_end=date(2026, 9, 30)))
+    monkeypatch.setattr(webapp, "_screener_view", lambda: (eod, [_row(f"T{i:03d}", w1=1000 - i, value=10e9 if i % 2 else 1e9) for i in range(120)]))
+    webapp._STRIP_CACHE.clear()
+    c = TestClient(webapp.app)
+    html = c.get("/screener?liquid=1").text
+    box = re.search(r'<p class="chips"([^>]*)>(.*?)</p>', html, re.S)
+    assert box and 'role="group"' in box.group(1) and 'aria-label="Filters"' in box.group(1)    # the label now has a role to belong to
+    chips = re.findall(r'<a class="(fchip[^"]*)"([^>]*)>', box.group(2))
+    assert chips and all("aria-pressed" not in attrs for _cls, attrs in chips)
+    active = [attrs for cls, attrs in chips if "on" in cls.split()]
+    assert active and all('aria-current="true"' in attrs for attrs in active)                  # what is on is announced as the current filter
+    assert all("aria-current" not in attrs for cls, attrs in chips if "on" not in cls.split())  # and nothing else is
+    assert "aria-pressed" not in c.get("/screener").text                                       # no screener markup leaves a pressed state on a link
