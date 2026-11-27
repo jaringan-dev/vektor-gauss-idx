@@ -86,6 +86,19 @@ def _halt_status(cur, session_date: date, tickers: list[str]) -> dict[str, tuple
 _FLOW_TAGS = ("AKUM-ASING", "DISTRIBUSI-ASING", "MARKUP", "MARKDOWN")
 
 
+def _halt_note(ticker: str, halt: tuple[date, str] | None, volume) -> str | None:
+    """The WATCHLIST line for a stock that is presumed suspended, or None. The exchange summary keeps a suspended stock as a row with
+    the last price and volume 0 (checked on the VPS, 26 Nov 2026: ADHI, WIKA, BTPN), so "no row today" alone never catches it:
+    volume 0 or a missing row, together with a halt notice that was not followed by a reopening, counts."""
+    if halt is None or (volume is not None and float(volume) > 0):
+        return None
+    halt_date, halt_title = halt
+    reason = (halt_title or "").strip()
+    if len(reason) > 60:
+        reason = reason[:57] + "..."
+    return f"▪️ <b>{ticker}</b>  — disuspend sejak {halt_date:%d %b %Y}" + (f" ({reason})" if reason else "")
+
+
 def _primary(tags: set[str]) -> str | None:
     for t in _FLOW_TAGS:
         if t in tags:
@@ -190,7 +203,7 @@ def build_daily(session_date: date | None = None) -> str:
                 """
                 SELECT pb.ticker, pb.close, pb.prev, sc.atr14, sc.nff_d0, sc.nff_w1,
                        sc.foreign_consistency_10d, sc.quadrant, sc.ksei_foreign_trend_3m,
-                       sc.avg_ticket_z, sc.data_flags, sc.bkr_foreign_net_d0, sc.bkr_cr3
+                       sc.avg_ticket_z, sc.data_flags, sc.bkr_foreign_net_d0, sc.bkr_cr3, pb.volume
                 FROM price_bars pb
                 LEFT JOIN signal_components sc
                        ON sc.session_date = pb.session_date AND sc.ticker = pb.ticker
@@ -205,21 +218,14 @@ def build_daily(session_date: date | None = None) -> str:
             for t in wl:
                 L.append("")
                 r = byt.get(t)
-                if r is None:
-                    halt = halts.get(t)
-                    if halt:
-                        halt_date, halt_title = halt
-                        reason = (halt_title or "").strip()
-                        if len(reason) > 60:
-                            reason = reason[:57] + "..."
-                        L.append(
-                            f"▪️ <b>{t}</b>  — disuspend sejak {halt_date:%d %b %Y}"
-                            + (f" ({reason})" if reason else "")
-                        )
-                    else:
-                        L.append(f"▪️ <b>{t}</b>  — tidak diperdagangkan")
+                note = _halt_note(t, halts.get(t), r[-1] if r is not None else None)
+                if note:
+                    L.append(note)
                     continue
-                _, close, prv, atr, nff0, nff1, cons, quad, kf, atz, flags, bkr_net, bkr_cr3 = r
+                if r is None:
+                    L.append(f"▪️ <b>{t}</b>  — tidak diperdagangkan")
+                    continue
+                _, close, prv, atr, nff0, nff1, cons, quad, kf, atz, flags, bkr_net, bkr_cr3, _vol = r
                 chg1 = (float(close) / float(prv) - 1) if (close and prv) else None
                 tset = tags_today.get(t, set())
                 prim = _primary(tset)
