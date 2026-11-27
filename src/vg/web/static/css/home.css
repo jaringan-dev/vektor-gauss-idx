@@ -58,7 +58,7 @@
 .tape-track { display:flex; width:max-content; animation:tape-scroll var(--dur, 60s) linear infinite; }
 .tape:hover .tape-track, .tape:focus-within .tape-track, .tape.paused .tape-track { animation-play-state:paused; }
 .tape-run { display:flex; gap:18px; margin:0; padding:0 18px 0 0; list-style:none; white-space:nowrap; font-size:13px; }
-.tape-run a { color:var(--fg); text-decoration:none; font-variant-numeric:tabular-nums; }
+.tape-run a { display:inline-block; line-height:24px; color:var(--fg); text-decoration:none; font-variant-numeric:tabular-nums; }   /* 24 px tall (WCAG 2.5.8): a ticker was 17 px next to the board label; inline-block keeps the space between the ticker and its figure */
 .tape-run a:hover b { text-decoration:underline; }
 .tape-run .m { color:var(--muted); font-size:12px; }
 .tape-board a { font-weight:700; color:var(--accent-text); padding-left:6px; border-left:2px solid var(--accent-text); }
@@ -92,6 +92,7 @@
 .cluster ul.ccards { margin:0 0 6px; padding-left:0; }
 .cluster li.ccard { margin-bottom:3px; display:flex; flex-wrap:wrap; gap:4px; align-items:baseline; }
 .cluster li.ccard a { font-weight:600; min-width:44px; color:var(--fg); text-decoration:none; }
+.cluster li.ccard > a { display:inline-flex; align-items:center; min-height:24px; }   /* the ticker was 44 x 20.8 px right above the quadrant link of its .sub line (WCAG 2.5.8); a.qtag is not a direct child, so it is untouched */
 .cluster li.ccard .sub { font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cluster .ev { font-size:10px; }
 /* last close and today's change, right-aligned on the ticker line of every card */
