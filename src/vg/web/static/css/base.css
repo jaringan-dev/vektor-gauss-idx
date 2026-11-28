@@ -193,7 +193,7 @@ body.has-topnav { --topnav-h:48px; }
                border-radius:999px; background:transparent; color:var(--muted); font:inherit; font-size:12px; cursor:pointer; white-space:nowrap; }
 .side-toggle:hover { background:var(--prob-bg); color:var(--fg); }
 .side-toggle .ico { flex:0 0 22px; text-align:center; font-size:14px; transition:transform .22s ease; }
-.content { min-width:0; }
+.content { min-width:0; position:relative; }
 .menu-btn { font:inherit; font-size:14px; padding:8px 14px; border:1px solid var(--glass-edge); border-radius:999px;
             background:var(--panel); color:var(--fg); cursor:pointer; }
 /* Collapsed sidebar (wide screens only): icons alone, the page takes the room. The choice is kept in localStorage ("vg-side"). */
@@ -387,6 +387,12 @@ a.chip.more { cursor:pointer; color:var(--muted); }
 .topsearch form { display:flex; gap:8px; max-width:520px; flex:1; position:relative; }
 #theme-btn, #palette-btn { white-space:nowrap; }
 .topsearch .tools { display:flex; gap:8px; margin-left:auto; }   /* stays on the right when a page leaves the search box out (home) */
+/* Wide screens: the palette + theme buttons sit in the top-right corner of the content area, out of the flow, so a page without the top
+   search box (home) has no empty row above its hero. Phones keep them on the search row (see the 640 px block). */
+@media (min-width:861px) {
+  .topsearch .tools { position:absolute; top:10px; right:20px; z-index:6; margin-left:0; }
+  .topsearch { padding-right:246px; min-height:50px; }
+}
 /* "Ctrl K" hint inside the search row (base.js focuses the box on Ctrl/Cmd K). Wide screens with a mouse only. */
 .kbd-hint { position:absolute; right:96px; top:50%; transform:translateY(-50%); padding:1px 6px; border:1px solid var(--border); border-radius:5px;
             font:11px/1.5 var(--font-mono); color:var(--muted); background:var(--prob-bg); pointer-events:none; }
