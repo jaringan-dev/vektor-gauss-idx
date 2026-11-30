@@ -791,6 +791,13 @@ def test_the_title_card_then_the_tabs_then_the_overview_grid_then_the_rest():
 
 
 
+def test_the_executive_summary_points_fill_the_panel_instead_of_a_narrow_column():
+    from pathlib import Path
+    css = Path("src/vg/web/static/css/base.css").read_text(encoding="utf-8")
+    rule = next(line for line in css.splitlines() if line.startswith(".panel.exec > ul.exec-list"))
+    assert "max-width:none" in rule and "flex-wrap:wrap" in rule     # beats `.panel > ul:not(.legend) { max-width:72ch }`
+
+
 # ---- Overview: 52-week line, same-sector stocks, the watchlist star (22 Nov 2026) ----------------------------------------------------
 
 def _range_rows(n, start=date(2025, 11, 3), split_from=None):

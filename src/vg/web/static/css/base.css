@@ -342,8 +342,10 @@ td.fbound.na { color:var(--muted); }
 .ccard .sub { flex-basis:100%; font-size:.78em; color:var(--muted); }
 .exec { background:var(--panel); }
 .exec h2 { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-.exec-list { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:4px; line-height:1.5; }
-.exec-list li:last-child { list-style:none; margin-left:-18px; color:var(--muted); font-size:.9em; }
+/* The summary points sit side by side as small cards and fill the panel (a plain list kept to the 72ch reading width left half of it empty). */
+.panel.exec > ul.exec-list { max-width:none; list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:10px 14px; line-height:1.5; }
+.exec-list li { flex:1 1 300px; min-width:0; padding:10px 12px; border:1px solid var(--border); border-left:3px solid var(--accent); border-radius:var(--r-sm); background:var(--prob-bg); }
+.exec-list li:last-child { flex:1 1 100%; padding:2px 0 0; border:0; background:none; color:var(--muted); font-size:.9em; }
 /* descriptive pattern badges: neutral on purpose (green/red are for tested signals and money) */
 .pbadges { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
 .pbadge { font-size:.74em; line-height:1.5; padding:0 6px; border-radius:9px; border:1px solid var(--border);
