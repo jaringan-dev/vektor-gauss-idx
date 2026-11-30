@@ -341,6 +341,9 @@ td.fbound.na { color:var(--muted); }
 .bdist-svg .rb { fill-opacity:.28; stroke:none; } .bdist-svg .rb:hover { fill-opacity:.55; }
 .bdist-svg .g-foreign { fill:var(--link); } .bdist-svg .g-bumn { fill:var(--pos); }
 .bdist-svg .g-domestic { fill:var(--warn-fg); } .bdist-svg .g-mixed { fill:var(--muted); }
+.bdist-svg .nd { cursor:pointer; } .bdist-svg .nd:focus-visible rect { stroke:var(--fg); stroke-width:2; }
+.bdist-svg.hl .rb { fill-opacity:.04; } .bdist-svg.hl .rb.on { fill-opacity:.7; }
+.bdist-svg.hl .nd { opacity:.35; } .bdist-svg.hl .nd.on { opacity:1; }
 .bdist-legend { display:flex; gap:12px; font-size:12px; margin:2px 0 4px; }
 .bdist-legend span::before { content:""; display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; background:currentColor; }
 .bdist-legend .g-foreign { color:var(--link); } .bdist-legend .g-bumn { color:var(--pos); }

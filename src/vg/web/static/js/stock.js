@@ -55,3 +55,34 @@ try {
     if (!document.getElementById(a.getAttribute("href").slice(1))) a.parentNode.hidden = true;
   });
 } catch (e) { if (window.console) console.error(e); }
+
+/* Broker distribution: pointing at (or tabbing to) a box brings its ribbons forward and dims the rest; a tap or Enter keeps it until the next tap. */
+try {
+  Array.prototype.forEach.call(document.querySelectorAll(".bdist-svg"), function (svg) {
+    var lock = null;
+    function show(nd) {
+      var code = nd.getAttribute("data-c"), key = nd.getAttribute("data-side") === "f" ? "data-f" : "data-t", other = {};
+      svg.classList.add("hl");
+      Array.prototype.forEach.call(svg.querySelectorAll(".rb"), function (r) {
+        var on = r.getAttribute(key) === code; r.classList.toggle("on", on);
+        if (on) other[r.getAttribute(key === "data-f" ? "data-t" : "data-f")] = 1;
+      });
+      Array.prototype.forEach.call(svg.querySelectorAll(".nd"), function (n) {
+        n.classList.toggle("on", n === nd || (n.getAttribute("data-side") !== nd.getAttribute("data-side") && !!other[n.getAttribute("data-c")]));
+      });
+    }
+    function clear() {
+      if (lock) return show(lock);
+      svg.classList.remove("hl");
+      Array.prototype.forEach.call(svg.querySelectorAll(".on"), function (n) { n.classList.remove("on"); });
+    }
+    function nodeOf(e) { return e.target.closest ? e.target.closest(".nd") : null; }
+    svg.addEventListener("mouseover", function (e) { var n = nodeOf(e); if (n) show(n); });
+    svg.addEventListener("mouseout", function (e) { if (nodeOf(e)) clear(); });
+    svg.addEventListener("focusin", function (e) { var n = nodeOf(e); if (n) show(n); });
+    svg.addEventListener("focusout", function () { clear(); });
+    function toggle(n) { lock = lock === n ? null : n; lock ? show(n) : clear(); }
+    svg.addEventListener("click", function (e) { var n = nodeOf(e); if (n) toggle(n); else { lock = null; clear(); } });
+    svg.addEventListener("keydown", function (e) { var n = nodeOf(e); if (n && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(n); } });
+  });
+} catch (e) { if (window.console) console.error(e); }

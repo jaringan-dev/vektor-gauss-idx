@@ -946,3 +946,11 @@ def test_every_id_on_the_stock_page_is_unique(client, monkeypatch):  # noqa: F81
     dup = sorted({i for i in ids if ids.count(i) > 1})
     assert not dup, f"duplicate ids: {dup}"
     assert 'id="last-sessions"' in html and 'id="recent"' in html            # the panel moved; the sidebar nav keeps its id (base.js reads it)
+
+
+def test_the_broker_distribution_nodes_are_keyboard_reachable_and_wired_to_the_highlight_script():
+    from pathlib import Path
+    html = Path("src/vg/web/templates/stock.html").read_text(encoding="utf-8")
+    js = Path("src/vg/web/static/js/stock.js").read_text(encoding="utf-8")
+    assert 'data-c="{{ n.code }}" data-side="f" tabindex="0"' in html and 'data-f="{{ r[\'from\'] }}"' in html
+    assert '".bdist-svg"' in js and 'e.key === "Enter"' in js
