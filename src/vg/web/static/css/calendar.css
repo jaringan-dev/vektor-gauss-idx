@@ -18,5 +18,5 @@ table.cal td small { display:block; font-size:10.5px; line-height:1.25; margin-t
 .evb i { font-style:normal; font-weight:500; }
 .evb.g-ex { color:var(--link); } .evb.g-buyback { color:var(--pos-ink); } .evb.g-expose { color:var(--accent-text); }
 .evb.g-rups { color:var(--warn-fg); } .evb.g-split { color:var(--neg-ink); } .evb.g-capital { color:var(--muted); }
-table.cal td { height:auto; min-height:64px; }
+table.cal td { height:auto; min-height:64px; white-space:normal; }       /* base.css sets nowrap on every td: without this a busy day's chips spill into the next cell */
 @media (max-width:640px) { .evb i { display:none; } .evb { padding:0 3px; margin:1px 2px 0 0; } }

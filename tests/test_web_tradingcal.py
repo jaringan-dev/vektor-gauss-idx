@@ -169,3 +169,10 @@ def test_the_calendar_page_draws_the_chips_and_the_list_with_links(client, monke
     webapp._CALENDAR_CACHE.clear()                                                        # the page caches the year's rows for minutes
     monkeypatch.setattr(tradingcal, "load", lambda since: {"traded": _sessions()})
     assert "No corporate events stored for December 2026" in client.get("/calendar?month=2026-12").text
+
+
+def test_the_calendar_cells_let_their_chips_wrap_despite_the_global_nowrap_on_cells():
+    from pathlib import Path
+    css = Path("src/vg/web/static/css/calendar.css").read_text(encoding="utf-8")
+    rule = next(line for line in css.splitlines() if line.startswith("table.cal td { height:auto"))
+    assert "white-space:normal" in rule                                         # base.css: `th, td { white-space:nowrap }`
