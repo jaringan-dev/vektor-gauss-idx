@@ -190,6 +190,23 @@
           {% endfor %}</tbody></table>{% else %}<p class="note">{{ note }}</p>{% endif %}
         </section>
       {%- endmacro %}
+      {% if b.flow %}{% set fl = b.flow %}
+      <section class="bdist" id="broker-distribution" aria-labelledby="bdist-h">
+        <h3 class="subhead" id="bdist-h">Broker distribution <span class="note">net buyers on the left, net sellers on the right, {{ fl.total_t }} moved</span></h3>
+        <div class="bdist-legend" aria-hidden="true"><span class="g-foreign">Foreign</span><span class="g-bumn">BUMN</span><span class="g-domestic">Domestic</span><span class="g-mixed">Others</span></div>
+        <svg class="bdist-svg" viewBox="0 0 {{ fl.w }} {{ fl.h }}" role="img" preserveAspectRatio="xMidYMid meet"
+             aria-label="Net buying by house on the left, net selling by house on the right, joined by ribbons">
+          <g class="bdist-ribbons">{% for r in fl.ribbons %}<path class="rb g-{{ r.group }}" d="{{ r.d }}"><title>{{ r['from'] }} → {{ r.to }}: about {{ r.value_t }}</title></path>{% endfor %}</g>
+          {% for n in fl.buyers %}<g class="nd g-{{ n.group }}"><rect x="{{ fl.xl }}" y="{{ '%.1f'|format(n.y) }}" width="{{ fl.nw }}" height="{{ '%.1f'|format(n.h) }}"><title>{{ n.code }} net bought {{ n.value_t }}</title></rect>
+            <text x="{{ fl.xl - 6 }}" y="{{ '%.1f'|format(n.y + n.h / 2) }}" text-anchor="end" dominant-baseline="central"><tspan class="c">{{ n.code }}{% if n.n > 1 %} ({{ n.n }}){% endif %}</tspan> {{ n.value_t }}</text></g>{% endfor %}
+          {% for n in fl.sellers %}<g class="nd g-{{ n.group }}"><rect x="{{ fl.xr }}" y="{{ '%.1f'|format(n.y) }}" width="{{ fl.nw }}" height="{{ '%.1f'|format(n.h) }}"><title>{{ n.code }} net sold {{ n.value_t }}</title></rect>
+            <text x="{{ fl.xr + fl.nw + 6 }}" y="{{ '%.1f'|format(n.y + n.h / 2) }}" text-anchor="start" dominant-baseline="central">{{ n.value_t }} <tspan class="c">{{ n.code }}{% if n.n > 1 %} ({{ n.n }}){% endif %}</tspan></text></g>{% endfor %}
+        </svg>
+        <p class="note">Boxes are each house's <b>net</b> position that session (what it bought minus what it sold), the biggest {{ fl.top }} buyers and sellers, the rest merged
+          as Others. The ribbons are an <b>estimate</b>: the feed does not say who traded with whom, so each buyer's net buying is spread over the net sellers in proportion to their size.
+          Colours are by broker house: foreign houses, BUMN houses (CC, NI, OD, DX) and all other domestic houses.</p>
+      </section>
+      {% endif %}
       <div class="bmap-grid two">
         {{ blist('Top 5 net buyers', b.top_buy, none, 'No net buyer.', 'net') }}
         {{ blist('Top 5 net sellers', b.top_sell, none, 'No net seller.', 'net') }}

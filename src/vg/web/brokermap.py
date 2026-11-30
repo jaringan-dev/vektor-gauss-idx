@@ -23,11 +23,35 @@ ROUNDTRIP_MIN = 0.80      # round-trip: the smaller side is at least 80% of the 
 MATERIAL = 0.01           # every list needs at least 1% of the session's traded value on the side that counts
 TOP_N = 5
 LIST_MAX = 6
+FLOW_TOP = 6              # the flow diagram shows this many net buyers and net sellers; the rest is one "Others" block
+BUMN = frozenset({"CC", "NI", "OD", "DX"})    # Mandiri Sekuritas, BNI Sekuritas, BRI Danareksa, Bahana: the state-owned houses
+FLOW_GROUPS = (("foreign", "Foreign"), ("bumn", "BUMN"), ("domestic", "Domestic"))
 GROUPS = (("foreign", "Foreign houses"), ("retail", "Domestic retail houses"), ("other", "Local institutions & others"))
 
 
 def _avg(val: float, vol: float | None) -> float | None:
     return val / vol if vol and vol > 0 and val > 0 else None
+
+
+def _flow(rs: list[tuple], foreign) -> dict | None:
+    """Net buyers (left) and net sellers (right) of one session, biggest FLOW_TOP each, the rest merged into "Others".
+    Pure. Group: foreign / BUMN / domestic, by broker house."""
+    def grp(c: str) -> str:
+        return "foreign" if c in foreign else "bumn" if c in BUMN else "domestic"
+
+    def side(items: list[tuple[str, float]]) -> list[dict]:
+        items = sorted(((c, v) for c, v in items if v > 0), key=lambda x: -x[1])
+        out = [{"code": c, "group": grp(c), "value": v, "n": 1} for c, v in items[:FLOW_TOP]]
+        rest = items[FLOW_TOP:]
+        if rest:
+            out.append({"code": "Others", "group": "mixed", "value": sum(v for _c, v in rest), "n": len(rest)})
+        return out
+
+    buyers = side([(r[0], r[1] - r[2]) for r in rs])
+    sellers = side([(r[0], r[2] - r[1]) for r in rs])
+    if not buyers or not sellers:
+        return None
+    return {"buyers": buyers, "sellers": sellers}
 
 
 def build(rows: list[tuple], foreign: frozenset | set, retail: frozenset | set) -> dict | None:
@@ -64,10 +88,67 @@ def build(rows: list[tuple], foreign: frozenset | set, retail: frozenset | set) 
                  if min(r[1], r[2]) >= floor and min(r[1], r[2]) >= ROUNDTRIP_MIN * max(r[1], r[2])), key=lambda x: -x["value"])
     return {"total": total, "n_brokers": len(rs), "shares": shares, "top_buy": top_buy, "top_sell": top_sell,
             "clean_buy": clean_buy[:LIST_MAX], "clean_sell": clean_sell[:LIST_MAX], "roundtrip": rt[:LIST_MAX],
-            "n_clean_buy": len(clean_buy), "n_clean_sell": len(clean_sell), "n_roundtrip": len(rt)}
+            "n_clean_buy": len(clean_buy), "n_clean_sell": len(clean_sell), "n_roundtrip": len(rt),
+            "flow": _flow(rs, foreign)}
 
 
 GROUP_SHORT = {"foreign": "F", "retail": "R", "other": "L"}
+
+
+FLOW_W, FLOW_H, FLOW_PAD, FLOW_GAP, FLOW_NODE_W, FLOW_LABEL_W, FLOW_MIN_H = 760, 380, 10, 8, 12, 118, 16
+
+
+def flow_layout(flow: dict | None, money) -> dict | None:
+    """Sankey geometry (SVG units) for `_flow` output. Buyers on the left, sellers on the right. A ribbon from buyer i to seller j has the
+    width net_i * net_j / total: net buying is spread over the net sellers in proportion to their size. The feed does not say who traded
+    with whom, so this is an ESTIMATE of the pairing, while the node sizes (each house's net) are facts. `money` formats rupiah."""
+    if not flow:
+        return None
+    bs, ss = flow["buyers"], flow["sellers"]
+    tb, ts = sum(x["value"] for x in bs), sum(x["value"] for x in ss)
+    tot = max(tb, ts)
+    if tot <= 0:
+        return None
+    avail = FLOW_H - 2 * FLOW_PAD - FLOW_GAP * (max(len(bs), len(ss)) - 1)
+    # one scale for both sides, small nodes lifted to a readable height, the rest shrunk so the taller side still fits
+    scale = avail / tot
+    for _ in range(2):
+        for side in (bs, ss):
+            small = [x for x in side if x["value"] * scale < FLOW_MIN_H]
+            big = sum(x["value"] for x in side) - sum(x["value"] for x in small)
+            room = FLOW_H - 2 * FLOW_PAD - FLOW_GAP * (len(side) - 1) - FLOW_MIN_H * len(small)
+            if big > 0 and small and room > 0:
+                scale = min(scale, room / big)
+    xl, xr = FLOW_LABEL_W, FLOW_W - FLOW_LABEL_W - FLOW_NODE_W
+
+    def place(side: list[dict]) -> None:
+        total_h = sum(max(FLOW_MIN_H, x["value"] * scale) for x in side) + FLOW_GAP * (len(side) - 1)
+        y = FLOW_PAD + max(0.0, (FLOW_H - 2 * FLOW_PAD - total_h) / 2)
+        for x in side:
+            x["h"] = max(FLOW_MIN_H, x["value"] * scale)
+            x["y"], x["cur"] = y, y
+            x["value_t"] = money(x["value"])
+            y += x["h"] + FLOW_GAP
+
+    place(bs)
+    place(ss)
+    ribbons = []
+    for b in bs:
+        for s_ in ss:
+            f = b["value"] * s_["value"] / tot
+            hb, hs = f / b["value"] * b["h"], f / s_["value"] * s_["h"]
+            y0, y1 = b["cur"], s_["cur"]
+            b["cur"] += hb
+            s_["cur"] += hs
+            xm = (xl + FLOW_NODE_W + xr) / 2
+            x0, x1 = xl + FLOW_NODE_W, xr
+            d = (f"M{x0:.1f},{y0:.1f} C{xm:.1f},{y0:.1f} {xm:.1f},{y1:.1f} {x1:.1f},{y1:.1f} "
+                 f"L{x1:.1f},{y1 + hs:.1f} C{xm:.1f},{y1 + hs:.1f} {xm:.1f},{y0 + hb:.1f} {x0:.1f},{y0 + hb:.1f} Z")
+            ribbons.append({"d": d, "group": b["group"], "from": b["code"], "to": s_["code"], "value_t": money(f)})
+    for n in (*bs, *ss):
+        n.pop("cur", None)
+    return {"w": FLOW_W, "h": FLOW_H, "xl": xl, "xr": xr, "nw": FLOW_NODE_W, "buyers": bs, "sellers": ss, "ribbons": ribbons,
+            "total_t": money(tot), "top": FLOW_TOP}
 
 
 def view(bm: dict | None) -> dict | None:
@@ -84,7 +165,7 @@ def view(bm: dict | None) -> dict | None:
                 "buy_t": money(it["buy"]), "sell_t": money(it["sell"]),
                 "avg_t": fmt.price(it["buy_avg"] if it["net"] >= 0 else it["sell_avg"]) if (it["buy_avg"] or it["sell_avg"]) else "—"}
 
-    out = {**bm, "total_t": money(bm["total"])}
+    out = {**bm, "total_t": money(bm["total"]), "flow": flow_layout(bm.get("flow"), money)}
     out["shares"] = [{**s, "buy_t": f"{s['buy'] * 100:.0f}%", "sell_t": f"{s['sell'] * 100:.0f}%", "net_t": fmt.idr(s["net"]),
                       "net_c": fmt.signcls(s["net"]), "buy_w": round(s["buy"] * 100), "sell_w": round(s["sell"] * 100)}
                      for s in bm["shares"]]

@@ -46,3 +46,19 @@ def test_nothing_traded_gives_none_and_view_formats():
     assert M.build([], F, R) is None and M.view(None) is None
     v = M.view(M.build(rows(), F, R))
     assert v["top_buy"][0]["net_t"] == "+80.0B" and v["top_buy"][0]["g"] == "F" and v["shares"][0]["buy_t"].endswith("%")
+
+
+def test_flow_diagram_conserves_value_and_marks_house_groups():
+    bm = M.view(M.build(rows(), F, R))
+    fl = bm["flow"]
+    assert [n["code"] for n in fl["buyers"]][:2] == ["AK", "KZ"] and fl["buyers"][0]["group"] == "foreign"
+    assert fl["sellers"][0]["code"] == "XL" and any(n["group"] == "bumn" for n in fl["sellers"])     # CC is a BUMN house
+    assert len(fl["ribbons"]) == len(fl["buyers"]) * len(fl["sellers"])
+    assert all(n["h"] >= M.FLOW_MIN_H - 1e-9 for n in (*fl["buyers"], *fl["sellers"]))
+
+
+def test_flow_merges_the_tail_into_others_and_is_none_without_both_sides():
+    many = [(f"B{i}", (20 - i) * 1e9, 0, 1e6, 0) for i in range(10)] + [("S1", 0, 150e9, 0, 1e6)]
+    fl = M.build(many, set(), set())["flow"]
+    assert len(fl["buyers"]) == M.FLOW_TOP + 1 and fl["buyers"][-1]["code"] == "Others" and fl["buyers"][-1]["n"] == 10 - M.FLOW_TOP
+    assert M.build([("AK", 5e9, 0, 1e6, 0)], F, R)["flow"] is None
