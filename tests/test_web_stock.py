@@ -987,3 +987,15 @@ def test_bounds_and_last_sessions_are_folded_panels_and_the_page_renders_the_cat
     for cid in ("cat-flow", "cat-signal", "cat-price", "cat-own"):
         assert f'<section class="cat" id="{cid}" aria-labelledby="{cid}-h">' in t, cid
     assert t.index('id="cat-flow"') < t.index('id="cat-signal"') < t.index('id="cat-price"') < t.index('id="cat-own"')
+
+
+def test_the_corporate_actions_panel_lists_the_announcements_with_a_link_and_survives_none(client, monkeypatch):
+    raw = _raw()
+    raw["events"] = [(date(2026, 11, 30), "buyback_plan", "Rencana Pembelian Kembali Saham", "https://idx.example/a.pdf"),
+                     (date(2026, 11, 24), "rups_call", "Pemanggilan Rapat Umum Pemegang Saham Luar Biasa", None)]
+    monkeypatch.setattr(stockmod, "load", lambda t: raw)
+    t = inline_assets(client.get("/stock/BBCA").text)
+    assert "Corporate actions and announcements" in t and "Buyback: plan" in t and "RUPS: call" in t
+    assert 'href="https://idx.example/a.pdf"' in t and t.index('id="cat-own"') < t.index('id="corp"')
+    monkeypatch.setattr(stockmod, "load", lambda t: _raw())
+    assert "Announcements" not in inline_assets(client.get("/stock/BBCA").text)           # no announcements: the second table is not drawn

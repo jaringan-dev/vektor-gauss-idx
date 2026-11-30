@@ -1,0 +1,567 @@
+{
+ "ResultCount": 11,
+ "Replies": [
+  {
+   "pengumuman": {
+    "Id2": "20261130164952-Tel.5811/LP210/DMT-10000000/2026_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "Tel.5811/LP210/DMT-10000000/2026",
+    "TglPengumuman": "2026-11-30T16:49:52",
+    "JudulPengumuman": "Rencana Pembelian Kembali Saham (Buy Back) dalam Kondisi Pasar yang Berfluktuasi secara Signifikan",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "MTEL                                                                                                ",
+    "CreatedDate": "2026-11-30T17:00:03",
+    "Form_Id": "11000",
+    "PerihalPengumuman": "Rencana Pembelian Kembali Saha",
+    "JMSXGroupID": "f-355caa95-8d5b-4931-81b2-279e4d3d5fcb-1-1",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": true,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_MTEL_E006_355caa95-8d5b-4931-81b2-279e4d3d5fcb-20261130164954.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_MTEL_E006_355caa95-8d5b-4931-81b2-279e4d3d5fcb-20261130164954.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261130_MTEL_E006_355caa95-8d5b-4931-81b2-279e4d3d5fcb.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_MTEL_E006_355caa95-8d5b-4931-81b2-279e4d3d5fcb_lamp1-20261130164954.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_MTEL_E006_355caa95-8d5b-4931-81b2-279e4d3d5fcb_lamp1-20261130164954.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261130_MTEL_E006_355caa95-8d5b-4931-81b2-279e4d3d5fcb_lamp1.pdf"
+    }
+   ]
+  },
+  {
+   "pengumuman": {
+    "Id2": "20261119192328-L9.013C-2026.239_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "L9.013C-2026.239",
+    "TglPengumuman": "2026-11-19T19:23:28",
+    "JudulPengumuman": "Keterbukaan Informasi kepada Pemegang Saham sehubungan dengan rencana pembelian kembali saham Perseroan dalam kondisi pasar yang berfluktuasi secara signifikan (\"Pembelian Kembali Saham\")",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "ELSA                                                                                                ",
+    "CreatedDate": "2026-11-19T19:30:01",
+    "Form_Id": "11000",
+    "PerihalPengumuman": "Keterbukaan Informasi kepada P",
+    "JMSXGroupID": "f-32186711-0",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": true,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "006ce46e72_cf90890ba9.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/006ce46e72_cf90890ba9.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261119_ELSA_Laporan Informasi dan Fakta Material_32186711.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "93e4e4bed7_9826c8ff19.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/93e4e4bed7_9826c8ff19.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261119_ELSA_Laporan Informasi dan Fakta Material_32186711_lamp1.pdf"
+    }
+   ]
+  },
+  {
+   "pengumuman": {
+    "Id2": "20261119173158-204/CORSEC/EKS/XI/2026_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "204/CORSEC/EKS/XI/2026",
+    "TglPengumuman": "2026-11-19T17:31:58",
+    "JudulPengumuman": "Keterbukaan Informasi atas Penyelesaian Pembelian Kembali Saham Perseroan",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "PRDA                                                                                                ",
+    "CreatedDate": "2026-11-19T18:00:02",
+    "Form_Id": "10000",
+    "PerihalPengumuman": "Keterbukaan Informasi atas Pen",
+    "JMSXGroupID": "f-32186650-0",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": false,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "024e0267e3_ec7b142099.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/024e0267e3_ec7b142099.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261119_PRDA_Laporan Informasi dan Fakta Material_32186650.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "c3c676622a_627f476614.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/c3c676622a_627f476614.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261119_PRDA_Laporan Informasi dan Fakta Material_32186650_lamp2.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "edb948b914_7cba2dcf1e.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/edb948b914_7cba2dcf1e.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261119_PRDA_Laporan Informasi dan Fakta Material_32186650_lamp1.pdf"
+    }
+   ]
+  },
+  {
+   "pengumuman": {
+    "Id2": "20261116172354-074/HE/XI/2026_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "074/HE/XI/2026",
+    "TglPengumuman": "2026-11-16T17:23:54",
+    "JudulPengumuman": "Keterbukaan Informasi sehubungan dengan Program Pembelian Kembali Saham PT Harum Energy Tbk",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "HRUM                                                                                                ",
+    "CreatedDate": "2026-11-16T17:30:02",
+    "Form_Id": "10000",
+    "PerihalPengumuman": "Keterbukaan Informasi sehubung",
+    "JMSXGroupID": "f-32185581-0",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": false,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "932e44e08b_108486d2f7.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/932e44e08b_108486d2f7.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261115_HRUM_Laporan Informasi dan Fakta Material_32185581.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "9afd918508_4899e0c1ae.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/9afd918508_4899e0c1ae.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261115_HRUM_Laporan Informasi dan Fakta Material_32185581_lamp1.pdf"
+    }
+   ]
+  },
+  {
+   "pengumuman": {
+    "Id2": "20261130221251-047/CORSEC/PJAA/XI/2026_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "047/CORSEC/PJAA/XI/2026",
+    "TglPengumuman": "2026-11-30T22:12:51",
+    "JudulPengumuman": "Penyampaian Materi Public Expose - Tahunan",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "PJAA                                                                                                ",
+    "CreatedDate": "2026-11-30T22:30:01",
+    "Form_Id": "10000",
+    "PerihalPengumuman": "Penyampaian Materi Public Expo",
+    "JMSXGroupID": "f-0bd121d0-f59d-4d2b-adab-af26ff012f6d-1-1",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": false,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_PJAA_E003_0bd121d0-f59d-4d2b-adab-af26ff012f6d-20261130221253.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_PJAA_E003_0bd121d0-f59d-4d2b-adab-af26ff012f6d-20261130221253.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261130_PJAA_E003_0bd121d0-f59d-4d2b-adab-af26ff012f6d.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_PJAA_E003_0bd121d0-f59d-4d2b-adab-af26ff012f6d_lamp1-20261130221258.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_PJAA_E003_0bd121d0-f59d-4d2b-adab-af26ff012f6d_lamp1-20261130221258.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261130_PJAA_E003_0bd121d0-f59d-4d2b-adab-af26ff012f6d_lamp1.pdf"
+    }
+   ]
+  },
+  {
+   "pengumuman": {
+    "Id2": "20261130201150-1284/WK/DIR/2026_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "1284/WK/DIR/2026",
+    "TglPengumuman": "2026-11-30T20:11:50",
+    "JudulPengumuman": "Rencana Penyelenggaraan Public Expose - Tahunan",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "WSKT                                                                                                ",
+    "CreatedDate": "2026-11-30T20:30:01",
+    "Form_Id": "10000",
+    "PerihalPengumuman": "Rencana Penyelenggaraan Public",
+    "JMSXGroupID": "f-d616dec0-0190-4a22-95a8-f1ffad09cea6-1-1",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": false,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_WSKT_E003_d616dec0-0190-4a22-95a8-f1ffad09cea6-20261130201151.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_WSKT_E003_d616dec0-0190-4a22-95a8-f1ffad09cea6-20261130201151.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261130_WSKT_E003_d616dec0-0190-4a22-95a8-f1ffad09cea6.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_WSKT_E003_d616dec0-0190-4a22-95a8-f1ffad09cea6_lamp1-20261130201153.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_WSKT_E003_d616dec0-0190-4a22-95a8-f1ffad09cea6_lamp1-20261130201153.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261130_WSKT_E003_d616dec0-0190-4a22-95a8-f1ffad09cea6_lamp1.pdf"
+    }
+   ]
+  },
+  {
+   "pengumuman": {
+    "Id2": "20261130190538-86/YLO-BEI/XI/2026_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "86/YLO-BEI/XI/2026",
+    "TglPengumuman": "2026-11-30T19:05:38",
+    "JudulPengumuman": "Laporan Hasil Public Expose - Tahunan",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "YELO                                                                                                ",
+    "CreatedDate": "2026-11-30T19:30:01",
+    "Form_Id": "10000",
+    "PerihalPengumuman": "Laporan Hasil Public Expose - ",
+    "JMSXGroupID": "f-3fee507b-b144-439f-88b6-8365ed0fad6b-1-1",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": false,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_YELO_E003_3fee507b-b144-439f-88b6-8365ed0fad6b-20261130190540.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_YELO_E003_3fee507b-b144-439f-88b6-8365ed0fad6b-20261130190540.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261130_YELO_E003_3fee507b-b144-439f-88b6-8365ed0fad6b.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_YELO_E003_3fee507b-b144-439f-88b6-8365ed0fad6b_lamp1-20261130190540.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_YELO_E003_3fee507b-b144-439f-88b6-8365ed0fad6b_lamp1-20261130190540.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261130_YELO_E003_3fee507b-b144-439f-88b6-8365ed0fad6b_lamp1.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_YELO_E003_3fee507b-b144-439f-88b6-8365ed0fad6b_lamp2-20261130190542.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_YELO_E003_3fee507b-b144-439f-88b6-8365ed0fad6b_lamp2-20261130190542.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261130_YELO_E003_3fee507b-b144-439f-88b6-8365ed0fad6b_lamp2.pdf"
+    }
+   ]
+  },
+  {
+   "pengumuman": {
+    "Id2": "20261118181824-153/RV/XI/2026_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "153/RV/XI/2026",
+    "TglPengumuman": "2026-11-18T18:18:24",
+    "JudulPengumuman": "Keterbukaan Informasi terkait Aksi Korporasi - Rencana Pelaksanaan Stock Split (KOREKSI) - 18112026",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "RDTX                                                                                                ",
+    "CreatedDate": "2026-11-18T18:30:02",
+    "Form_Id": "10000",
+    "PerihalPengumuman": "Keterbukaan Informasi terkait ",
+    "JMSXGroupID": "f-32186400-0",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": false,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "ffb4c1ad9c_d6ee8708c9.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/ffb4c1ad9c_d6ee8708c9.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261118_RDTX_Keterbukaan Informasi terkait Aksi Korporasi_32186400.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "5fbc3ae832_20cbe7625f.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/5fbc3ae832_20cbe7625f.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261118_RDTX_Keterbukaan Informasi terkait Aksi Korporasi_32186400_lamp1.pdf"
+    }
+   ]
+  },
+  {
+   "pengumuman": {
+    "Id2": "20261130213417-09/UNVR/XI/2026_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "09/UNVR/XI/2026",
+    "TglPengumuman": "2026-11-30T21:34:17",
+    "JudulPengumuman": "Pemberitahuan Pemanggilan Rapat Umum Pemegang Saham Luar Biasa",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "UNVR                                                                                                ",
+    "CreatedDate": "2026-11-30T22:00:02",
+    "Form_Id": "10000",
+    "PerihalPengumuman": "Pemberitahuan Pemanggilan Rapa",
+    "JMSXGroupID": "f-f200587d-b392-4817-887e-45f5ccb3e0b1-1-1",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": false,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_UNVR_E002_f200587d-b392-4817-887e-45f5ccb3e0b1-20261130213418.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_UNVR_E002_f200587d-b392-4817-887e-45f5ccb3e0b1-20261130213418.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261130_UNVR_E002_f200587d-b392-4817-887e-45f5ccb3e0b1.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_UNVR_E002_f200587d-b392-4817-887e-45f5ccb3e0b1_lamp1-20261130213419.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_UNVR_E002_f200587d-b392-4817-887e-45f5ccb3e0b1_lamp1-20261130213419.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261130_UNVR_E002_f200587d-b392-4817-887e-45f5ccb3e0b1_lamp1.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "20261130_UNVR_E002_f200587d-b392-4817-887e-45f5ccb3e0b1_lamp2-20261130213419.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261130_UNVR_E002_f200587d-b392-4817-887e-45f5ccb3e0b1_lamp2-20261130213419.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261130_UNVR_E002_f200587d-b392-4817-887e-45f5ccb3e0b1_lamp2.pdf"
+    }
+   ]
+  },
+  {
+   "pengumuman": {
+    "Id2": "20261124205135-0063/CS-CBRE/JKT/XI/2026_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "0063/CS-CBRE/JKT/XI/2026",
+    "TglPengumuman": "2026-11-24T20:51:35",
+    "JudulPengumuman": "Aksi Korporasi - Rencana Penambahan Modal dengan HMETD",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "CBRE                                                                                                ",
+    "CreatedDate": "2026-11-24T21:00:01",
+    "Form_Id": "10000",
+    "PerihalPengumuman": "Aksi Korporasi - Rencana Penam",
+    "JMSXGroupID": "f-8c24eb1a-ede9-4a6c-acb0-a497c13a02b8-1-1",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": false,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "20261124_CBRE_E0X2_8c24eb1a-ede9-4a6c-acb0-a497c13a02b8-20261124205137.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261124_CBRE_E0X2_8c24eb1a-ede9-4a6c-acb0-a497c13a02b8-20261124205137.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261124_CBRE_E0X2_8c24eb1a-ede9-4a6c-acb0-a497c13a02b8.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "20261124_CBRE_E0X2_8c24eb1a-ede9-4a6c-acb0-a497c13a02b8_lamp1-20261124205137.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/20261124_CBRE_E0X2_8c24eb1a-ede9-4a6c-acb0-a497c13a02b8_lamp1-20261124205137.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261124_CBRE_E0X2_8c24eb1a-ede9-4a6c-acb0-a497c13a02b8_lamp1.pdf"
+    }
+   ]
+  },
+  {
+   "pengumuman": {
+    "Id2": "20261119192633-051-RUPSLB/FLMC-TBK/XI/2026_id-id",
+    "EfekEmiten_DIRE": false,
+    "EfekEmiten_DINFRA": false,
+    "Id": 0,
+    "FinalId": null,
+    "OldFinalId": 0,
+    "NoPengumuman": "051-RUPSLB/FLMC-TBK/XI/2026",
+    "TglPengumuman": "2026-11-19T19:26:33",
+    "JudulPengumuman": "Rencana Perseroan untuk melakukan Penambahan Modal Perseroan Tanpa Memberikan Hak Memesan Efek Terlebih Dahulu (PMTHMETD) serta persetujuan atas perubahan Anggaran Dasar Perseroan sehubungan dengan peningkatan modal ditempatkan dan disetor Perseroan yang berasal dari pelaksanaan PMTHMETD, dan Pemberian wewenang dan kuasa kepada Direksi Perseroan dengan hak sustitusi untuk melakukan segala tindakan yang diperlukan berkaitan dengan pelaksanaan PMTHMETD.",
+    "JenisPengumuman": "STOCK",
+    "Kode_Emiten": "FLMC                                                                                                ",
+    "CreatedDate": "2026-11-19T20:00:03",
+    "Form_Id": "10000",
+    "PerihalPengumuman": "Rencana Perseroan untuk melaku",
+    "JMSXGroupID": "f-32186719-0",
+    "Divisi": "",
+    "KodeDivisi": "",
+    "JenisEmiten": null,
+    "EfekEmiten_Saham": true,
+    "EfekEmiten_Obligasi": false,
+    "EfekEmiten_EBA": false,
+    "EfekEmiten_ETF": false,
+    "EfekEmiten_SPEI": false
+   },
+   "attachments": [
+    {
+     "Id": 0,
+     "PDFFilename": "f692e71c37_fbfcbce699.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/f692e71c37_fbfcbce699.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": false,
+     "OriginalFilename": "20261119_FLMC_Laporan Informasi dan Fakta Material_32186719.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "6f645dab8c_d9243ddf7e.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/6f645dab8c_d9243ddf7e.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261119_FLMC_Laporan Informasi dan Fakta Material_32186719_lamp3.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "6fcf45577b_1e22866830.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/6fcf45577b_1e22866830.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261119_FLMC_Laporan Informasi dan Fakta Material_32186719_lamp1.pdf"
+    },
+    {
+     "Id": 0,
+     "PDFFilename": "f34fc72675_d9eb36a63f.pdf",
+     "FullSavePath": "https://www.idx.co.id/StaticData/NewsAndAnnouncement/ANNOUNCEMENTSTOCK/From_EREP/202611/f34fc72675_d9eb36a63f.pdf",
+     "JMSXGroupID": null,
+     "CorrelationID": null,
+     "IsAttachment": true,
+     "OriginalFilename": "20261119_FLMC_Laporan Informasi dan Fakta Material_32186719_lamp2.pdf"
+    }
+   ]
+  }
+ ]
+}

@@ -152,6 +152,26 @@ CREATE TABLE IF NOT EXISTS corp_actions (
 );
 CREATE INDEX IF NOT EXISTS idx_corp_actions_ticker ON corp_actions (ticker, ex_date DESC);
 
+-- Corporate-event ANNOUNCEMENTS from the IDX announcement feed (src/vg/sources/idx_events.py, src/vg/corpevents.py): buy-back, public
+-- expose, stock split, RUPS, capital increase. Title, date and link only; nothing inside the PDFs is read. Shown on the stock page;
+-- the engine does not read it.
+CREATE TABLE IF NOT EXISTS corp_events (
+    no_pengumuman     TEXT PRIMARY KEY,          -- IDX NoPengumuman, unique per announcement
+    ticker            TEXT NOT NULL,
+    announced_at      TIMESTAMPTZ NOT NULL,      -- TglPengumuman (WIB)
+    announced_date    DATE NOT NULL,
+    event_type        TEXT NOT NULL,             -- buyback_plan, public_expose_plan, rups_call, stock_split_notice, ... (idx_events.classify)
+    title             TEXT NOT NULL,
+    subject           TEXT,
+    jenis             TEXT,
+    pdf_url           TEXT,                      -- first attachment
+    raw               JSONB,                     -- the pengumuman node + attachments as IDX sent them
+    source            TEXT NOT NULL,
+    source_tier       SMALLINT NOT NULL,
+    fetched_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_corp_events_ticker_date ON corp_events (ticker, announced_date DESC);
+
 -- Ownership-disclosure filings (Tier 0): >5% substantial shareholders and
 -- director/commissioner ("insider") ownership changes, POJK 4/2024, filed via
 -- KSEI AKSes and published on the IDX announcement feed

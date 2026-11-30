@@ -66,6 +66,24 @@ HOLIDAY_NAMES: dict[date, tuple[str, str]] = {
 }
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
+# Corporate events on the month grid (2 Dec 2026). Two different kinds of date, and the page says which is which:
+#   "ex"   the KSEI schedule's ex-dates (dividend, rights, stock dividend): a date the market really uses, also in the future;
+#   others the day IDX published an announcement (buy-back, public expose, stock split, RUPS call, capital increase): the day it was announced,
+#          NOT the day of the meeting or the event, which is only inside the PDF and is not read.
+EVENT_GROUPS = (("ex", "Ex-date", "Ex"), ("buyback", "Buyback", "BB"), ("expose", "Public expose", "PE"), ("rups", "RUPS", "RUPS"),
+                ("split", "Stock split", "Split"), ("capital", "Capital increase", "Cap"))
+_GROUP_LABEL = {g: (long, short) for g, long, short in EVENT_GROUPS}
+TICKERS_SHOWN = 14                 # per day and group in the list below the grid
+
+
+def event_group(event_type: str) -> str | None:
+    """The calendar group of an announcement type (`idx_events.classify`); None for a type the calendar does not draw."""
+    t = event_type or ""
+    for prefix, g in (("buyback", "buyback"), ("public_expose", "expose"), ("rups", "rups"), ("stock_split", "split"), ("capital", "capital")):
+        if t.startswith(prefix):
+            return g
+    return None
+
 
 def load(since: date) -> dict:
     """The days that really traded since `since` (SELECT only)."""
@@ -74,7 +92,33 @@ def load(since: date) -> dict:
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT session_date FROM trading_calendar WHERE session_date >= %s ORDER BY session_date", (since,))
         traded = [r[0] for r in cur.fetchall()]
-    return {"traded": traded}
+        cur.execute("SELECT ex_date, ticker FROM corp_actions WHERE ex_date >= %s AND source = 'ksei_ca_schedule' "
+                    "AND type IN ('cash_dividend', 'rights', 'stock_dividend', 'bonus')", (since,))
+        actions = cur.fetchall()
+    events: list[tuple] = []
+    try:                                       # the announcements table comes with `vg init-db`: the calendar opens without it
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT announced_date, ticker, event_type FROM corp_events WHERE announced_date >= %s", (since,))
+            events = cur.fetchall()
+    except Exception:  # noqa: BLE001
+        events = []
+    return {"traded": traded, "actions": actions, "events": events}
+
+
+def day_events(raw: dict, month: date) -> dict[date, dict[str, list[str]]]:
+    """{day: {group: sorted unique tickers}} for the days of `month`, from the ex-dates and announcements in `raw`. Pure."""
+    nxt = _shift(month, 1)
+    out: dict[date, dict[str, set[str]]] = {}
+
+    def add(d, g, t):
+        if g and t and month <= d < nxt:
+            out.setdefault(d, {}).setdefault(g, set()).add(str(t).strip())
+
+    for d, t in raw.get("actions") or []:
+        add(d, "ex", t)
+    for d, t, kind in raw.get("events") or []:
+        add(d, event_group(kind), t)
+    return {d: {g: sorted(ts) for g, ts in gs.items()} for d, gs in out.items()}
 
 
 def clean(params: dict, today: date) -> dict:
@@ -116,6 +160,7 @@ def build_view(raw: dict, p: dict, today: date) -> dict:
     year_loaded = month.year in tradeflow.CALENDAR_YEARS
     first_traded = min(traded) if traded else None
 
+    evs = day_events(raw, month)
     weeks, cur = [], month - timedelta(days=month.weekday())
     last = month.replace(day=_cal.monthrange(month.year, month.month)[1])
     while cur <= last:
@@ -125,7 +170,9 @@ def build_view(raw: dict, p: dict, today: date) -> dict:
             if first_traded and cur < first_traded and st == "missing":          # before our data starts: not a gap
                 st = "unknown"
             name = HOLIDAY_NAMES.get(cur, ("Exchange closed", KIND_EXCHANGE))[0] if st == "holiday" else ""
-            week.append({"d": cur, "n": cur.day, "in_month": cur.month == month.month, "state": st, "name": name, "today": cur == today})
+            ev = [{"g": g, "label": _GROUP_LABEL[g][0], "short": _GROUP_LABEL[g][1], "n": len(evs[cur][g])}
+                  for g, _l, _s in EVENT_GROUPS if cur.month == month.month and g in evs.get(cur, {})]
+            week.append({"d": cur, "n": cur.day, "in_month": cur.month == month.month, "state": st, "name": name, "today": cur == today, "ev": ev})
             cur += timedelta(days=1)
         weeks.append(week)
 
@@ -142,9 +189,13 @@ def build_view(raw: dict, p: dict, today: date) -> dict:
     open_today = today.weekday() < 5 and today not in closed
     month_closed = sum(1 for w in weeks for c in w if c["in_month"] and c["state"] == "holiday")
     month_open = sum(1 for w in weeks for c in w if c["in_month"] and c["state"] in ("traded", "open"))
+    ev_rows = [{"d": d, "weekday": WEEKDAYS[d.weekday()], "g": g, "label": _GROUP_LABEL[g][0], "kind": "Ex-date" if g == "ex" else "Announced",
+                "tickers": evs[d][g][:TICKERS_SHOWN], "more": max(len(evs[d][g]) - TICKERS_SHOWN, 0), "n": len(evs[d][g])}
+               for d in sorted(evs) for g, _l, _s in EVENT_GROUPS if g in evs[d]]
     gaps = sorted(c["d"] for w in weeks for c in w if c["in_month"] and c["state"] == "missing")
     return {"month": month, "title": f"{_cal.month_name[month.month]} {month.year}", "weeks": weeks, "weekdays": WEEKDAYS,
             "prev": _shift(month, -1).strftime("%Y-%m"), "next": _shift(month, 1).strftime("%Y-%m"), "this": today.strftime("%Y-%m"),
             "year": month.year, "year_loaded": year_loaded, "year_rows": year_rows, "next_closed": nxt,
             "open_today": open_today, "today": today, "month_closed": month_closed, "month_open": month_open, "gaps": gaps,
-            "n_traded": len(traded), "first_traded": first_traded}
+            "n_traded": len(traded), "first_traded": first_traded, "ev_rows": ev_rows, "ev_groups": EVENT_GROUPS,
+            "ev_any": bool(ev_rows)}

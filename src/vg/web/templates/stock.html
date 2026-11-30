@@ -690,7 +690,7 @@
     {% endif %}
     </section>
 
-    {% if v.company.financials or v.corp %}
+    {% if v.company.financials or v.corp or v.events %}
     <section class="cat" id="cat-fund" aria-labelledby="cat-fund-h">
       <div class="cat-head"><span class="cat-name" id="cat-fund-h">Fundamentals &amp; actions</span><span class="cat-sub">What the company reported and its recent corporate actions.</span></div>
     {#- Financial statements and insider transactions from the arjum data feed (company.py): descriptions of what was reported, not signals. -#}
@@ -724,11 +724,23 @@
     </details>
     {% endif %}
 
-    {% if v.corp %}
+    {% if v.corp or v.events %}
     <details class="panel fold" id="corp">
-      <summary><h2>Recent corporate actions</h2></summary>
+      <summary><h2>Corporate actions and announcements</h2></summary>
+      {% if v.corp %}
+      <h3 class="subhead">Dividends, rights and share changes <span class="note">KSEI schedule and share-count changes, newest ex-date first</span></h3>
       <table aria-label="Recent corporate actions"><thead><tr><th scope="col" style="text-align:left">Ex-date</th><th scope="col" style="text-align:left">Type</th><th scope="col">Detail (DPS / ratio)</th></tr></thead>
         <tbody>{% for c in v.corp %}<tr><td style="text-align:left">{{ c.date }}</td><td style="text-align:left">{{ c.type }}</td><td>{{ c.ratio }}</td></tr>{% endfor %}</tbody></table>
+      {% endif %}
+      {% if v.events %}
+      <h3 class="subhead">Announcements <span class="note">buy-backs, public expose, stock splits, RUPS and capital increases, from IDX, newest first</span></h3>
+      <div class="table-scroll" role="region" aria-label="Corporate-event announcements, scrolls inside this box" tabindex="0">
+      <table aria-label="Corporate-event announcements"><thead><tr><th scope="col" style="text-align:left">Announced</th><th scope="col" style="text-align:left">Type</th><th scope="col" style="text-align:left">Title</th><th scope="col">File</th></tr></thead>
+        <tbody>{% for e in v.events %}<tr><td style="text-align:left">{{ e.date }}</td><td style="text-align:left">{{ e.type }}</td><td style="text-align:left">{{ e.title }}</td>
+          <td>{% if e.pdf %}<a href="{{ e.pdf }}" rel="noopener noreferrer" target="_blank">PDF<span class="sr-only"> of the announcement from {{ e.date }}</span></a>{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table>
+      </div>
+      <p class="note">What the company announced, by title; the amounts and dates are inside each PDF and are not read here. An announcement is not a signal.</p>
+      {% endif %}
     </details>
     {% endif %}
     </section>

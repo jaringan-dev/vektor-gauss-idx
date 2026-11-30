@@ -122,3 +122,49 @@ def test_calendar_page_survives_a_dead_database(client, monkeypatch):
     webapp._CALENDAR_CACHE.clear()
     r = client.get("/calendar")
     assert r.status_code == 200 and "db down" in r.text
+
+
+EVENTS_RAW = {"traded": [], "actions": [(date(2026, 12, 7), "BBCA"), (date(2026, 12, 7), "TLKM"), (date(2026, 11, 30), "XXXX")],
+              "events": [(date(2026, 12, 1), "MTEL", "buyback_plan"), (date(2026, 12, 1), "ELSA", "buyback_done"), (date(2026, 12, 1), "MTEL", "buyback_plan"),
+                         (date(2026, 12, 2), "UNVR", "rups_call"), (date(2026, 12, 2), "WSKT", "public_expose_plan"),
+                         (date(2026, 12, 3), "RDTX", "stock_split_notice"), (date(2026, 12, 3), "CBRE", "capital_increase"),
+                         (date(2026, 12, 3), "ZZZZ", "mystery"), (date(2026, 11, 20), "OLD", "rups_call")]}
+
+
+def test_announcement_types_map_to_calendar_groups():
+    assert [tradingcal.event_group(t) for t in ("buyback_plan", "buyback_done", "public_expose_result", "rups_minutes", "stock_split_notice",
+                                                "capital_increase", "mystery", "")] == ["buyback", "buyback", "expose", "rups", "split", "capital", None, None]
+
+
+def test_only_the_days_of_the_month_are_grouped_by_stock_and_deduplicated():
+    ev = tradingcal.day_events(EVENTS_RAW, date(2026, 12, 1))
+    assert ev[date(2026, 12, 1)] == {"buyback": ["ELSA", "MTEL"]} and ev[date(2026, 12, 7)] == {"ex": ["BBCA", "TLKM"]}
+    assert ev[date(2026, 12, 3)] == {"split": ["RDTX"], "capital": ["CBRE"]}              # the unknown type is not drawn
+    assert date(2026, 11, 30) not in ev and date(2026, 11, 20) not in ev                 # other months stay out
+
+
+def test_the_grid_cells_and_the_month_list_carry_the_events_and_say_what_the_date_means():
+    v = tradingcal.build_view(EVENTS_RAW, {"month": date(2026, 12, 1)}, date(2026, 12, 2))
+    cells = {c["d"]: c for w in v["weeks"] for c in w}
+    assert [(e["g"], e["n"]) for e in cells[date(2026, 12, 1)]["ev"]] == [("buyback", 2)]
+    assert [(e["g"], e["n"]) for e in cells[date(2026, 12, 2)]["ev"]] == [("expose", 1), ("rups", 1)] and cells[date(2026, 11, 30)]["ev"] == []
+    kinds = {(r["d"], r["g"]): r["kind"] for r in v["ev_rows"]}
+    assert kinds[(date(2026, 12, 7), "ex")] == "Ex-date" and kinds[(date(2026, 12, 1), "buyback")] == "Announced" and v["ev_any"]
+    many = {"traded": [], "events": [(date(2026, 12, 1), f"S{i:02d}", "rups_call") for i in range(20)]}
+    row = tradingcal.build_view(many, {"month": date(2026, 12, 1)}, date(2026, 12, 2))["ev_rows"][0]
+    assert len(row["tickers"]) == tradingcal.TICKERS_SHOWN and row["more"] == 6 and row["n"] == 20
+
+
+def test_a_month_without_events_or_a_raw_without_the_keys_still_builds():
+    v = tradingcal.build_view({"traded": []}, {"month": date(2026, 12, 1)}, date(2026, 12, 2))
+    assert v["ev_rows"] == [] and not v["ev_any"] and all(c["ev"] == [] for w in v["weeks"] for c in w)
+
+
+def test_the_calendar_page_draws_the_chips_and_the_list_with_links(client, monkeypatch):
+    monkeypatch.setattr(tradingcal, "load", lambda since: {**EVENTS_RAW, "traded": _sessions()})
+    t = client.get("/calendar?month=2026-12").text
+    assert 'class="evb g-buyback"' in t and 'id="month-events"' in t and 'href="/stock/MTEL"' in t and "Date means" in t
+    assert "not the day of the meeting" in t
+    webapp._CALENDAR_CACHE.clear()                                                        # the page caches the year's rows for minutes
+    monkeypatch.setattr(tradingcal, "load", lambda since: {"traded": _sessions()})
+    assert "No corporate events stored for December 2026" in client.get("/calendar?month=2026-12").text

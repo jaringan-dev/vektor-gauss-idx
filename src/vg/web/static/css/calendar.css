@@ -12,3 +12,11 @@ table.cal td small { display:block; font-size:10.5px; line-height:1.25; margin-t
 .calnav { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px; }
 .calnav h2 { margin:0 8px; font-size:18px; }
 @media (max-width:640px) { table.cal td { height:52px; padding:4px; } table.cal td small { display:none; } }
+
+/* corporate-event chips (month grid and the list under it) */
+.evb { display:inline-block; font-size:10.5px; font-weight:600; line-height:1.3; padding:0 5px; margin:2px 3px 0 0; border-radius:6px; border:1px solid currentColor; background:var(--panel); white-space:nowrap; }
+.evb i { font-style:normal; font-weight:500; }
+.evb.g-ex { color:var(--link); } .evb.g-buyback { color:var(--pos-ink); } .evb.g-expose { color:var(--accent-text); }
+.evb.g-rups { color:var(--warn-fg); } .evb.g-split { color:var(--neg-ink); } .evb.g-capital { color:var(--muted); }
+table.cal td { height:auto; min-height:64px; }
+@media (max-width:640px) { .evb i { display:none; } .evb { padding:0 3px; margin:1px 2px 0 0; } }

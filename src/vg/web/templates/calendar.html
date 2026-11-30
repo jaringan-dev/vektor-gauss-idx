@@ -33,7 +33,7 @@
         <thead><tr>{% for w in v.weekdays %}<th scope="col">{{ w }}</th>{% endfor %}</tr></thead>
         <tbody>{% for week in v.weeks %}<tr>{% for c in week %}
           <td class="{{ c.state }}{{ '' if c.in_month else ' off' }}{{ ' today' if c.today else '' }}"{% if c.name %} title="{{ c.name }}"{% endif %}>
-            <b>{{ c.n }}</b>{% if c.state == 'holiday' %}<small>{{ c.name }}</small>{% elif c.state == 'missing' %}<small>no session recorded</small>{% endif %}
+            <b>{{ c.n }}</b>{% for e in c.ev %}<span class="evb g-{{ e.g }}" title="{{ e.label }}: {{ e.n }} stock{{ '' if e.n == 1 else 's' }}"><i>{{ e.short }} </i>{{ e.n }}</span>{% endfor %}{% if c.state == 'holiday' %}<small>{{ c.name }}</small>{% elif c.state == 'missing' %}<small>no session recorded</small>{% endif %}
           </td>{% endfor %}</tr>{% endfor %}</tbody>
       </table>
       <ul class="legend" aria-label="Colour key">
@@ -44,6 +44,24 @@
       </ul>
       <p class="note">{{ v.month_open }} open and {{ v.month_closed }} closed weekday{{ '' if v.month_closed == 1 else 's' }} in {{ v.title }}.
         {% if v.gaps %}<b>Check:</b> {{ v.gaps|length }} past weekday{{ '' if v.gaps|length == 1 else 's' }} without a recorded session ({{ v.gaps|join(', ') }}): either a missing holiday in the calendar or a gap in our data.{% endif %}</p>
+    </div>
+
+    <div class="panel" id="month-events">
+      <h2>Corporate events in {{ v.title }}</h2>
+      {% if v.ev_rows %}
+      <ul class="legend" aria-label="Event colour key">{% for g, long, short in v.ev_groups %}<li><span class="evb g-{{ g }}">{{ short }}</span>{{ long }}</li>{% endfor %}</ul>
+      <div class="table-scroll" role="region" aria-label="Corporate events of the month, scrolls inside this box" tabindex="0">
+      <table aria-label="Corporate events of {{ v.title }}">
+        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Event</th><th scope="col" style="text-align:left">Date means</th><th scope="col" style="text-align:left">Stocks</th></tr></thead>
+        <tbody>{% for r in v.ev_rows %}
+          <tr><td style="text-align:left"><b>{{ r.d }}</b> {{ r.weekday }}</td><td style="text-align:left"><span class="evb g-{{ r.g }}">{{ r.label }}</span></td><td style="text-align:left">{{ r.kind }}</td>
+            <td style="text-align:left">{% for t in r.tickers %}<a href="/stock/{{ t }}">{{ t }}</a>{{ ', ' if not loop.last else '' }}{% endfor %}{% if r.more %} <span class="note">and {{ r.more }} more</span>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+      </div>
+      {% else %}<p class="note">No corporate events stored for {{ v.title }}.</p>{% endif %}
+      <p class="wide-note"><b>Ex-date</b> is the day the stock trades without the dividend or right, from the KSEI schedule. The other events show the day IDX published the announcement, not the day of the meeting or
+        the buy-back itself: that date is inside the PDF, which is not read here. Open the stock's page for the announcement titles and files. Descriptions of what was announced, not signals.</p>
     </div>
 
     <div class="panel">

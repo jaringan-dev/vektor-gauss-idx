@@ -29,6 +29,8 @@ SAMPLE_IN = "in-sample"
 SAMPLE_FORWARD = "forward period, nightly recompute (the forward record is the first-seen capture)"
 OWNERSHIP_MONTHS = 24
 DISCLOSURE_ROWS = 12
+EVENT_ROWS = 25                 # corporate-event announcements shown on the stock page (newest first)
+EVENT_DAYS = 550               # ...from the last ~18 months
 CHART_SESSIONS = 90
 RANGE_SESSIONS = 250      # "52 weeks" on the stock page: about one year of trading sessions
 RANGE_MIN = 120           # fewer stored sessions than this: no 52-week line (it would describe a shorter period under a 52-week label)
@@ -59,6 +61,28 @@ def _load_scoring(cur, ticker: str) -> list | None:
         f"WHERE ticker = %s AND num_nonnulls({', '.join(SCORING_COLUMNS)}) > 0 ORDER BY session_date DESC LIMIT 10",
         (ticker,))
     return cur.fetchall()
+
+
+def load_events(ticker: str) -> list[tuple]:
+    """Corporate-event announcements (corp_events), newest first. Its own connection, and an empty list on any failure: the table is created
+    by `vg init-db` and filled by `vg collect-corpevents`, so a stock page must still open without them."""
+    from ..db import connect
+
+    try:
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT announced_date, event_type, title, pdf_url FROM corp_events WHERE ticker = %s "
+                        "AND announced_date >= current_date - %s ORDER BY announced_at DESC LIMIT %s", (ticker, EVENT_DAYS, EVENT_ROWS))
+            return cur.fetchall()
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def events_view(rows: list[tuple]) -> list[dict]:
+    """Rows of `load_events` for the template. Pure."""
+    from ..sources.idx_events import EVENT_WORDS
+
+    return [{"date": d.isoformat(), "type": EVENT_WORDS.get(t) or str(t).replace("_", " ").capitalize(), "title": title or "—",
+             "pdf": pdf or ""} for d, t, title, pdf in rows]
 
 
 def load(ticker: str) -> dict | None:
@@ -204,7 +228,8 @@ def load(ticker: str) -> dict | None:
                 "WHERE pb.session_date = %s AND t.sector = %s AND pb.ticker <> %s AND pb.value > 0 "
                 "ORDER BY pb.value DESC LIMIT %s", (latest, meta[1], ticker, PEERS_MAX))
             peers = cur.fetchall()
-    return {"company": company_raw, "range_rows": range_rows, "peers": peers, "holders1": holders1, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
+    events = load_events(ticker)
+    return {"events": events, "company": company_raw, "range_rows": range_rows, "peers": peers, "holders1": holders1, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
             "chart_bars": chart_bars, "chart_flow": chart_flow, "chart_brokers": chart_brokers,
             "bpi_levels": bpi_levels, "bpi_values": bpi_values, "research": research_verdicts(flagged_today),
             "bmap_day": bmap_day, "bmap_rows": bmap_rows,
@@ -925,6 +950,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "close": fmt.price(close), "chg": fmt.cell(chg, 1), "comp": comp_view, "tags_today": tags_today_view,
         "summary": stock_summary(summary_in), "recent": recent, "history": history, "buyers": buyers,
         "sellers": sellers, "levels_day": raw["levels_day"].isoformat() if raw["levels_day"] else None,
+        "events": events_view(raw.get("events") or []),
         "ownership": own, "corp": [{"date": c[0].isoformat(), "type": fmt.corp_type_word(c[1]), "ratio": corp_detail(c[1], c[2], c[3]) or "—"} for c in raw["corp"]],
         "zones": zv, "zone_note": {**(zone_evidence or {"known": False, "passed": False}), "drawn": bool(zv and zv["levels"])},
         "scoring": scoring_view(raw.get("scoring"), raw["latest"], tags_today, raw.get("scoring_live") or frozenset()),

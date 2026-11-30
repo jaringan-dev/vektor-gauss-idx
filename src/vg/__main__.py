@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import html
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import calc, collect, digest, engine, paper
@@ -102,6 +102,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("collect-hsc",
                    help="official HSC list (high shareholding concentration, IDX page, whole history) -> hsc_events; dashboard risk badge only")
+
+    ce = sub.add_parser("collect-corpevents",
+                        help="IDX announcements of buy-backs, public expose, stock splits, RUPS and capital increases -> corp_events; stock page only")
+    ce.add_argument("--days", type=int, default=7, help="the last N days up to today (default 7)")
+    ce.add_argument("--backfill", nargs=2, metavar=("START", "END"), help="inclusive range (cut into 31-day requests)")
 
     h1 = sub.add_parser("collect-holders1pct",
                         help="shareholders above 1%% (KSEI data, monthly IDX workbooks) -> holders_1pct; stock page only, not read by the engine")
@@ -586,6 +591,18 @@ def main(argv: list[str] | None = None) -> int:
                   "The days after it were not requested. Wait, then run the same command again: stored days are skipped.")
             return 2
         return 0
+
+    if args.cmd == "collect-corpevents":
+        from . import corpevents as _ce
+
+        if args.backfill:
+            start, end = _d(args.backfill[0]), _d(args.backfill[1])
+        else:
+            end = date.today()
+            start = end - timedelta(days=max(args.days, 1) - 1)
+        status, n, detail = _ce.collect(start, end)
+        print(f"collect-corpevents: {status} - {n} announcements stored; {detail}")
+        return 0 if status in ("ok", "no_data") else 2 if status == "blocked" else 1
 
     if args.cmd == "collect-holders1pct":
         from . import holders1pct as _h1
