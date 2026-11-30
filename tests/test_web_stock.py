@@ -795,7 +795,7 @@ def test_the_executive_summary_points_fill_the_panel_instead_of_a_narrow_column(
     from pathlib import Path
     css = Path("src/vg/web/static/css/base.css").read_text(encoding="utf-8")
     rule = next(line for line in css.splitlines() if line.startswith(".panel.exec > ul.exec-list"))
-    assert "max-width:none" in rule and "flex-wrap:wrap" in rule     # beats `.panel > ul:not(.legend) { max-width:72ch }`
+    assert "max-width:none" in rule and "repeat(3, minmax(0, 1fr))" in rule     # beats `.panel > ul:not(.legend) { max-width:72ch }`
 
 
 # ---- Overview: 52-week line, same-sector stocks, the watchlist star (22 Nov 2026) ----------------------------------------------------
