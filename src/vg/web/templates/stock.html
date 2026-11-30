@@ -66,13 +66,13 @@
       </details>
       {{ range52_block() }}
       {% if v.charts.bpi %}
-      <h3 class="subhead">{{ term('bpi', 'Bandar Power Index') }} per day, under the same candles</h3>
-      <details class="howto"><summary>How to read the BPI bars</summary>
-      <p class="note">One bar per session, lined up with the candle above it: green above +10 points (a few houses did the buying),
+      <h3 class="subhead">{{ term('bpi', 'Bandar Power Index') }} per day</h3>
+      <details class="howto"><summary>How to read the BPI</summary>
+      <p class="note">In the interactive chart the BPI is the pane under the candles: one bar per session (colours below) and a white line for the 5-session average (dotted at +10 and -10). In the still picture it is one bar per session, lined up with the candle above it: green above +10 points (a few houses did the buying),
          red below -10 (the selling was the concentrated side), grey between. No bar = no broker table that day.
          Read it as a description: a run of green under a rising price is buying concentration, not a forecast.</p>
       </details>
-      <p class="note" data-lwc-note="bpi" hidden>Drawn as the second pane of the price chart above, on the same days.</p>
+      <p class="note" data-lwc-note="bpi" hidden>Drawn as the second pane of the price chart above, on the same days (bars per day; the white line is the 5-session average; dotted lines at +10 and -10).</p>
       <div data-lwc-part="bpi">{{ chart(v.charts.bpi, v.charts.bpi_m) }}</div>
       {% endif %}
     </div>

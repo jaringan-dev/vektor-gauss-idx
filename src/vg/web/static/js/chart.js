@@ -17,6 +17,7 @@
 
   var charts = [];                                                       // mounted contexts; a theme change rebuilds them from their cached data
   var BPI_BAND = 10;
+  var BPI_AVG = 5;                                                       // sessions in the BPI average line
 
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function palette() {                                                   // canvas cannot use var(): resolve the theme's own variables
@@ -133,15 +134,22 @@
       });
     } catch (e) { /* a malformed level list only costs the lines */ }
 
-    var maps = { bpi: {}, flow: {}, pat: {}, cum: {}, vol: {} };
+    var maps = { bpi: {}, bpiAvg: {}, flow: {}, pat: {}, cum: {}, vol: {} };
     d.candles.series.volume.forEach(function (r) { maps.vol[r.time] = r.value; });
     var pane = 1, stretch = [6], cum = null;
     if (hasBpi) {
       var bs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "price", precision: 1, minMove: 0.1 }, title: "BPI", lastValueVisible: false, priceLineVisible: false }, pane);
-      bs.setData(d.bpi.series.bpi.map(function (r) {
+      var brows = d.bpi.series.bpi, avg = [];
+      bs.setData(brows.map(function (r, i) {                             // bars: one per session, green above +10, red below -10, grey between (as on the gauge)
         maps.bpi[r.time] = r.value;
-        return { time: r.time, value: r.value, color: r.side === "pos" ? alpha(p.pos, 0.85) : r.side === "neg" ? alpha(p.neg, 0.85) : alpha(p.muted, 0.6) };
+        var from = Math.max(0, i - BPI_AVG + 1), sum = 0;
+        for (var j = from; j <= i; j++) sum += brows[j].value;
+        if (i >= BPI_AVG - 1) { avg.push({ time: r.time, value: sum / BPI_AVG }); maps.bpiAvg[r.time] = sum / BPI_AVG; }
+        return { time: r.time, value: r.value, color: r.side === "pos" ? alpha(p.pos, 0.8) : r.side === "neg" ? alpha(p.neg, 0.8) : alpha(p.muted, 0.6) };
       }));
+      var bl = chart.addSeries(LW.LineSeries, { color: alpha(p.fg, 0.9), lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false,
+                                                 priceFormat: { type: "price", precision: 1, minMove: 0.1 } }, pane);   // the 5-session average, same scale as the bars
+      bl.setData(avg);
       [BPI_BAND, -BPI_BAND].forEach(function (v) {
         bs.createPriceLine({ price: v, color: alpha(p.muted, 0.8), lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: "" });
       });
@@ -188,7 +196,7 @@
       if (!c) { ctx.legend.textContent = ""; return; }
       var line = label(t) + "  O " + fmt(c.open) + "  H " + fmt(c.high) + "  L " + fmt(c.low) + "  C " + fmt(c.close);
       if (maps.vol[t] !== undefined) line += "  Vol " + compact(maps.vol[t]);
-      if (maps.bpi[t] !== undefined) line += "  BPI " + (maps.bpi[t] > 0 ? "+" : "") + fmt(maps.bpi[t], 1);
+      if (maps.bpi[t] !== undefined) line += "  BPI " + (maps.bpi[t] > 0 ? "+" : "") + fmt(maps.bpi[t], 1) + (maps.bpiAvg[t] !== undefined ? " (" + BPI_AVG + "d avg " + (maps.bpiAvg[t] > 0 ? "+" : "") + fmt(maps.bpiAvg[t], 1) + ")" : "");
       if (maps.flow[t] !== undefined) line += "  Net foreign " + money(maps.flow[t]);
       if (maps.cum[t] !== undefined) line += "  Total on screen " + money(maps.cum[t]);
       if (maps.pat[t] !== undefined) line += "  Patterns " + maps.pat[t];
