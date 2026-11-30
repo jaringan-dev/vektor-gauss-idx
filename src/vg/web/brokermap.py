@@ -95,13 +95,19 @@ def build(rows: list[tuple], foreign: frozenset | set, retail: frozenset | set) 
 GROUP_SHORT = {"foreign": "F", "retail": "R", "other": "L"}
 
 
-FLOW_W, FLOW_H, FLOW_PAD, FLOW_GAP, FLOW_NODE_W, FLOW_LABEL_W, FLOW_MIN_H = 760, 380, 10, 8, 12, 118, 16
+# Two drawings of the same diagram: "wide" fills a desktop panel (one-line labels), "compact" is for a phone (two-line labels, taller boxes).
+FLOW_PAD, FLOW_GAP, FLOW_NODE_W = 10, 8, 12
+FLOW_VIEWS = (
+    {"name": "wide", "w": 1200, "h": 380, "label_w": 200, "min_h": 16},
+    {"name": "compact", "w": 640, "h": 480, "label_w": 112, "min_h": 34},
+)
 
 
-def flow_layout(flow: dict | None, money) -> dict | None:
-    """Sankey geometry (SVG units) for `_flow` output. Buyers on the left, sellers on the right. A ribbon from buyer i to seller j has the
-    width net_i * net_j / total: net buying is spread over the net sellers in proportion to their size. The feed does not say who traded
-    with whom, so this is an ESTIMATE of the pairing, while the node sizes (each house's net) are facts. `money` formats rupiah."""
+def flow_layout(flow: dict | None, money, total: float, v: dict) -> dict | None:
+    """Sankey geometry (SVG units) for `_flow` output in view `v`. Buyers on the left, sellers on the right. A ribbon from buyer i to seller j
+    has the width net_i * net_j / sum: net buying is spread over the net sellers in proportion to their size. The feed does not say who
+    traded with whom, so this is an ESTIMATE of the pairing, while the node sizes (each house's net) are facts. `money` formats rupiah;
+    `total` is the session's traded value, the base of each box's percentage."""
     if not flow:
         return None
     bs, ss = flow["buyers"], flow["sellers"]
@@ -109,27 +115,31 @@ def flow_layout(flow: dict | None, money) -> dict | None:
     tot = max(tb, ts)
     if tot <= 0:
         return None
-    avail = FLOW_H - 2 * FLOW_PAD - FLOW_GAP * (max(len(bs), len(ss)) - 1)
+    W, H, LW, MIN_H = v["w"], v["h"], v["label_w"], v["min_h"]
+    avail = H - 2 * FLOW_PAD - FLOW_GAP * (max(len(bs), len(ss)) - 1)
     # one scale for both sides, small nodes lifted to a readable height, the rest shrunk so the taller side still fits
     scale = avail / tot
     for _ in range(2):
         for side in (bs, ss):
-            small = [x for x in side if x["value"] * scale < FLOW_MIN_H]
+            small = [x for x in side if x["value"] * scale < MIN_H]
             big = sum(x["value"] for x in side) - sum(x["value"] for x in small)
-            room = FLOW_H - 2 * FLOW_PAD - FLOW_GAP * (len(side) - 1) - FLOW_MIN_H * len(small)
+            room = H - 2 * FLOW_PAD - FLOW_GAP * (len(side) - 1) - MIN_H * len(small)
             if big > 0 and small and room > 0:
                 scale = min(scale, room / big)
-    xl, xr = FLOW_LABEL_W, FLOW_W - FLOW_LABEL_W - FLOW_NODE_W
+    xl, xr = LW, W - LW - FLOW_NODE_W
 
     def place(side: list[dict]) -> None:
-        total_h = sum(max(FLOW_MIN_H, x["value"] * scale) for x in side) + FLOW_GAP * (len(side) - 1)
-        y = FLOW_PAD + max(0.0, (FLOW_H - 2 * FLOW_PAD - total_h) / 2)
+        total_h = sum(max(MIN_H, x["value"] * scale) for x in side) + FLOW_GAP * (len(side) - 1)
+        y = FLOW_PAD + max(0.0, (H - 2 * FLOW_PAD - total_h) / 2)
         for x in side:
-            x["h"] = max(FLOW_MIN_H, x["value"] * scale)
+            x["h"] = max(MIN_H, x["value"] * scale)
             x["y"], x["cur"] = y, y
             x["value_t"] = money(x["value"])
+            x["pct_t"] = f"{x['value'] / total * 100:.1f}%" if total > 0 else ""
             y += x["h"] + FLOW_GAP
 
+    bs = [dict(x) for x in bs]
+    ss = [dict(x) for x in ss]
     place(bs)
     place(ss)
     ribbons = []
@@ -140,15 +150,23 @@ def flow_layout(flow: dict | None, money) -> dict | None:
             y0, y1 = b["cur"], s_["cur"]
             b["cur"] += hb
             s_["cur"] += hs
-            xm = (xl + FLOW_NODE_W + xr) / 2
             x0, x1 = xl + FLOW_NODE_W, xr
+            xm = (x0 + x1) / 2
             d = (f"M{x0:.1f},{y0:.1f} C{xm:.1f},{y0:.1f} {xm:.1f},{y1:.1f} {x1:.1f},{y1:.1f} "
                  f"L{x1:.1f},{y1 + hs:.1f} C{xm:.1f},{y1 + hs:.1f} {xm:.1f},{y0 + hb:.1f} {x0:.1f},{y0 + hb:.1f} Z")
             ribbons.append({"d": d, "group": b["group"], "from": b["code"], "to": s_["code"], "value_t": money(f)})
     for n in (*bs, *ss):
         n.pop("cur", None)
-    return {"w": FLOW_W, "h": FLOW_H, "xl": xl, "xr": xr, "nw": FLOW_NODE_W, "buyers": bs, "sellers": ss, "ribbons": ribbons,
-            "total_t": money(tot), "top": FLOW_TOP}
+    return {"name": v["name"], "w": W, "h": H, "xl": xl, "xr": xr, "nw": FLOW_NODE_W, "buyers": bs, "sellers": ss, "ribbons": ribbons}
+
+
+def flow_views(bm: dict, money) -> dict | None:
+    """The diagram in every drawing size plus the text shared by them. None when one side has no net trader."""
+    views = [flow_layout(bm.get("flow"), money, bm["total"], v) for v in FLOW_VIEWS]
+    if not all(views):
+        return None
+    return {"views": views, "total_t": money(max(sum(x["value"] for x in bm["flow"]["buyers"]), sum(x["value"] for x in bm["flow"]["sellers"]))),
+            "traded_t": money(bm["total"]), "top": FLOW_TOP}
 
 
 def view(bm: dict | None) -> dict | None:
@@ -165,7 +183,7 @@ def view(bm: dict | None) -> dict | None:
                 "buy_t": money(it["buy"]), "sell_t": money(it["sell"]),
                 "avg_t": fmt.price(it["buy_avg"] if it["net"] >= 0 else it["sell_avg"]) if (it["buy_avg"] or it["sell_avg"]) else "—"}
 
-    out = {**bm, "total_t": money(bm["total"]), "flow": flow_layout(bm.get("flow"), money)}
+    out = {**bm, "total_t": money(bm["total"]), "flow": flow_views(bm, money)}
     out["shares"] = [{**s, "buy_t": f"{s['buy'] * 100:.0f}%", "sell_t": f"{s['sell'] * 100:.0f}%", "net_t": fmt.idr(s["net"]),
                       "net_c": fmt.signcls(s["net"]), "buy_w": round(s["buy"] * 100), "sell_w": round(s["sell"] * 100)}
                      for s in bm["shares"]]

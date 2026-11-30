@@ -50,11 +50,11 @@ def test_nothing_traded_gives_none_and_view_formats():
 
 def test_flow_diagram_conserves_value_and_marks_house_groups():
     bm = M.view(M.build(rows(), F, R))
-    fl = bm["flow"]
+    fl = bm["flow"]["views"][0]
     assert [n["code"] for n in fl["buyers"]][:2] == ["AK", "KZ"] and fl["buyers"][0]["group"] == "foreign"
     assert fl["sellers"][0]["code"] == "XL" and any(n["group"] == "bumn" for n in fl["sellers"])     # CC is a BUMN house
     assert len(fl["ribbons"]) == len(fl["buyers"]) * len(fl["sellers"])
-    assert all(n["h"] >= M.FLOW_MIN_H - 1e-9 for n in (*fl["buyers"], *fl["sellers"]))
+    assert all(n["h"] >= M.FLOW_VIEWS[0]["min_h"] - 1e-9 for n in (*fl["buyers"], *fl["sellers"]))
 
 
 def test_flow_merges_the_tail_into_others_and_is_none_without_both_sides():
@@ -62,3 +62,13 @@ def test_flow_merges_the_tail_into_others_and_is_none_without_both_sides():
     fl = M.build(many, set(), set())["flow"]
     assert len(fl["buyers"]) == M.FLOW_TOP + 1 and fl["buyers"][-1]["code"] == "Others" and fl["buyers"][-1]["n"] == 10 - M.FLOW_TOP
     assert M.build([("AK", 5e9, 0, 1e6, 0)], F, R)["flow"] is None
+
+
+def test_flow_has_a_wide_and_a_compact_drawing_with_the_share_of_traded_value_beside_each_value():
+    bm = M.view(M.build(rows(), F, R))
+    wide, compact = bm["flow"]["views"]
+    assert (wide["name"], compact["name"]) == ("wide", "compact") and wide["w"] > compact["w"]
+    ak = next(n for n in wide["buyers"] if n["code"] == "AK")
+    assert ak["pct_t"] == f"{80 / 148.1 * 100:.1f}%"                # AK net 80B of the 148.1B traded
+    assert all(n["pct_t"] for n in (*compact["buyers"], *compact["sellers"]))
+    assert all(n["h"] >= M.FLOW_VIEWS[1]["min_h"] - 1e-9 for n in (*compact["buyers"], *compact["sellers"]))

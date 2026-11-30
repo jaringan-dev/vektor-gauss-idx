@@ -335,7 +335,11 @@ td.fbound.na { color:var(--muted); }
 .gtag.g-retail { color:var(--warn-fg); border-color:var(--warn-fg); }    /* "see all" jumps here: keep the panel title and filter pills clear of the sticky header */
 /* broker distribution (Sankey): colours by house group, ribbons are an estimate of the pairing */
 .bdist { margin:12px 0; }
-.bdist-svg { width:100%; height:auto; max-height:420px; display:block; }
+.bdist { container-type:inline-size; }
+.bdist-svg { width:100%; height:auto; display:block; }
+.bdist-svg.v-compact { display:none; }
+@container (max-width:860px) { .bdist-svg.v-wide { display:none; } .bdist-svg.v-compact { display:block; } }
+.bdist-svg .p { fill:var(--muted); font-weight:400; }
 .bdist-svg text { font-size:12px; fill:var(--fg); }
 .bdist-svg .c { font-weight:700; }
 .bdist-svg .rb { fill-opacity:.28; stroke:none; } .bdist-svg .rb:hover { fill-opacity:.55; }
@@ -348,7 +352,7 @@ td.fbound.na { color:var(--muted); }
 .bdist-legend span::before { content:""; display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; background:currentColor; }
 .bdist-legend .g-foreign { color:var(--link); } .bdist-legend .g-bumn { color:var(--pos); }
 .bdist-legend .g-domestic { color:var(--warn-fg); } .bdist-legend .g-mixed { color:var(--muted); }
-@media (max-width:560px) { .bdist-svg text { font-size:15px; } }
+@container (max-width:860px) { .bdist-svg text { font-size:17px; } }
 .ccard { font-size:13px; }
 .clusters > .wide-note { grid-column:1 / -1; margin:0; }
 .cluster h2 { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }

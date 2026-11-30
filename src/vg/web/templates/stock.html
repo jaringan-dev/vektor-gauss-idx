@@ -190,20 +190,21 @@
           {% endfor %}</tbody></table>{% else %}<p class="note">{{ note }}</p>{% endif %}
         </section>
       {%- endmacro %}
-      {% if b.flow %}{% set fl = b.flow %}
+      {% if b.flow %}{% set fx = b.flow %}
       <section class="bdist" id="broker-distribution" aria-labelledby="bdist-h">
-        <h3 class="subhead" id="bdist-h">Broker distribution <span class="note">net buyers on the left, net sellers on the right, {{ fl.total_t }} moved</span></h3>
+        <h3 class="subhead" id="bdist-h">Broker distribution <span class="note">net buyers on the left, net sellers on the right, {{ fx.total_t }} net moved of {{ fx.traded_t }} traded</span></h3>
         <div class="bdist-legend" aria-hidden="true"><span class="g-foreign">Foreign</span><span class="g-bumn">BUMN</span><span class="g-domestic">Domestic</span><span class="g-mixed">Others</span></div>
-        <svg class="bdist-svg" viewBox="0 0 {{ fl.w }} {{ fl.h }}" role="img" preserveAspectRatio="xMidYMid meet"
+        {% for fl in fx.views %}
+        <svg class="bdist-svg v-{{ fl.name }}" viewBox="0 0 {{ fl.w }} {{ fl.h }}" role="img" preserveAspectRatio="xMidYMid meet"
              aria-label="Net buying by house on the left, net selling by house on the right, joined by ribbons">
           <g class="bdist-ribbons">{% for r in fl.ribbons %}<path class="rb g-{{ r.group }}" data-f="{{ r['from'] }}" data-t="{{ r.to }}" d="{{ r.d }}"><title>{{ r['from'] }} → {{ r.to }}: about {{ r.value_t }}</title></path>{% endfor %}</g>
-          {% for n in fl.buyers %}<g class="nd g-{{ n.group }}" data-c="{{ n.code }}" data-side="f" tabindex="0"><rect x="{{ fl.xl }}" y="{{ '%.1f'|format(n.y) }}" width="{{ fl.nw }}" height="{{ '%.1f'|format(n.h) }}"><title>{{ n.code }} net bought {{ n.value_t }}</title></rect>
-            <text x="{{ fl.xl - 6 }}" y="{{ '%.1f'|format(n.y + n.h / 2) }}" text-anchor="end" dominant-baseline="central"><tspan class="c">{{ n.code }}{% if n.n > 1 %} ({{ n.n }}){% endif %}</tspan> {{ n.value_t }}</text></g>{% endfor %}
-          {% for n in fl.sellers %}<g class="nd g-{{ n.group }}" data-c="{{ n.code }}" data-side="t" tabindex="0"><rect x="{{ fl.xr }}" y="{{ '%.1f'|format(n.y) }}" width="{{ fl.nw }}" height="{{ '%.1f'|format(n.h) }}"><title>{{ n.code }} net sold {{ n.value_t }}</title></rect>
-            <text x="{{ fl.xr + fl.nw + 6 }}" y="{{ '%.1f'|format(n.y + n.h / 2) }}" text-anchor="start" dominant-baseline="central">{{ n.value_t }} <tspan class="c">{{ n.code }}{% if n.n > 1 %} ({{ n.n }}){% endif %}</tspan></text></g>{% endfor %}
-        </svg>
-        <p class="note">Boxes are each house's <b>net</b> position that session (what it bought minus what it sold), the biggest {{ fl.top }} buyers and sellers, the rest merged
-          as Others. The ribbons are an <b>estimate</b>: the feed does not say who traded with whom, so each buyer's net buying is spread over the net sellers in proportion to their size.
+          {% for n in fl.buyers %}<g class="nd g-{{ n.group }}" data-c="{{ n.code }}" data-side="f" tabindex="0"><rect x="{{ fl.xl }}" y="{{ '%.1f'|format(n.y) }}" width="{{ fl.nw }}" height="{{ '%.1f'|format(n.h) }}"><title>{{ n.code }} net bought {{ n.value_t }} ({{ n.pct_t }} of the session's traded value)</title></rect>
+            <text x="{{ fl.xl - 6 }}" y="{{ '%.1f'|format(n.y + n.h / 2) }}" text-anchor="end" dominant-baseline="central">{% if fl.name == 'compact' %}<tspan class="c" x="{{ fl.xl - 6 }}" dy="-0.6em">{{ n.code }}{% if n.n > 1 %} ({{ n.n }}){% endif %}</tspan><tspan x="{{ fl.xl - 6 }}" dy="1.2em">{{ n.value_t }} <tspan class="p">{{ n.pct_t }}</tspan></tspan>{% else %}<tspan class="c">{{ n.code }}{% if n.n > 1 %} ({{ n.n }}){% endif %}</tspan> {{ n.value_t }} <tspan class="p">{{ n.pct_t }}</tspan>{% endif %}</text></g>{% endfor %}
+          {% for n in fl.sellers %}<g class="nd g-{{ n.group }}" data-c="{{ n.code }}" data-side="t" tabindex="0"><rect x="{{ fl.xr }}" y="{{ '%.1f'|format(n.y) }}" width="{{ fl.nw }}" height="{{ '%.1f'|format(n.h) }}"><title>{{ n.code }} net sold {{ n.value_t }} ({{ n.pct_t }} of the session's traded value)</title></rect>
+            <text x="{{ fl.xr + fl.nw + 6 }}" y="{{ '%.1f'|format(n.y + n.h / 2) }}" text-anchor="start" dominant-baseline="central">{% if fl.name == 'compact' %}<tspan class="c" x="{{ fl.xr + fl.nw + 6 }}" dy="-0.6em">{{ n.code }}{% if n.n > 1 %} ({{ n.n }}){% endif %}</tspan><tspan x="{{ fl.xr + fl.nw + 6 }}" dy="1.2em">{{ n.value_t }} <tspan class="p">{{ n.pct_t }}</tspan></tspan>{% else %}{{ n.value_t }} <tspan class="p">{{ n.pct_t }}</tspan> <tspan class="c">{{ n.code }}{% if n.n > 1 %} ({{ n.n }}){% endif %}</tspan>{% endif %}</text></g>{% endfor %}
+        </svg>{% endfor %}
+        <p class="note">Boxes are each house's <b>net</b> position that session (what it bought minus what it sold), the biggest {{ fx.top }} buyers and sellers, the rest merged
+          as Others. The percentage next to a value is that net amount as a share of the session's traded value ({{ fx.traded_t }}). The ribbons are an <b>estimate</b>: the feed does not say who traded with whom, so each buyer's net buying is spread over the net sellers in proportion to their size.
           Colours are by broker house: foreign houses, BUMN houses (CC, NI, OD, DX) and all other domestic houses; the tables below group the houses differently
           (foreign, domestic retail, local institutions &amp; others), so a house such as CC can carry a different colour here. Hover, tap or tab to a box to bring its ribbons forward; tap it again to release.</p>
       </section>
