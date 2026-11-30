@@ -86,9 +86,9 @@
           <h2>Next steps</h2>
           <p class="note">Continue reading {{ ticker }} on this page.</p>
           <ul>
-            <li><a href="#broker-map"><span class="ns-ico" aria-hidden="true">🧭</span><span><b>Broker map</b><span class="sub">Who bought and sold in the last complete session</span></span><span aria-hidden="true">→</span></a></li>
-            <li><a href="#patterns"><span class="ns-ico" aria-hidden="true">🧪</span><span><b>Patterns and their verdicts</b><span class="sub">What was flagged today and what the tests found</span></span><span aria-hidden="true">→</span></a></li>
-            <li><a href="#ownership"><span class="ns-ico" aria-hidden="true">🏦</span><span><b>Ownership</b><span class="sub">KSEI holdings by month and the filings</span></span><span aria-hidden="true">→</span></a></li>
+            <li><a href="#cat-flow"><span class="ns-ico" aria-hidden="true">🧭</span><span><b>Broker flow</b><span class="sub">Who bought and sold: the last complete session, day by day, by group</span></span><span aria-hidden="true">→</span></a></li>
+            <li><a href="#cat-signal"><span class="ns-ico" aria-hidden="true">🧪</span><span><b>Signals &amp; evidence</b><span class="sub">What was flagged today and what the tests found</span></span><span aria-hidden="true">→</span></a></li>
+            <li><a href="#cat-own"><span class="ns-ico" aria-hidden="true">🏦</span><span><b>Ownership</b><span class="sub">KSEI holdings by month and the filings</span></span><span aria-hidden="true">→</span></a></li>
           </ul>
         </div>
       </div>
@@ -164,6 +164,8 @@
       <ul class="exec-list">{% for s in v.exec %}<li>{{ s }}</li>{% endfor %}</ul>
     </section>
 
+    <section class="cat" id="cat-flow" aria-labelledby="cat-flow-h">
+      <div class="cat-head"><span class="cat-name" id="cat-flow-h">Broker flow</span><span class="cat-sub">Who bought and sold: one full session first, then day by day and by group of brokers.</span></div>
     {#- Broker map (brokermap.py): the COMPLETE broker table of one session, so "clean" and "round-trip" are facts, not guesses. -#}
     <div class="panel" id="broker-map">
       <h2>Broker map{% if v.bmap_day %}, session {{ v.bmap_day }}{% endif %}
@@ -227,7 +229,6 @@
       {% endif %}
     </div>
 
-
     {% if v.charts.flow %}
     <div class="panel chart-card" id="flow">
       <h2>{{ term('foreign_today', 'Foreign flow') }} per day</h2>
@@ -251,26 +252,6 @@
       {{ chart(v.charts.band, v.charts.band_m) }}
     </div>
     {% endif %}
-    {#- The same numbers as /retail-flow and the Non-retail flow / Retail flow boxes on / (retailflow.one). -#}
-    {% if rfo %}{% set q = rfo.row %}
-    <div class="panel" id="retail-flow">
-      <h2>Retail flow, last {{ rfo.n_sessions }} sessions <span class="note">{{ rfo.start.strftime('%d %b') }} to {{ rfo.end.strftime('%d %b %Y') }}</span></h2>
-      <p class="note">{% if rfo.side %}<b>On the {{ rfo.title }} list</b> (<a href="/retail-flow#{{ rfo.side }}">see the list</a>).
-        {% else %}<b>Not on either list</b>: {{ rfo.why }} (<a href="/retail-flow">see the lists</a>).{% endif %}
-        Same retail brokers, window and rules as the front page and the Retail flow page; descriptive only ({{ rf_status_short }}).</p>
-      <section class="grid kpis">
-        <div class="kpi"><div class="k">Retail net</div><div class="v {{ q.cls }}">{{ q.net_t }}</div>
-          <div class="s">bought {{ q.rb_t }} · sold {{ q.rs_t }}</div></div>
-        <div class="kpi"><div class="k">Share of traded value</div><div class="v {{ q.cls }}">{{ q.share_t }}</div>
-          <div class="s">of {{ q.val_t }} traded · {{ 'sold' if q.net < 0 else 'bought' }} on balance on {{ q.sold_days if q.net < 0 else q.bought_days }} of {{ q.n }} sessions</div></div>
-        <div class="kpi"><div class="k">Price before → now</div><div class="v {{ q.chg_cls }}">{{ q.chg_t }}</div>
-          <div class="s">{{ q.px_before_t }} → {{ q.px_now_t }} · today {{ q.day_t }}</div></div>
-        <div class="kpi"><div class="k">Retail average price</div><div class="v">{{ q.avg_buy_t }} / {{ q.avg_sell_t }}</div>
-          <div class="s">buy / sell · now vs retail avg {{ 'sell' if q.net < 0 else 'buy' }}: <span class="{{ q.vs_cls }}">{{ q.vs_avg_t }}</span></div></div>
-      </section>
-    </div>
-    {% elif rfo_error %}<div class="panel" id="retail-flow"><h2>Retail flow</h2><p class="note">Could not be read ({{ rfo_error }}); the rest of the page is unaffected.</p></div>
-    {% endif %}
     {% if v.charts.groups %}
     <div class="panel chart-card" id="groups">
       <h2>Who is buying and selling? {{ term('group_flow', 'Net flow by group') }} per day</h2>
@@ -293,15 +274,93 @@
       {{ chart(v.charts.groups, v.charts.groups_m) }}
     </div>
     {% endif %}
+    {#- The same numbers as /retail-flow and the Non-retail flow / Retail flow boxes on / (retailflow.one). -#}
+    {% if rfo %}{% set q = rfo.row %}
+    <div class="panel" id="retail-flow">
+      <h2>Retail flow, last {{ rfo.n_sessions }} sessions <span class="note">{{ rfo.start.strftime('%d %b') }} to {{ rfo.end.strftime('%d %b %Y') }}</span></h2>
+      <p class="note">{% if rfo.side %}<b>On the {{ rfo.title }} list</b> (<a href="/retail-flow#{{ rfo.side }}">see the list</a>).
+        {% else %}<b>Not on either list</b>: {{ rfo.why }} (<a href="/retail-flow">see the lists</a>).{% endif %}
+        Same retail brokers, window and rules as the front page and the Retail flow page; descriptive only ({{ rf_status_short }}).</p>
+      <section class="grid kpis">
+        <div class="kpi"><div class="k">Retail net</div><div class="v {{ q.cls }}">{{ q.net_t }}</div>
+          <div class="s">bought {{ q.rb_t }} · sold {{ q.rs_t }}</div></div>
+        <div class="kpi"><div class="k">Share of traded value</div><div class="v {{ q.cls }}">{{ q.share_t }}</div>
+          <div class="s">of {{ q.val_t }} traded · {{ 'sold' if q.net < 0 else 'bought' }} on balance on {{ q.sold_days if q.net < 0 else q.bought_days }} of {{ q.n }} sessions</div></div>
+        <div class="kpi"><div class="k">Price before → now</div><div class="v {{ q.chg_cls }}">{{ q.chg_t }}</div>
+          <div class="s">{{ q.px_before_t }} → {{ q.px_now_t }} · today {{ q.day_t }}</div></div>
+        <div class="kpi"><div class="k">Retail average price</div><div class="v">{{ q.avg_buy_t }} / {{ q.avg_sell_t }}</div>
+          <div class="s">buy / sell · now vs retail avg {{ 'sell' if q.net < 0 else 'buy' }}: <span class="{{ q.vs_cls }}">{{ q.vs_avg_t }}</span></div></div>
+      </section>
+    </div>
+    {% elif rfo_error %}<div class="panel" id="retail-flow"><h2>Retail flow</h2><p class="note">Could not be read ({{ rfo_error }}); the rest of the page is unaffected.</p></div>
+    {% endif %}
 
     {% if v.comp and v.comp.bounds %}
-    <div class="panel" id="bounds">
-      <h2>Foreign brokers today: {{ term('certain_bounds', 'certain bounds') }}</h2>
+    <details class="panel fold" id="bounds">
+      <summary><h2>Foreign brokers today: {{ term('certain_bounds', 'certain bounds') }}</h2></summary>
       <p>Net foreign-broker flow was between <b>{{ v.comp.bounds }}</b>. It is a range, not a single number, because the sell side of the
          broker table is only partly visible; the true value is guaranteed to be inside it.</p>
       <p class="wide-note">The older single-figure measure ({{ term('broker_net', 'foreign brokers net') }}) shows {{ v.comp.bkr_net_old }}; it only adds up net buyers and can disagree with the range.</p>
-    </div>
+    </details>
     {% endif %}
+
+    <details class="panel fold" id="brokers">
+      <summary><h2>Biggest brokers on the latest broker session{% if v.levels_day %} ({{ v.levels_day }}){% endif %}</h2></summary>
+      {% if v.buyers or v.sellers %}
+      <p class="note">{{ term('gross', 'Gross') }} value per broker (buying and selling are not netted). One broker serves many clients, so this is not the identity of a single party.</p>
+      <div class="grid">
+        <div><h3 style="font-size:14px;margin:0 0 4px">Largest buyers</h3>
+          <table aria-label="Largest buyers by broker"><tbody>{% for b in v.buyers %}<tr><td style="text-align:left"><b>{{ b.code }}</b> <span class="note">{{ b.name }}</span></td><td>{{ b.val }}</td></tr>{% endfor %}</tbody></table></div>
+        <div><h3 style="font-size:14px;margin:0 0 4px">Largest sellers</h3>
+          <table aria-label="Largest sellers by broker"><tbody>{% for b in v.sellers %}<tr><td style="text-align:left"><b>{{ b.code }}</b> <span class="note">{{ b.name }}</span></td><td>{{ b.val }}</td></tr>{% endfor %}</tbody></table></div>
+      </div>
+      {% else %}
+      <p class="note">Broker data is not available for this stock. Per-broker coverage is limited to about 200 liquid stocks.</p>
+      {% endif %}
+    </details>
+    </section>
+
+    <section class="cat" id="cat-signal" aria-labelledby="cat-signal-h">
+      <div class="cat-head"><span class="cat-name" id="cat-signal-h">Signals &amp; evidence</span><span class="cat-sub">What the broker flow was flagged as today, the broker scores behind it, and how that kind of flag did in the past.</span></div>
+    <div class="panel" id="patterns">
+      <h2>{{ term('pattern', 'Patterns') }} flagged today</h2>
+      {% if v.tags_today %}
+      <p class="note">Each pattern is a fixed rule. The verdict shows how that rule has actually performed in the {{ term('forward_test', 'forward test') }}, after costs.</p>
+      <table aria-label="Patterns flagged today with their verdicts">
+        <thead><tr><th scope="col" style="text-align:left">Pattern</th>{{ th('n', 'n') }}{{ th('edge_h5', 'edge 5d') }}{{ th('edge_after_cost', 'edge after costs') }}<th scope="col">Verdict</th></tr></thead>
+        <tbody>
+          {% for t in v.tags_today %}
+          <tr>
+            <td style="text-align:left">{{ tag_chip(t.code) }}</td>
+            {% if t.track %}
+            <td>{{ t.track.n }}</td>
+            <td class="{{ t.track.edge_h5.c }}">{{ t.track.edge_h5.t }}</td>
+            <td class="{{ t.track.edge_after_cost.c }}">{{ t.track.edge_after_cost.t }}</td>
+            <td>{{ verdict(t.track.code, t.track.label) }}{% if t.track.small_n %} <a class="badge warn t" href="/guide#small_n" data-term="small_n">small n</a>{% endif %}</td>
+            {% else %}
+            <td colspan="4" class="note">No forward-test record yet.</td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="note">No pattern was flagged for this stock on the latest session.</p>
+      {% endif %}
+      {% if v.history %}
+      <details>
+        <summary>Pattern history (last {{ v.history|length }} flagged days)</summary>
+        <table aria-label="Pattern history">
+          <thead><tr><th scope="col" style="text-align:left">Day</th><th scope="col" style="text-align:left">Patterns</th><th scope="col" style="text-align:left">Sample</th></tr></thead>
+          <tbody>
+            {% for h in v.history %}
+            <tr><td style="text-align:left">{{ h.date }}</td><td class="wrap">{% for c in h.tags %}{{ tag_chip(c) }}{% endfor %}</td><td class="note wrap" style="text-align:left">{{ h.sample }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </details>
+      {% endif %}
+    </div>
 
     {% set sc = v.scoring %}
     <div class="panel" id="broker-scoring">
@@ -408,81 +467,10 @@
       <p class="note">No pattern was flagged for this stock on the latest session, so there is no history to show.</p>
       {% endif %}
     </div>
+    </section>
 
-    <div class="panel" id="patterns">
-      <h2>{{ term('pattern', 'Patterns') }} flagged today</h2>
-      {% if v.tags_today %}
-      <p class="note">Each pattern is a fixed rule. The verdict shows how that rule has actually performed in the {{ term('forward_test', 'forward test') }}, after costs.</p>
-      <table aria-label="Patterns flagged today with their verdicts">
-        <thead><tr><th scope="col" style="text-align:left">Pattern</th>{{ th('n', 'n') }}{{ th('edge_h5', 'edge 5d') }}{{ th('edge_after_cost', 'edge after costs') }}<th scope="col">Verdict</th></tr></thead>
-        <tbody>
-          {% for t in v.tags_today %}
-          <tr>
-            <td style="text-align:left">{{ tag_chip(t.code) }}</td>
-            {% if t.track %}
-            <td>{{ t.track.n }}</td>
-            <td class="{{ t.track.edge_h5.c }}">{{ t.track.edge_h5.t }}</td>
-            <td class="{{ t.track.edge_after_cost.c }}">{{ t.track.edge_after_cost.t }}</td>
-            <td>{{ verdict(t.track.code, t.track.label) }}{% if t.track.small_n %} <a class="badge warn t" href="/guide#small_n" data-term="small_n">small n</a>{% endif %}</td>
-            {% else %}
-            <td colspan="4" class="note">No forward-test record yet.</td>
-            {% endif %}
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      {% else %}
-      <p class="note">No pattern was flagged for this stock on the latest session.</p>
-      {% endif %}
-      {% if v.history %}
-      <details>
-        <summary>Pattern history (last {{ v.history|length }} flagged days)</summary>
-        <table aria-label="Pattern history">
-          <thead><tr><th scope="col" style="text-align:left">Day</th><th scope="col" style="text-align:left">Patterns</th><th scope="col" style="text-align:left">Sample</th></tr></thead>
-          <tbody>
-            {% for h in v.history %}
-            <tr><td style="text-align:left">{{ h.date }}</td><td class="wrap">{% for c in h.tags %}{{ tag_chip(c) }}{% endfor %}</td><td class="note wrap" style="text-align:left">{{ h.sample }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </details>
-      {% endif %}
-    </div>
-
-    {% set ex = v.execution %}
-    {% if ex %}
-    <div class="panel" id="execution">
-      <h2>Liquidity and execution cost <span class="badge probation">estimate</span></h2>
-      <p class="note">Traded value on {{ v.latest }}: <b>{{ ex.day_value }}</b> (median of the last {{ ex.n_value_days }} sessions {{ ex.median_value }});
-        {% if ex.liquid %}above{% else %}<b>below</b>{% endif %} the {{ ex.liquid_cut }} cut the screener and the research call liquid.
-        {% if ex.tick %}One tick at {{ ex.price }} is {{ ex.tick }}.{% endif %}
-        {% if ex.fb %}Foreign houses' net that session: <span class="{{ ex.fb.c }}" title="{{ ex.fb.title }}">{{ ex.fb.t }}</span> of the traded value
-          ({% if ex.fb.certain_buy %}a net buy even at the lower bound{% elif ex.fb.certain_sell %}a net sell even at the upper bound{% else %}the interval spans zero{% endif %}{% if ex.fb.narrow %}, narrow interval{% endif %}).{% endif %}</p>
-      {% if ex.rows %}
-      <div class="table-scroll" role="region" aria-label="Execution cost by order size, scrolls inside this box" tabindex="0">
-      <table class="cards" role="table" aria-label="Estimated round-trip cost by order size">
-        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" style="text-align:left">Order</th><th scope="col" role="columnheader">Share of the day's value</th>
-          <th scope="col" role="columnheader">Commission + tax</th><th scope="col" role="columnheader">One tick</th><th scope="col" role="columnheader">Market impact</th>
-          <th scope="col" role="columnheader">Round trip</th><th scope="col" role="columnheader">In rupiah</th></tr></thead>
-        <tbody role="rowgroup">{% for r in ex.rows %}
-          <tr role="row"{% if r.own %} class="own"{% endif %}>
-            <td role="cell" class="key" style="text-align:left">{{ r.label }}<span class="sub">{{ r.order }}</span></td>
-            <td role="cell" data-label="Share of the day's value" class="{{ 'warnfg' if r.high else '' }}">{{ r.participation }}</td>
-            <td role="cell" data-label="Commission + tax">{{ r.fee }}</td><td role="cell" data-label="One tick">{{ r.tick }}</td>
-            <td role="cell" data-label="Market impact">{{ r.impact }}</td>
-            <td role="cell" data-label="Round trip"><b>{{ r.total }}</b>{% if r.capped %} <span class="sub">model cap</span>{% endif %}</td>
-            <td role="cell" data-label="In rupiah">{{ r.total_idr }}</td>
-          </tr>{% endfor %}
-        </tbody>
-      </table>
-      </div>
-      <p class="note">A round trip is a buy and a later sell: the price has to move by at least the round-trip figure before such a trade breaks even. Same cost model as every
-        edge verdict on this site (commission and tax, crossing one tick, square-root market impact from the stock's daily range). An order above 5% of the day's value
-        (amber) would move the price more than any model says. An estimate, not a quote from the order book.</p>
-      {% else %}<p class="note">No estimate: the stock did not trade on its latest session.</p>{% endif %}
-    </div>
-    {% endif %}
-
+    <section class="cat" id="cat-price" aria-labelledby="cat-price-h">
+      <div class="cat-head"><span class="cat-name" id="cat-price-h">Price, risk &amp; execution</span><span class="cat-sub">Where the price zones sit, what it costs to trade the stock, and the last sessions.</span></div>
     <div class="panel" id="risk">
       <h2>Price zones <span class="badge probation">Not tested</span> <span class="badge probation">history, not a forecast</span></h2>
       {% if v.zones and not v.zones.thin %}
@@ -541,8 +529,42 @@
       {% endif %}
     </div>
 
-    <div class="panel" id="last-sessions">
-      <h2>Last 10 sessions</h2>
+    {% set ex = v.execution %}
+    {% if ex %}
+    <div class="panel" id="execution">
+      <h2>Liquidity and execution cost <span class="badge probation">estimate</span></h2>
+      <p class="note">Traded value on {{ v.latest }}: <b>{{ ex.day_value }}</b> (median of the last {{ ex.n_value_days }} sessions {{ ex.median_value }});
+        {% if ex.liquid %}above{% else %}<b>below</b>{% endif %} the {{ ex.liquid_cut }} cut the screener and the research call liquid.
+        {% if ex.tick %}One tick at {{ ex.price }} is {{ ex.tick }}.{% endif %}
+        {% if ex.fb %}Foreign houses' net that session: <span class="{{ ex.fb.c }}" title="{{ ex.fb.title }}">{{ ex.fb.t }}</span> of the traded value
+          ({% if ex.fb.certain_buy %}a net buy even at the lower bound{% elif ex.fb.certain_sell %}a net sell even at the upper bound{% else %}the interval spans zero{% endif %}{% if ex.fb.narrow %}, narrow interval{% endif %}).{% endif %}</p>
+      {% if ex.rows %}
+      <div class="table-scroll" role="region" aria-label="Execution cost by order size, scrolls inside this box" tabindex="0">
+      <table class="cards" role="table" aria-label="Estimated round-trip cost by order size">
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" style="text-align:left">Order</th><th scope="col" role="columnheader">Share of the day's value</th>
+          <th scope="col" role="columnheader">Commission + tax</th><th scope="col" role="columnheader">One tick</th><th scope="col" role="columnheader">Market impact</th>
+          <th scope="col" role="columnheader">Round trip</th><th scope="col" role="columnheader">In rupiah</th></tr></thead>
+        <tbody role="rowgroup">{% for r in ex.rows %}
+          <tr role="row"{% if r.own %} class="own"{% endif %}>
+            <td role="cell" class="key" style="text-align:left">{{ r.label }}<span class="sub">{{ r.order }}</span></td>
+            <td role="cell" data-label="Share of the day's value" class="{{ 'warnfg' if r.high else '' }}">{{ r.participation }}</td>
+            <td role="cell" data-label="Commission + tax">{{ r.fee }}</td><td role="cell" data-label="One tick">{{ r.tick }}</td>
+            <td role="cell" data-label="Market impact">{{ r.impact }}</td>
+            <td role="cell" data-label="Round trip"><b>{{ r.total }}</b>{% if r.capped %} <span class="sub">model cap</span>{% endif %}</td>
+            <td role="cell" data-label="In rupiah">{{ r.total_idr }}</td>
+          </tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <p class="note">A round trip is a buy and a later sell: the price has to move by at least the round-trip figure before such a trade breaks even. Same cost model as every
+        edge verdict on this site (commission and tax, crossing one tick, square-root market impact from the stock's daily range). An order above 5% of the day's value
+        (amber) would move the price more than any model says. An estimate, not a quote from the order book.</p>
+      {% else %}<p class="note">No estimate: the stock did not trade on its latest session.</p>{% endif %}
+    </div>
+    {% endif %}
+
+    <details class="panel fold" id="last-sessions">
+      <summary><h2>Last 10 sessions</h2></summary>
       <table class="cards" aria-label="Last 10 sessions">
         <thead><tr><th scope="col" style="text-align:left">Day</th><th scope="col">Close</th><th scope="col">Change</th>{{ th('foreign_today', 'Foreign flow') }}<th scope="col">Traded value</th></tr></thead>
         <tbody>
@@ -552,80 +574,11 @@
           {% endfor %}
         </tbody>
       </table>
-    </div>
-
-    <details class="panel fold" id="brokers">
-      <summary><h2>Biggest brokers on the latest broker session{% if v.levels_day %} ({{ v.levels_day }}){% endif %}</h2></summary>
-      {% if v.buyers or v.sellers %}
-      <p class="note">{{ term('gross', 'Gross') }} value per broker (buying and selling are not netted). One broker serves many clients, so this is not the identity of a single party.</p>
-      <div class="grid">
-        <div><h3 style="font-size:14px;margin:0 0 4px">Largest buyers</h3>
-          <table aria-label="Largest buyers by broker"><tbody>{% for b in v.buyers %}<tr><td style="text-align:left"><b>{{ b.code }}</b> <span class="note">{{ b.name }}</span></td><td>{{ b.val }}</td></tr>{% endfor %}</tbody></table></div>
-        <div><h3 style="font-size:14px;margin:0 0 4px">Largest sellers</h3>
-          <table aria-label="Largest sellers by broker"><tbody>{% for b in v.sellers %}<tr><td style="text-align:left"><b>{{ b.code }}</b> <span class="note">{{ b.name }}</span></td><td>{{ b.val }}</td></tr>{% endfor %}</tbody></table></div>
-      </div>
-      {% else %}
-      <p class="note">Broker data is not available for this stock. Per-broker coverage is limited to about 200 liquid stocks.</p>
-      {% endif %}
     </details>
+    </section>
 
-    {#- Financial statements and insider transactions from the arjum data feed (company.py): descriptions of what was reported, not signals. -#}
-    {% set fn = v.company.financials %}
-    {% if fn %}
-    <details class="panel fold" id="financials">
-      <summary><h2>Financial statements <span class="note">quarterly · {{ fn.types|join(', ') }} · stored {{ fn.stored or '—' }}</span></h2></summary>
-      <p class="note">What the company reported, as the data feed gives it. Amounts are rupiah (T = trillion, B = billion, M = million). Account names differ by
-        sector, so the short table shows only the accounts this page can recognise; the full newest statements are below it. A description of past results, not a forecast.</p>
-      {% if fn.short %}
-      <div class="table-scroll" role="region" aria-label="Key accounts by quarter, scrolls inside this box" tabindex="0">
-      <table aria-label="Key accounts by quarter">
-        <thead><tr><th scope="col" style="text-align:left">Account</th>{% for p in fn.periods %}<th scope="col">{{ p }}</th>{% endfor %}</tr></thead>
-        <tbody>{% for r in fn.short %}
-          <tr><td style="text-align:left">{{ r.label }}</td>{% for c in r.cells %}<td class="{{ 'neg' if r.negative[loop.index0] else '' }}">{{ c }}</td>{% endfor %}</tr>{% endfor %}
-        </tbody>
-      </table>
-      </div>
-      {% else %}<p class="note">No account in these statements matched the short table; the full statements are below.</p>{% endif %}
-      {% for st in fn.full %}
-      <details class="subfold">
-        <summary>{{ st.title }}, {{ st.period }} <span class="note">{{ st.n }} accounts</span></summary>
-        <div class="table-scroll" role="region" aria-label="{{ st.title }}, {{ st.period }}, scrolls inside this box" tabindex="0">
-        <table aria-label="{{ st.title }}, {{ st.period }}">
-          <thead><tr><th scope="col" style="text-align:left">Account</th><th scope="col">Rupiah</th></tr></thead>
-          <tbody>{% for a in st.accounts %}<tr><td style="text-align:left">{{ a.name }}</td><td class="{{ 'neg' if a.negative else '' }}">{{ a.value }}</td></tr>{% endfor %}</tbody>
-        </table>
-        </div>
-      </details>
-      {% endfor %}
-    </details>
-    {% endif %}
-
-    {% set ins = v.company.insiders %}
-    {% if ins %}
-    <details class="panel fold" id="insider-feed">
-      <summary><h2>Insider transactions <span class="note">data feed · {{ ins.headline }}</span></h2></summary>
-      <p class="note">Share transactions reported by directors and commissioners, newest first. Holding after the transaction and the percentage are shown in the
-        feed's own units. This is a record of what insiders did, not a signal: no test here has shown that it precedes a price move
-        <span class="badge probation">Not tested</span>.
-        {% if ins.partial %}Older rows of this stock are not loaded yet, so this list is only its newest part, not its history.{% endif %}
-        {% if ins.any_other %}Only <i>Bought</i>, <i>Sold</i> and <i>Cross</i> are trades on the market; the other kinds (rights issue, option exercise, split, transfer and so on) are corporate actions or transfers and are marked.{% endif %}
-        The feed's list can also name holders who are not directors or commissioners (for example a depositary bank).
-        {% if ins.any_unnamed %}Some rows come from the feed without a name; they are shown as "(no name given)" with their date, size and price as the feed gave them.{% endif %}</p>
-      <div class="table-scroll" role="region" aria-label="Insider transactions, scrolls inside this box" tabindex="0">
-      <table aria-label="Insider transactions">
-        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Who</th><th scope="col" style="text-align:left">Role</th>
-          <th scope="col" style="text-align:left">Action</th><th scope="col">Shares changed</th><th scope="col">Holding after</th><th scope="col">Percent after</th>
-          <th scope="col">Price</th><th scope="col" style="text-align:left">Broker</th></tr></thead>
-        <tbody>{% for r in ins.rows %}
-          <tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ r.name }}</td><td style="text-align:left">{{ r.role }}</td>
-            <td style="text-align:left">{{ r.action }}{% if not r.market %} <span class="note">not a market trade</span>{% endif %}</td><td class="{{ r.change_c }}">{{ r.change }}</td><td>{{ r.after }}</td><td>{{ r.after_pct }}</td>
-            <td>{{ r.price }}</td><td style="text-align:left">{{ r.broker }}</td></tr>{% endfor %}
-        </tbody>
-      </table>
-      </div>
-    </details>
-    {% endif %}
-
+    <section class="cat" id="cat-own" aria-labelledby="cat-own-h">
+      <div class="cat-head"><span class="cat-name" id="cat-own-h">Ownership</span><span class="cat-sub">Who holds the stock: holders above 1%, KSEI monthly holdings, filings and insider transactions.</span></div>
     {#- Shareholders above 1% (holders1pct.py): KSEI's monthly list, published by IDX. A description of who holds the stock, not a signal. -#}
     {% if v.holders1 %}{% set h1 = v.holders1 %}
     <div class="panel" id="holders1pct">
@@ -710,12 +663,75 @@
       {% endif %}
     </details>
 
+    {% set ins = v.company.insiders %}
+    {% if ins %}
+    <details class="panel fold" id="insider-feed">
+      <summary><h2>Insider transactions <span class="note">data feed · {{ ins.headline }}</span></h2></summary>
+      <p class="note">Share transactions reported by directors and commissioners, newest first. Holding after the transaction and the percentage are shown in the
+        feed's own units. This is a record of what insiders did, not a signal: no test here has shown that it precedes a price move
+        <span class="badge probation">Not tested</span>.
+        {% if ins.partial %}Older rows of this stock are not loaded yet, so this list is only its newest part, not its history.{% endif %}
+        {% if ins.any_other %}Only <i>Bought</i>, <i>Sold</i> and <i>Cross</i> are trades on the market; the other kinds (rights issue, option exercise, split, transfer and so on) are corporate actions or transfers and are marked.{% endif %}
+        The feed's list can also name holders who are not directors or commissioners (for example a depositary bank).
+        {% if ins.any_unnamed %}Some rows come from the feed without a name; they are shown as "(no name given)" with their date, size and price as the feed gave them.{% endif %}</p>
+      <div class="table-scroll" role="region" aria-label="Insider transactions, scrolls inside this box" tabindex="0">
+      <table aria-label="Insider transactions">
+        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Who</th><th scope="col" style="text-align:left">Role</th>
+          <th scope="col" style="text-align:left">Action</th><th scope="col">Shares changed</th><th scope="col">Holding after</th><th scope="col">Percent after</th>
+          <th scope="col">Price</th><th scope="col" style="text-align:left">Broker</th></tr></thead>
+        <tbody>{% for r in ins.rows %}
+          <tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ r.name }}</td><td style="text-align:left">{{ r.role }}</td>
+            <td style="text-align:left">{{ r.action }}{% if not r.market %} <span class="note">not a market trade</span>{% endif %}</td><td class="{{ r.change_c }}">{{ r.change }}</td><td>{{ r.after }}</td><td>{{ r.after_pct }}</td>
+            <td>{{ r.price }}</td><td style="text-align:left">{{ r.broker }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </details>
+    {% endif %}
+    </section>
+
+    {% if v.company.financials or v.corp %}
+    <section class="cat" id="cat-fund" aria-labelledby="cat-fund-h">
+      <div class="cat-head"><span class="cat-name" id="cat-fund-h">Fundamentals &amp; actions</span><span class="cat-sub">What the company reported and its recent corporate actions.</span></div>
+    {#- Financial statements and insider transactions from the arjum data feed (company.py): descriptions of what was reported, not signals. -#}
+    {% set fn = v.company.financials %}
+    {% if fn %}
+    <details class="panel fold" id="financials">
+      <summary><h2>Financial statements <span class="note">quarterly · {{ fn.types|join(', ') }} · stored {{ fn.stored or '—' }}</span></h2></summary>
+      <p class="note">What the company reported, as the data feed gives it. Amounts are rupiah (T = trillion, B = billion, M = million). Account names differ by
+        sector, so the short table shows only the accounts this page can recognise; the full newest statements are below it. A description of past results, not a forecast.</p>
+      {% if fn.short %}
+      <div class="table-scroll" role="region" aria-label="Key accounts by quarter, scrolls inside this box" tabindex="0">
+      <table aria-label="Key accounts by quarter">
+        <thead><tr><th scope="col" style="text-align:left">Account</th>{% for p in fn.periods %}<th scope="col">{{ p }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for r in fn.short %}
+          <tr><td style="text-align:left">{{ r.label }}</td>{% for c in r.cells %}<td class="{{ 'neg' if r.negative[loop.index0] else '' }}">{{ c }}</td>{% endfor %}</tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}<p class="note">No account in these statements matched the short table; the full statements are below.</p>{% endif %}
+      {% for st in fn.full %}
+      <details class="subfold">
+        <summary>{{ st.title }}, {{ st.period }} <span class="note">{{ st.n }} accounts</span></summary>
+        <div class="table-scroll" role="region" aria-label="{{ st.title }}, {{ st.period }}, scrolls inside this box" tabindex="0">
+        <table aria-label="{{ st.title }}, {{ st.period }}">
+          <thead><tr><th scope="col" style="text-align:left">Account</th><th scope="col">Rupiah</th></tr></thead>
+          <tbody>{% for a in st.accounts %}<tr><td style="text-align:left">{{ a.name }}</td><td class="{{ 'neg' if a.negative else '' }}">{{ a.value }}</td></tr>{% endfor %}</tbody>
+        </table>
+        </div>
+      </details>
+      {% endfor %}
+    </details>
+    {% endif %}
+
     {% if v.corp %}
     <details class="panel fold" id="corp">
       <summary><h2>Recent corporate actions</h2></summary>
       <table aria-label="Recent corporate actions"><thead><tr><th scope="col" style="text-align:left">Ex-date</th><th scope="col" style="text-align:left">Type</th><th scope="col">Detail (DPS / ratio)</th></tr></thead>
         <tbody>{% for c in v.corp %}<tr><td style="text-align:left">{{ c.date }}</td><td style="text-align:left">{{ c.type }}</td><td>{{ c.ratio }}</td></tr>{% endfor %}</tbody></table>
     </details>
+    {% endif %}
+    </section>
     {% endif %}
 
   <script src="{{ static_url('js/stock.js') }}" defer></script>

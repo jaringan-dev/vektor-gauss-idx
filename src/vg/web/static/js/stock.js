@@ -1,17 +1,28 @@
-/* Build "On this page" from the sections that were rendered (each has an id); a link to a folded section opens it. */
+/* Build "On this page" from the sections that were rendered (each has an id), grouped like the page's categories; a link to a folded section opens it. */
 (function () {
   var toc = document.getElementById("toc"); if (!toc) return;
-  var LABELS = { "price": "Overview", "summary": "Summary", "broker-map": "Broker map", "flow": "Foreign flow", "broker-days": "Broker days", "groups": "By group", "bounds": "Bounds",
-                 "broker-scoring": "Scoring", "historical-edge": "Edge history", "patterns": "Patterns", "risk": "Price zones",
-                 "last-sessions": "Last 10", "brokers": "Top brokers", "holders1pct": "Holders >1%", "ownership": "Ownership", "filings": "Filings", "corp": "Corp. actions" };
-  var secs = [].filter.call(document.querySelectorAll("main .panel[id]"), function (s) { return LABELS[s.id]; });
-  if (secs.length < 3) return;
-  var ul = document.createElement("ul"), links = {}, hold = 0;
-  secs.forEach(function (s) {
-    var li = document.createElement("li"), a = document.createElement("a");
-    a.href = "#" + s.id; a.textContent = LABELS[s.id]; links[s.id] = a;
-    li.appendChild(a); ul.appendChild(li);
+  var GROUPS = [
+    ["Overview", [["price", "Price"], ["summary", "Summary"]]],
+    ["Broker flow", [["broker-map", "Broker map"], ["flow", "Foreign flow"], ["broker-days", "Broker days"], ["groups", "By group"], ["retail-flow", "Retail"], ["bounds", "Bounds"], ["brokers", "Top brokers"]]],
+    ["Signals", [["patterns", "Patterns"], ["broker-scoring", "Scoring"], ["historical-edge", "Edge history"]]],
+    ["Price & risk", [["risk", "Price zones"], ["execution", "Liquidity"], ["last-sessions", "Last 10"]]],
+    ["Ownership", [["holders1pct", "Holders >1%"], ["ownership", "KSEI"], ["filings", "Filings"], ["insider-feed", "Insider"]]],
+    ["Fundamentals", [["financials", "Financials"], ["corp", "Corp. actions"]]]
+  ];
+  var secs = [], ul = document.createElement("ul"), links = {}, hold = 0;
+  GROUPS.forEach(function (g) {
+    var items = g[1].filter(function (x) { var el = document.getElementById(x[0]); return el && el.closest("main"); });
+    if (!items.length) return;
+    var li = document.createElement("li"), name = document.createElement("span"), inner = document.createElement("ul");
+    li.className = "toc-group"; name.className = "toc-cat"; name.textContent = g[0];
+    items.forEach(function (x) {
+      var el = document.getElementById(x[0]), it = document.createElement("li"), a = document.createElement("a");
+      a.href = "#" + x[0]; a.textContent = x[1]; links[x[0]] = a; secs.push(el);
+      it.appendChild(a); inner.appendChild(it);
+    });
+    li.appendChild(name); li.appendChild(inner); ul.appendChild(li);
   });
+  if (secs.length < 3) return;
   toc.appendChild(ul); toc.hidden = false;
 
   function openFor(id) { var el = document.getElementById(id); if (el && el.tagName === "DETAILS") el.open = true; }

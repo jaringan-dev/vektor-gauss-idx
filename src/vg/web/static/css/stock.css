@@ -9,6 +9,17 @@ nav.toc a:hover, nav.toc a:focus-visible { background:var(--prob-bg); color:var(
 nav.toc a[aria-current="location"] { background:var(--accent-soft); color:var(--accent-text); font-weight:600; }
 /* Wide screens: every link visible (wraps to a second row), no sideways scrollbar. Phones keep the one swipeable row. */
 @media (min-width:641px) { nav.toc ul { flex-wrap:wrap; overflow-x:visible; } }
+/* Two levels: a category label followed by its panel links. The outer list wraps/scrolls; the inner list never scrolls on its own. */
+nav.toc > ul { gap:4px 14px; }
+nav.toc li.toc-group { display:flex; align-items:center; gap:4px; flex:0 0 auto; }
+nav.toc .toc-cat { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); padding-right:2px; white-space:nowrap; }
+nav.toc li.toc-group ul { overflow:visible; flex-wrap:nowrap; }
+nav.toc li.toc-group + li.toc-group { border-left:1px solid var(--border); padding-left:12px; }
+/* Category sections on the stock page: a header with a one-line purpose, then the panels of that category. */
+.cat { margin:var(--s-5) 0 0; }
+.cat-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px var(--s-3); margin:0 0 var(--s-3); padding:2px 0 2px var(--s-3); border-left:3px solid var(--accent); }
+.cat-name { font-family:var(--font-head); font-size:17px; font-weight:700; color:var(--fg); }
+.cat-sub { font-size:13px; color:var(--muted); }
 /* Charts fill the panel on this page only: the svg scales with the card. Every other page keeps the inline max-width that
    charts._svg sets (the chart's design width), so this override needs !important to beat the inline style. */
 .chart-wide > svg { display:block; width:100%; max-width:none !important; }

@@ -727,7 +727,7 @@ def test_stock_page_sections_have_anchors_for_the_on_this_page_bar(client, monke
     assert '<nav id="toc" class="toc" aria-label="On this page" hidden></nav>' in t       # hidden until the script fills it
     for sid in ("patterns", "risk", "last-sessions", "historical-edge", "ownership", "filings", "brokers"):      # was "recent": that id belongs to the sidebar nav
         assert re.search(rf'class="panel[^"]*" id="{sid}"', t), sid
-        assert f'"{sid}":' in t, sid                                                          # every anchor has a short label in the bar
+        assert f'["{sid}", ' in t, sid                                                          # every anchor has a short label in the bar
     assert t.index('id="toc"') < t.index('id="patterns"')                                    # the bar comes before the sections
 
 
@@ -787,7 +787,7 @@ def test_the_title_card_then_the_tabs_then_the_overview_grid_then_the_rest():
              '<div class="ov-right">', 'class="panel ov-profile"', '<section class="panel peers"', 'id="summary"', 'id="broker-map"']
     pos = [html.index(x) for x in order]
     assert pos == sorted(pos)
-    assert '"price": "Overview", "summary": "Summary", "broker-map": "Broker map"' in js      # the first tab opens the Overview
+    assert '["Overview", [["price", "Price"], ["summary", "Summary"]]]' in js      # the first group opens the Overview
 
 
 
@@ -954,3 +954,36 @@ def test_the_broker_distribution_nodes_are_keyboard_reachable_and_wired_to_the_h
     js = Path("src/vg/web/static/js/stock.js").read_text(encoding="utf-8")
     assert 'data-c="{{ n.code }}" data-side="f" tabindex="0"' in html and 'data-f="{{ r[\'from\'] }}"' in html
     assert '".bdist-svg"' in js and 'e.key === "Enter"' in js
+
+
+CATEGORIES = (
+    ("cat-flow", ("broker-map", "flow", "broker-days", "groups", "retail-flow", "bounds", "brokers")),
+    ("cat-signal", ("patterns", "broker-scoring", "historical-edge")),
+    ("cat-price", ("risk", "execution", "last-sessions")),
+    ("cat-own", ("holders1pct", "ownership", "filings", "insider-feed")),
+    ("cat-fund", ("financials", "corp")),
+)
+
+
+def test_the_panels_sit_in_their_category_in_the_analysis_order():
+    from pathlib import Path
+    html = Path("src/vg/web/templates/stock.html").read_text(encoding="utf-8")
+    heads = [html.index(f'<section class="cat" id="{cid}"') for cid, _ in CATEGORIES]
+    assert html.index('id="summary"') < heads[0] and heads == sorted(heads)                  # summary, then flow, signals, price, ownership, fundamentals
+    ends = heads[1:] + [html.index("{% endif %}", heads[-1])]
+    for (cid, ids), start, end in zip(CATEGORIES, heads, ends):
+        body = html[start:end]
+        pos = [body.index(f'id="{i}"') for i in ids if f'id="{i}"' in body]
+        assert pos == sorted(pos) and len(pos) >= 1, cid
+        for other_cid, other_ids in CATEGORIES:
+            if other_cid != cid:
+                assert not any(f'class="panel' in body and f'id="{i}"' in body for i in other_ids), (cid, other_cid)
+
+
+def test_bounds_and_last_sessions_are_folded_panels_and_the_page_renders_the_categories(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _raw())
+    t = inline_assets(client.get("/stock/BBCA").text)
+    assert re.search(r'<details class="panel fold" id="last-sessions">\s*<summary><h2>Last 10 sessions</h2></summary>', t)
+    for cid in ("cat-flow", "cat-signal", "cat-price", "cat-own"):
+        assert f'<section class="cat" id="{cid}" aria-labelledby="{cid}-h">' in t, cid
+    assert t.index('id="cat-flow"') < t.index('id="cat-signal"') < t.index('id="cat-price"') < t.index('id="cat-own"')
