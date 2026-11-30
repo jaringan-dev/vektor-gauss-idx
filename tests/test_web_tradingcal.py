@@ -165,6 +165,7 @@ def test_the_calendar_page_draws_the_chips_and_the_list_with_links(client, monke
     t = client.get("/calendar?month=2026-12").text
     assert 'class="evb g-buyback"' in t and 'id="month-events"' in t and 'href="/stock/MTEL"' in t and "Date means" in t
     assert "not the day of the meeting" in t
+    assert '</span> <span class="evb g-' in t                  # a space between the chips, so a busy day wraps instead of spilling out of its cell
     webapp._CALENDAR_CACHE.clear()                                                        # the page caches the year's rows for minutes
     monkeypatch.setattr(tradingcal, "load", lambda since: {"traded": _sessions()})
     assert "No corporate events stored for December 2026" in client.get("/calendar?month=2026-12").text

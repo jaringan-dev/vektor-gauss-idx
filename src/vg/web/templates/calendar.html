@@ -33,7 +33,7 @@
         <thead><tr>{% for w in v.weekdays %}<th scope="col">{{ w }}</th>{% endfor %}</tr></thead>
         <tbody>{% for week in v.weeks %}<tr>{% for c in week %}
           <td class="{{ c.state }}{{ '' if c.in_month else ' off' }}{{ ' today' if c.today else '' }}"{% if c.name %} title="{{ c.name }}"{% endif %}>
-            <b>{{ c.n }}</b>{% for e in c.ev %}<span class="evb g-{{ e.g }}" title="{{ e.label }}: {{ e.n }} stock{{ '' if e.n == 1 else 's' }}"><i>{{ e.short }} </i>{{ e.n }}</span>{% endfor %}{% if c.state == 'holiday' %}<small>{{ c.name }}</small>{% elif c.state == 'missing' %}<small>no session recorded</small>{% endif %}
+            <b>{{ c.n }}</b>{% for e in c.ev %}<span class="evb g-{{ e.g }}" title="{{ e.label }}: {{ e.n }} stock{{ '' if e.n == 1 else 's' }}"><i>{{ e.short }} </i>{{ e.n }}</span> {% endfor %}{% if c.state == 'holiday' %}<small>{{ c.name }}</small>{% elif c.state == 'missing' %}<small>no session recorded</small>{% endif %}
           </td>{% endfor %}</tr>{% endfor %}</tbody>
       </table>
       <ul class="legend" aria-label="Colour key">
