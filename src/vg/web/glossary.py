@@ -11,7 +11,7 @@ instruction. Thresholds quoted in `TAGS[...].rule` mirror the constants in `engi
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -423,6 +423,27 @@ _TAGS = [
             "Descriptive only. Crossing or market-making by the same houses looks like this too. Both thresholds are untested guesses."),
 ]
 
+# Result of the offline check of 30 Nov 2026 (research/next_day_prob/, daily-notes/2026-11-30.md), added to the card as a note, never to the
+# trigger rule. Per tag: average next-day and 5-day return against similar stocks (same sector, momentum, size, same day), and in how many of
+# the 8 half-years 2023-2026 the next-day difference had the same direction. The 5-day figures after the modelled cost were below zero for all.
+_OFFLINE_CHECK = {
+    "FOREIGN-INST": (+0.15, +0.36, 8), "FOREIGN-INST2": (+0.20, +0.36, 8),
+    "BROKER-ASING-AKUM": (+0.16, +0.35, 8), "BROKER2-ASING-AKUM": (+0.20, +0.36, 8),
+    "BROKER-DOMISILI-KONFIRM": (+0.22, +0.39, 8), "BROKER2-DOMISILI-KONFIRM": (+0.08, +0.22, 8),
+    "AKUM-ASING": (+0.11, +0.19, 8), "TIKET-BESAR-AKUM": (+0.12, +0.40, 7),
+    "DOM-RETAIL": (-0.11, -0.12, 8), "DOM-RETAIL2": (-0.15, -0.15, 8), "DISTRIBUSI-ASING": (-0.13, -0.43, 7),
+}
+
+
+def _offline_note(d1: float, d5: float, halves: int) -> str:
+    return (f"Offline check (30 Nov 2026, liquid stocks, 2023 to Nov 2026): against similar stocks of the same sector, momentum and size on the "
+            f"same day, the next-day return averaged {d1:+.2f}% and the 5-day return {d5:+.2f}%, the same direction in {halves} of 8 half-years. "
+            "After the modelled round-trip cost (about 1.2 to 1.4%) the 5-day result is below zero for all 29 tags tested, so this is a small difference, "
+            "not a return. A one-off check, not forward-tested.")
+
+
+_TAGS = [replace(t, caveat=(t.caveat + " " if t.caveat else "") + _offline_note(*_OFFLINE_CHECK[t.tag])) if t.tag in _OFFLINE_CHECK else t
+         for t in _TAGS]
 TAGS: dict[str, TagInfo] = {t.tag: t for t in _TAGS}
 
 

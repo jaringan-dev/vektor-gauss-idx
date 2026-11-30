@@ -116,3 +116,13 @@ def test_the_wash_tag_rule_quotes_the_real_thresholds():
     rule = glossary.TAGS["AKUM-NETRAL-WASH"].rule
     assert engine.BPI_HIGH == 0.10 and "10 points" in rule
     assert engine.WASH_OVERLAP_MIN == 2 and "2 or more" in rule
+
+
+def test_tags_with_the_offline_check_say_it_is_small_and_not_forward_tested():
+    """The 30 Nov 2026 offline-check note is on the card of every tag in _OFFLINE_CHECK, after the tag's own caveat (never replacing it)."""
+    assert glossary._OFFLINE_CHECK and set(glossary._OFFLINE_CHECK) <= set(glossary.TAGS)
+    for code in glossary._OFFLINE_CHECK:
+        c = glossary.TAGS[code].caveat
+        assert "Offline check (30 Nov 2026" in c and "not a return" in c and "not forward-tested" in c, code
+    assert glossary.TAGS["FOREIGN-INST"].caveat.startswith("An estimate: one broker serves many clients.")   # own caveat kept first
+    assert "Offline check" not in glossary.TAGS["MARKUP"].caveat                                               # other tags untouched
