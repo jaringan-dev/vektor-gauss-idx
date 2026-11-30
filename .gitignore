@@ -34,3 +34,6 @@ scripts/trading_watchlist*.txt
 
 # Claude Code per-machine files (plugins enabled here, local permission rules, the session lock): not part of the project
 .claude/
+
+# Next-day probability research: generated CSVs (regenerate with the .sql files)
+research/next_day_prob/*.csv
