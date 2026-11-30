@@ -1,6 +1,6 @@
 """JSON series for the interactive charts (TradingView Lightweight Charts, `static/js/chart.js`). Stored rows only, no feed call.
 
-`GET /api/chart/{kind}/{ticker}` (kind: candles, bpi, flow, patterns) answers `{"ok": true, "series": {...}, ...}` in the library's own
+`GET /api/chart/{kind}/{ticker}` (kind: candles, bpi, flow, retail, patterns) answers `{"ok": true, "series": {...}, ...}` in the library's own
 format; candles takes `?interval=1d|1w|15m|1h`. The page keeps the server-built SVG as the fallback (no JavaScript, library failed to load, this route failed), so this route follows
 the contract of `/api/running-trade/tape`: it never answers 500; every failure is HTTP 200 with `{"ok": false, "error": ...}` and the page
 simply keeps the picture it already has. Colours are not sent: the client reads them from the theme.
@@ -28,7 +28,7 @@ from fastapi.responses import JSONResponse
 from . import bpi_window
 from .cache import TTLCache
 from .charts import BPI_BAND
-from .stock import TICKER_RE
+from .stock import CHART_SESSIONS, TICKER_RE, group_series
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -38,7 +38,7 @@ INTRADAY = {"15m": 15, "1h": 60}          # bucket length in minutes
 INTRADAY_SESSIONS = 20                    # how many of the newest sessions with open/close an intraday chart carries
 MINUTE_FROM, MINUTE_TO = 9 * 60, 16 * 60  # regular session, minutes since 00:00 exchange time (the closing auction trades at 16:00)
 SHARES_PER_LOT = 100
-KINDS = ("candles", "bpi", "flow", "patterns")
+KINDS = ("candles", "bpi", "flow", "retail", "patterns")
 _CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=512)    # daily bars change once a day, after the EOD
 
 
@@ -148,6 +148,25 @@ def flow_payload(rows: list[tuple], ticker: str) -> dict:
     return {"ok": True, "kind": "flow", "ticker": ticker, "interval": "1d", "asof": pts[-1]["time"], "series": {"flow": pts}}
 
 
+def retail_payload(raw: dict, ticker: str) -> dict:
+    """Pure. The domestic retail brokers' net per day as a share of the day's traded value, in percent: the same certain range as the "net flow by
+    group" SVG (stock.group_series). `value` is the part that is certain: `lo` when buying is certain, `hi` when selling is certain, 0 when the range
+    crosses zero (`side` "unclear"); `lo` and `hi` are the whole range. Non-retail is the mirror image (the three groups cancel), so it is not sent."""
+    g = group_series(raw)
+    if not g:
+        return {"ok": False, "error": "no_data", "kind": "retail", "ticker": ticker, "interval": "1d", "series": {}}
+    pts = []
+    for d, lo, hi in zip(g["days"], *g["retail"], strict=True):
+        if lo is None or hi is None:
+            continue
+        lo, hi = round(lo * 100, 1), round(hi * 100, 1)
+        side, value = ("pos", lo) if lo > 0 else ("neg", hi) if hi < 0 else ("unclear", 0.0)
+        pts.append({"time": d.isoformat(), "value": value, "lo": lo, "hi": hi, "side": side})
+    if len(pts) < 5:
+        return {"ok": False, "error": "no_data", "kind": "retail", "ticker": ticker, "interval": "1d", "series": {}}
+    return {"ok": True, "kind": "retail", "ticker": ticker, "interval": "1d", "asof": pts[-1]["time"], "series": {"retail": pts}}
+
+
 def patterns_payload(rows: list[tuple], ticker: str) -> dict:
     """Pure. rows = (session_date, number of pattern flags that day): the grey strip under the SVG candles."""
     by_day = {r[0]: int(r[1]) for r in rows if r[1]}
@@ -211,6 +230,24 @@ def load_flow(ticker: str) -> list[tuple]:
         return cur.fetchall()
 
 
+def load_retail(ticker: str) -> dict:
+    """The rows `stock.group_series` reads, for the same newest CHART_SESSIONS sessions as the stock page (same queries as stock.load)."""
+    from ..db import connect
+
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT sc.session_date, sc.nff_d0, sc.bkr_foreign_net_lo, sc.bkr_foreign_net_hi, pb.value "
+            "FROM signal_components sc JOIN price_bars pb ON pb.session_date = sc.session_date AND pb.ticker = sc.ticker "
+            "WHERE sc.ticker = %s ORDER BY sc.session_date DESC LIMIT %s", (ticker, CHART_SESSIONS))
+        flow = cur.fetchall()[::-1]
+        if not flow:
+            return {"chart_flow": [], "chart_brokers": None}
+        cur.execute("SELECT session_date, broker_code, buy_val, sell_val FROM broker_flows WHERE ticker = %s AND session_date >= %s", (ticker, flow[0][0]))
+        flows = cur.fetchall()
+        cur.execute("SELECT session_date, side, broker_code, val FROM broker_levels WHERE ticker = %s AND session_date >= %s", (ticker, flow[0][0]))
+        return {"chart_flow": flow, "chart_brokers": {"flows": flows, "levels": cur.fetchall()}}
+
+
 def load_patterns(ticker: str) -> list[tuple]:
     from ..db import connect
 
@@ -236,6 +273,8 @@ def build(kind: str, ticker: str, interval: str) -> dict:
         return bpi_payload(*load_bpi(ticker), ticker)
     if kind == "flow":
         return flow_payload(load_flow(ticker), ticker)
+    if kind == "retail":
+        return retail_payload(load_retail(ticker), ticker)
     return patterns_payload(load_patterns(ticker), ticker)
 
 

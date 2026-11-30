@@ -228,6 +228,58 @@ def test_a_week_whose_first_day_has_no_open_is_whitespace_never_an_open_borrowed
     assert cs[0] == {"time": "2026-11-09"} and cs[1]["open"] == 92.0
 
 
+def _group(retail):
+    days = [date(2026, 11, 9 + i) for i in range(len(retail))]
+    return {"days": days, "foreign": ([None] * len(days), [None] * len(days)), "retail": ([r[0] for r in retail], [r[1] for r in retail]),
+            "other": ([None] * len(days), [None] * len(days)), "churn": [None] * len(days), "hidden": 0, "value": [1.0] * len(days)}
+
+
+def test_retail_payload_sends_the_certain_part_in_percent_and_the_whole_range(monkeypatch):
+    rng = [(0.012, 0.03), (-0.04, -0.01), (-0.008, 0.011), (None, None), (0.02, 0.02), (-0.02, -0.005)]
+    monkeypatch.setattr(chartapi, "group_series", lambda raw: _group(rng))
+    body = chartapi.retail_payload({}, "BBCA")
+    pts = body["series"]["retail"]
+    assert body["ok"] is True and body["kind"] == "retail" and body["asof"] == pts[-1]["time"]
+    assert [p["time"] for p in pts] == ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-13", "2026-11-14"]      # a day without a range is absent
+    assert pts[0] == {"time": "2026-11-09", "value": 1.2, "lo": 1.2, "hi": 3.0, "side": "pos"}                    # buying certain: the lower bound
+    assert pts[1] == {"time": "2026-11-10", "value": -1.0, "lo": -4.0, "hi": -1.0, "side": "neg"}                 # selling certain: the upper bound
+    assert pts[2] == {"time": "2026-11-11", "value": 0.0, "lo": -0.8, "hi": 1.1, "side": "unclear"}               # crosses zero: no number invented
+
+
+def test_retail_with_too_little_data_is_no_data(monkeypatch):
+    monkeypatch.setattr(chartapi, "group_series", lambda raw: None)
+    assert chartapi.retail_payload({}, "BBCA")["error"] == "no_data"
+    monkeypatch.setattr(chartapi, "group_series", lambda raw: _group([(0.01, 0.02)] * 4))
+    assert chartapi.retail_payload({}, "BBCA")["error"] == "no_data"
+
+
+def test_the_retail_route_answers_http_200_loads_once_and_a_failure_is_unavailable(client, monkeypatch):  # noqa: F811
+    chartapi._CACHE.clear()
+    calls = []
+    monkeypatch.setattr(chartapi, "load_retail", lambda t: calls.append(t) or {})
+    monkeypatch.setattr(chartapi, "group_series", lambda raw: _group([(0.01, 0.02)] * 6))
+    r1 = client.get("/api/chart/retail/BBCA")
+    assert r1.status_code == 200 and r1.json()["ok"] is True and r1.json()["kind"] == "retail"
+    client.get("/api/chart/retail/BBCA")
+    assert calls == ["BBCA"]
+    chartapi._CACHE.clear()
+    monkeypatch.setattr(chartapi, "load_retail", lambda t: (_ for _ in ()).throw(RuntimeError("db down")))
+    r = client.get("/api/chart/retail/BBCA")
+    assert r.status_code == 200 and r.json()["error"] == "unavailable" and r.json()["kind"] == "retail"
+
+
+def test_the_stock_page_points_the_chart_at_the_retail_pane_only_when_the_groups_chart_exists(client, monkeypatch):  # noqa: F811
+    webapp._STOCK_CACHE.clear()
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()))
+    box = re.search(r'<div class="lwc"[^>]*>', client.get("/stock/BBCA").text).group(0)
+    assert "data-src-retail" not in box                                      # no per-broker rows in this fixture: no groups SVG, so no pane
+    monkeypatch.setattr(stockmod, "_build_charts", lambda raw, levels, g=None: {"groups": "<svg></svg>", "price": "<svg></svg>", "price_m": "<svg></svg>", "bpi": None,
+                        "bpi_m": None, "flow": None, "flow_m": None, "band": None, "band_m": None, "groups_m": None})
+    webapp._STOCK_CACHE.clear()
+    t = client.get("/stock/BBCA").text
+    assert 'data-src-retail="/api/chart/retail/BBCA"' in t and 'data-lwc-note="retail"' in t
+
+
 @pytest.mark.parametrize("kind,loader,payload", [
     ("bpi", "load_bpi", lambda: _bpi_inputs()[:2]),
     ("flow", "load_flow", lambda: [(date(2026, 11, 9 + i), 1.0e9 * i) for i in range(6)]),

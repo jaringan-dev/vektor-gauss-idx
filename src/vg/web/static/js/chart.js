@@ -5,7 +5,7 @@
 
    The stock price chart ("candles") is one chart with panes that share one time axis and one crosshair: price + volume, then (daily interval only,
    and only when the page has the data) the Bandar Power Index, net foreign flow with its running total over what is on screen, and the number of
-   patterns flagged per day. The SVG pieces these panes replace carry data-lwc-part="bpi|flow" and are hidden only while their pane is drawn.
+   patterns flagged per day, and the domestic retail brokers' net per day (the certain part, with its 5-session average). The SVG pieces these panes replace carry data-lwc-part="bpi|flow" and are hidden only while their pane is drawn.
 
    The other pages hand their series over inside the page itself (<script type="application/json" class="lwc-data"> next to the container, written by the
    same view that drew the SVG): `bars` (patterns flagged per session), `index` (one index's closes, ranges and the summary line switch in the browser)
@@ -17,7 +17,7 @@
 
   var charts = [];                                                       // mounted contexts; a theme change rebuilds them from their cached data
   var BPI_BAND = 10;
-  var BPI_AVG = 5;                                                       // sessions in the BPI average line
+  var AVG_N = 5;                                                         // sessions in the average line of the BPI and retail panes
 
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function palette() {                                                   // canvas cannot use var(): resolve the theme's own variables
@@ -63,6 +63,17 @@
     var months = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12 }[k];
     d.setUTCMonth(d.getUTCMonth() - months);
     return iso(d);
+  }
+  function avgLine(rows, map) {                                          // AVG_N-session average of `value`; fills map[time] too
+    var out = [];
+    rows.forEach(function (r, i) {
+      if (i < AVG_N - 1) return;
+      var sum = 0;
+      for (var j = i - AVG_N + 1; j <= i; j++) sum += rows[j].value;
+      out.push({ time: r.time, value: sum / AVG_N });
+      map[r.time] = sum / AVG_N;
+    });
+    return out;
   }
   function ok(body, name) { return body && body.ok && body.series && body.series[name] && body.series[name].length; }
 
@@ -117,8 +128,8 @@
       ctx.chart = null;
     }
     var daily = ctx.interval === "1d";
-    var hasBpi = daily && ok(d.bpi, "bpi"), hasFlow = daily && ok(d.flow, "flow"), hasPat = daily && ok(d.patterns, "patterns");
-    var panesN = 1 + (hasBpi ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);
+    var hasBpi = daily && ok(d.bpi, "bpi"), hasFlow = daily && ok(d.flow, "flow"), hasRet = daily && ok(d.retail, "retail"), hasPat = daily && ok(d.patterns, "patterns");
+    var panesN = 1 + (hasBpi ? 1 : 0) + (hasRet ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);
     host.style.height = Math.round((330 + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
 
     var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p, intra)));
@@ -134,25 +145,36 @@
       });
     } catch (e) { /* a malformed level list only costs the lines */ }
 
-    var maps = { bpi: {}, bpiAvg: {}, flow: {}, pat: {}, cum: {}, vol: {} };
+    var maps = { bpi: {}, bpiAvg: {}, ret: {}, retAvg: {}, retRange: {}, flow: {}, pat: {}, cum: {}, vol: {} };
     d.candles.series.volume.forEach(function (r) { maps.vol[r.time] = r.value; });
     var pane = 1, stretch = [6], cum = null;
     if (hasBpi) {
       var bs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "price", precision: 1, minMove: 0.1 }, title: "BPI", lastValueVisible: false, priceLineVisible: false }, pane);
-      var brows = d.bpi.series.bpi, avg = [];
-      bs.setData(brows.map(function (r, i) {                             // bars: one per session, green above +10, red below -10, grey between (as on the gauge)
+      var brows = d.bpi.series.bpi;
+      bs.setData(brows.map(function (r) {                                // bars: one per session, green above +10, red below -10, grey between (as on the gauge)
         maps.bpi[r.time] = r.value;
-        var from = Math.max(0, i - BPI_AVG + 1), sum = 0;
-        for (var j = from; j <= i; j++) sum += brows[j].value;
-        if (i >= BPI_AVG - 1) { avg.push({ time: r.time, value: sum / BPI_AVG }); maps.bpiAvg[r.time] = sum / BPI_AVG; }
         return { time: r.time, value: r.value, color: r.side === "pos" ? alpha(p.pos, 0.8) : r.side === "neg" ? alpha(p.neg, 0.8) : alpha(p.muted, 0.6) };
       }));
       var bl = chart.addSeries(LW.LineSeries, { color: alpha(p.fg, 0.9), lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false,
                                                  priceFormat: { type: "price", precision: 1, minMove: 0.1 } }, pane);   // the 5-session average, same scale as the bars
-      bl.setData(avg);
+      bl.setData(avgLine(brows, maps.bpiAvg));
       [BPI_BAND, -BPI_BAND].forEach(function (v) {
         bs.createPriceLine({ price: v, color: alpha(p.muted, 0.8), lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: false, title: "" });
       });
+      pane++; stretch.push(2);
+    }
+    if (hasRet) {                                                        // domestic retail brokers' net per day, % of traded value: bars = the certain part, line = its average
+      var rs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "custom", formatter: function (v) { return fmt(v, 1) + "%"; }, minMove: 0.1 }, title: "Retail",
+                                                      lastValueVisible: false, priceLineVisible: false }, pane);
+      var rrows = d.retail.series.retail;
+      rs.setData(rrows.map(function (r) {
+        maps.ret[r.time] = r.value;
+        maps.retRange[r.time] = r;
+        return { time: r.time, value: r.value, color: r.side === "pos" ? alpha(p.pos, 0.8) : r.side === "neg" ? alpha(p.neg, 0.8) : alpha(p.muted, 0.6) };
+      }));
+      var rl = chart.addSeries(LW.LineSeries, { color: alpha(p.fg, 0.9), lineWidth: 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false,
+                                                 priceFormat: { type: "custom", formatter: function (v) { return fmt(v, 1) + "%"; }, minMove: 0.1 } }, pane);
+      rl.setData(avgLine(rrows, maps.retAvg));
       pane++; stretch.push(2);
     }
     if (hasFlow) {
@@ -196,7 +218,13 @@
       if (!c) { ctx.legend.textContent = ""; return; }
       var line = label(t) + "  O " + fmt(c.open) + "  H " + fmt(c.high) + "  L " + fmt(c.low) + "  C " + fmt(c.close);
       if (maps.vol[t] !== undefined) line += "  Vol " + compact(maps.vol[t]);
-      if (maps.bpi[t] !== undefined) line += "  BPI " + (maps.bpi[t] > 0 ? "+" : "") + fmt(maps.bpi[t], 1) + (maps.bpiAvg[t] !== undefined ? " (" + BPI_AVG + "d avg " + (maps.bpiAvg[t] > 0 ? "+" : "") + fmt(maps.bpiAvg[t], 1) + ")" : "");
+      if (maps.bpi[t] !== undefined) line += "  BPI " + (maps.bpi[t] > 0 ? "+" : "") + fmt(maps.bpi[t], 1) + (maps.bpiAvg[t] !== undefined ? " (" + AVG_N + "d avg " + (maps.bpiAvg[t] > 0 ? "+" : "") + fmt(maps.bpiAvg[t], 1) + ")" : "");
+      if (maps.retRange[t] !== undefined) {
+        var rr = maps.retRange[t], sg = function (v) { return (v > 0 ? "+" : "") + fmt(v, 1) + "%"; };
+        line += rr.side === "unclear" ? "  Retail unclear (range " + sg(rr.lo) + " to " + sg(rr.hi) + ")"
+                                      : "  Retail " + (rr.side === "pos" ? "buying" : "selling") + " certain " + sg(rr.value) + " (range " + sg(rr.lo) + " to " + sg(rr.hi) + ")"
+                                        + (maps.retAvg[t] !== undefined ? " (" + AVG_N + "d avg " + sg(maps.retAvg[t]) + ")" : "") + ", non-retail the opposite";
+      }
       if (maps.flow[t] !== undefined) line += "  Net foreign " + money(maps.flow[t]);
       if (maps.cum[t] !== undefined) line += "  Total on screen " + money(maps.cum[t]);
       if (maps.pat[t] !== undefined) line += "  Patterns " + maps.pat[t];
@@ -223,7 +251,7 @@
     });
     updateCum();
     showNewest();
-    parts({ bpi: hasBpi, flow: hasFlow });
+    parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet });
   }
 
   function setRange(ctx, k, press_) {
@@ -235,18 +263,19 @@
     if (press_ !== false && ctx.rangeSeg) press(ctx.rangeSeg, k);
   }
 
+  var PANES = ["bpi", "flow", "retail", "patterns"];                          // the extra panes the page can point at (data-src-<name>)
   function getJson(url) {
     return fetch(url, { credentials: "same-origin" }).then(function (r) { return r.json(); }).catch(function () { return null; });
   }
   function load(ctx, interval) {                                         // fetch what is needed for `interval`, then (re)draw; the old chart stays on failure
     var urls = [getJson(ctx.src + "?interval=" + interval)];
-    if (interval === "1d") ["bpi", "flow", "patterns"].forEach(function (k) {
+    if (interval === "1d") PANES.forEach(function (k) {
       urls.push(ctx.data[k] !== undefined || !ctx.extra[k] ? Promise.resolve(ctx.data[k]) : getJson(ctx.extra[k]));
     });
     return Promise.all(urls).then(function (r) {
       if (!ok(r[0], "candles") || !r[0].series.candles.some(function (c) { return c.open !== undefined; })) return false;
       ctx.data.candles = r[0];
-      if (interval === "1d") { ctx.data.bpi = r[1] || null; ctx.data.flow = r[2] || null; ctx.data.patterns = r[3] || null; }
+      if (interval === "1d") { PANES.forEach(function (k, i) { ctx.data[k] = r[i + 1] || null; }); }
       ctx.interval = interval;
       build(ctx);
       return true;
@@ -255,8 +284,9 @@
 
   function mountStock(host) {
     var ctx = { host: host, src: host.getAttribute("data-src"), interval: "1d", range: "6M", data: {}, chart: null, legend: null,
-                extra: { bpi: host.getAttribute("data-src-bpi"), flow: host.getAttribute("data-src-flow"), patterns: host.getAttribute("data-src-patterns") } };
-    ["bpi", "flow", "patterns"].forEach(function (k) { if (ctx.extra[k] && ctx.extra[k].charAt(0) !== "/") ctx.extra[k] = null; });   // same-origin paths only
+                extra: {} };
+    PANES.forEach(function (k) { ctx.extra[k] = host.getAttribute("data-src-" + k); });
+    PANES.forEach(function (k) { if (ctx.extra[k] && ctx.extra[k].charAt(0) !== "/") ctx.extra[k] = null; });   // same-origin paths only
     host.hidden = false;                                                 // a hidden node has no size; the chart needs one to draw
     return load(ctx, "1d").then(function (done) {
       if (!done) { host.hidden = true; return false; }

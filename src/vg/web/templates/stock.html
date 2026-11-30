@@ -57,7 +57,7 @@
       <h2>Price, last 90 sessions</h2>
       <p class="px-line"><b>{{ v.close }}</b> <span class="{{ v.chg.c }}">{{ v.chg.t }} today</span>{% if v.sample %} · <span class="badge {{ 'probation' if v.sample.key == 'forward' else 'warn-pill' }}" title="{{ v.sample.text }}">{{ v.sample.word }}</span>{% endif %}</p>
       {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price',
-         {'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'patterns': '/api/chart/patterns/' ~ ticker}) }}
+         {'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'retail': ('/api/chart/retail/' ~ ticker) if v.charts.groups else none, 'patterns': '/api/chart/patterns/' ~ ticker}) }}
       <details class="howto"><summary>How to read this chart</summary>
       <p class="note">Candles: hollow = closed above the open, solid = closed below. {% if v.zone_note.drawn %}Dashed lines are the past 10-session {{ term('excursion', 'lows') }} (red) and
          {{ term('excursion', 'highs') }} (green) of the price zones below, labelled with the share of past windows that reached them. {% endif %}Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
@@ -75,6 +75,10 @@
       <p class="note" data-lwc-note="bpi" hidden>Drawn as the second pane of the price chart above, on the same days (bars per day; the white line is the 5-session average; dotted lines at +10 and -10).</p>
       <div data-lwc-part="bpi">{{ chart(v.charts.bpi, v.charts.bpi_m) }}</div>
       {% endif %}
+      <p class="note" data-lwc-note="retail" hidden><b>Retail pane:</b> the net of the domestic retail brokers per day, as a share of that day's traded value. A coloured bar is the part that is certain
+         (green: buying, red: selling); a day whose range crosses zero has no bar, because the data cannot say which way. The white line is the 5-session average of the bars.
+         The non-retail brokers (foreign houses and all others) are the mirror image: when retail sells, they buy. The groups come from the broker's code, so this is an estimate.
+         The legend gives the full range of the day. The split by group is further down, under <a href="#groups">Net flow by group</a>.</p>
     </div>
     {% endif %}
         {% if v.range52 and not v.charts.price %}<div class="panel">{{ range52_block() }}</div>{% endif %}
