@@ -770,3 +770,22 @@ details.howto > p { margin:6px 0 0; }
 .evb.g-ex { color:var(--link); } .evb.g-buyback { color:var(--pos-ink); } .evb.g-expose { color:var(--accent-text); }
 .evb.g-rups { color:var(--warn-fg); } .evb.g-split { color:var(--neg-ink); } .evb.g-capital { color:var(--muted); } .evb.g-placement { color:var(--warn-fg); } .evb.g-rightsissue { color:var(--accent-text); }
 .evb.g-div { color:var(--link); } .evb.g-rights { color:var(--accent-text); } .evb.g-sdiv { color:var(--warn-fg); } .evb.g-pay { color:var(--pos-ink); }
+
+/* Sign in / Sign out at the top right, beside the palette and theme buttons (1 Dec 2026). */
+.tools .acct { margin:0; display:flex; }
+.tools .acct-in, .tools .acct button { text-decoration:none; display:inline-flex; align-items:center; color:var(--accent-fg); background:var(--accent); border-color:transparent; font-weight:600; cursor:pointer; }
+.tools .acct button { color:var(--fg); background:var(--panel); border-color:var(--glass-edge); font-weight:500; }
+.tools .acct-in:hover, .tools .acct button:hover { box-shadow:0 0 0 3px var(--ring); }
+
+/* The sign-in page: one centred card. */
+.login-wrap { display:flex; justify-content:center; padding:48px 16px 24px; }
+.login-card { width:100%; max-width:380px; display:flex; flex-direction:column; gap:8px; padding:28px; background:var(--panel);
+              border:1px solid var(--border); border-radius:16px; box-shadow:0 8px 28px rgba(0,0,0,.08); }
+.login-card h1 { margin:0 0 4px; font-size:22px; }
+.login-card .note { margin:0 0 12px; }
+.login-card label { font-size:14px; font-weight:600; margin-top:6px; }
+.login-card input:not([type=hidden]) { min-height:44px; padding:0 14px; border:1px solid var(--glass-edge); border-radius:12px; background:var(--prob-bg); color:var(--fg); font:inherit; }
+.login-card input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--ring); }
+.login-card button { min-height:46px; margin-top:14px; border:0; border-radius:12px; background:var(--accent); color:var(--accent-fg); font:inherit; font-weight:600; cursor:pointer; }
+.login-card button:hover { box-shadow:0 0 0 3px var(--ring); }
+.login-error { margin:0 0 4px; padding:10px 12px; border-radius:10px; border:1px solid var(--neg); color:var(--neg); font-weight:600; }

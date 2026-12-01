@@ -18,6 +18,11 @@
 {% macro tools() %}<div class="tools">
           <button type="button" id="palette-btn" class="menu-btn" aria-label="Colour palette: Azure Slate. Press to change.">◆ Azure Slate</button>
           <button type="button" id="theme-btn" class="menu-btn" aria-label="Colour theme: Auto. Press to change.">◐ Auto</button>
+          {%- if is_admin() %}
+          <form method="post" action="/logout" class="acct"><button type="submit" class="menu-btn">Sign out</button></form>
+          {%- elif login_enabled() %}
+          <a href="/login" class="menu-btn acct-in">Sign in</a>
+          {%- endif %}
         </div>{% endmacro %}
 <body{% if top_nav %} class="has-topnav"{% endif %}>
   <a class="skip" href="#main">Skip to content</a>
@@ -52,8 +57,6 @@
         </ul>
         {% endfor %}
       </nav>
-      {% if is_admin() %}<form method="post" action="/logout" class="signout"><button type="submit">Sign out</button></form>
-      {% elif login_enabled() %}<p class="signout"><a href="/login">Sign in</a></p>{% endif %}
       {#- Stocks opened recently on this browser (base.js keeps up to 6 in localStorage "vg-recent"). Filled by script; hidden when empty. -#}
       <nav id="recent" class="recent" aria-label="Recent stocks" hidden><div class="grp">Recent</div><ul></ul></nav>
       <button type="button" id="side-toggle" class="side-toggle" aria-controls="sidebar" aria-expanded="true" aria-label="Collapse the sidebar" title="Collapse or expand the sidebar"><span class="ico" aria-hidden="true">‹</span><span class="lbl">Collapse</span></button>
