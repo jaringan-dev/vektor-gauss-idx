@@ -1,0 +1,53 @@
+IHSG 2020-01-02 .. 2026-11-30  (1666 hari)  stage=all  reps=2000 seed=20261103
+Aturan: PRAREGISTRASI-UJI-IHSG-DRAF.md (commit 3614d1b). D = rata-rata R(sinyal) - rata-rata R(bukan sinyal), % ; R_h entri t+1.
+
+============================== PENGEMBANGAN 2020-2025 ==============================
+-- primer (horizon utama) --
+H1 asing masuk           H+5  dir+ sig   252/1317  blok   50.4 D    0.48 [  0.11,  0.84] p 0.0045  placebo p 0.0130
+H2 divergensi            H+5  dir- sig    14/1317  blok    2.8 D   -0.59 [ -1.85,  0.67] p 0.1684  DATA TIPIS  placebo p 0.1359
+H3 breadth sempit        H+5  dir- sig    42/1382  blok    8.4 D   -1.09 [ -2.18,  0.04] p 0.0315  DATA TIPIS  placebo p 0.0020
+H4 kapitulasi            H+5  dir+ sig    16/1421  blok    3.2 D    0.22 [ -1.13,  1.68] p 0.3838  DATA TIPIS  placebo p 0.3536
+H5 persistensi           H+20 dir+ sig   308/1417  blok   15.4 D   -0.23 [ -1.53,  1.20] p 0.6587  DATA TIPIS  placebo p 0.6094
+   p Holm (5 uji): H1 0.0225, H2 0.5052, H3 0.1259, H4 0.7676, H5 0.7676
+-- sekunder (tanpa kriteria lulus) --
+H1 asing masuk           H+1  dir+ sig   252/1321  blok   50.4 D    0.11 [ -0.01,  0.22] p 0.0365
+H1 asing masuk           H+20 dir+ sig   252/1302  blok   12.6 D    0.77 [ -0.29,  2.01] p 0.0795  DATA TIPIS
+H2 divergensi            H+1  dir- sig    14/1321  blok    2.8 D   -0.51 [ -0.98, -0.08] p 0.0110  DATA TIPIS
+H2 divergensi            H+20 dir- sig    14/1302  blok    0.7 D   -1.11 [ -2.85,  0.53] p 0.0840  DATA TIPIS
+H3 breadth sempit        H+1  dir- sig    43/1386  blok    8.6 D   -0.04 [ -0.33,  0.22] p 0.4108  DATA TIPIS
+H3 breadth sempit        H+20 dir- sig    41/1367  blok    2.0 D   -0.25 [ -1.54,  1.11] p 0.3658  DATA TIPIS
+H4 kapitulasi            H+1  dir+ sig    16/1425  blok    3.2 D    0.86 [  0.19,  1.61] p 0.0065  DATA TIPIS
+H4 kapitulasi            H+20 dir+ sig    16/1406  blok    0.8 D    1.00 [ -2.91,  4.19] p 0.3188  DATA TIPIS
+H5 persistensi           H+5  dir+ sig   308/1432  blok   61.6 D   -0.03 [ -0.45,  0.41] p 0.5457
+-- eksploratif (tanpa kriteria lulus) --
+H6 ritel (eksploratif)   H+5  dir- sig   128/586   blok   25.6 D   -0.25 [ -0.70,  0.22] p 0.1389  DATA TIPIS
+
+============================== HOLDOUT 2026 ==============================
+-- primer (horizon utama) --
+H1 asing masuk           H+5  dir+ sig    31/213   blok    6.2 D    0.77 [ -1.12,  2.59] p 0.2144  DATA TIPIS
+H2 divergensi            H+5  dir- sig     9/213   blok    1.8 D    0.53 [ -3.31,  3.44] p 0.6434  DATA TIPIS
+H3 breadth sempit        H+5  dir- sig     2/213   blok    0.4 D   -4.75 [ -8.71, -0.75] p 0.0021  DATA TIPIS
+H4 kapitulasi            H+5  dir+ sig     4/213   blok    0.8 D    1.39 [ -3.09,  6.57] p 0.3123  DATA TIPIS
+H5 persistensi           H+20 dir+ sig     5/198   blok    0.2 D   -4.16 [ -8.20, -0.30] p 0.9854  DATA TIPIS
+-- sekunder (tanpa kriteria lulus) --
+H1 asing masuk           H+1  dir+ sig    31/217   blok    6.2 D    0.02 [ -0.56,  0.48] p 0.5052  DATA TIPIS
+H1 asing masuk           H+20 dir+ sig    25/198   blok    1.2 D    3.05 [ -4.05,  9.29] p 0.1966  DATA TIPIS
+H2 divergensi            H+1  dir- sig     9/217   blok    1.8 D    0.52 [ -0.91,  1.73] p 0.7994  DATA TIPIS
+H2 divergensi            H+20 dir- sig     9/198   blok    0.5 D   -2.69 [ -8.19,  3.29] p 0.2330  DATA TIPIS
+H3 breadth sempit        H+1  dir- sig     2/217   blok    0.4 D   -4.03 [ -7.30, -0.82] p 0.0007  DATA TIPIS
+H3 breadth sempit        H+20 dir- sig     2/198   blok    0.1 D    0.22 [ -4.26,  4.57] p 0.5811  DATA TIPIS
+H4 kapitulasi            H+1  dir+ sig     4/217   blok    0.8 D    0.95 [ -2.82,  4.53] p 0.3110  DATA TIPIS
+H4 kapitulasi            H+20 dir+ sig     4/198   blok    0.2 D    4.90 [ -1.40, 11.10] p 0.0789  DATA TIPIS
+H5 persistensi           H+5  dir+ sig     5/213   blok    1.0 D   -1.50 [ -6.26,  0.78] p 0.8683  DATA TIPIS
+-- eksploratif (tanpa kriteria lulus) --
+H6 ritel (eksploratif)   H+5  dir- sig    23/213   blok    4.6 D   -0.84 [ -3.64,  1.70] p 0.2759  DATA TIPIS
+
+============================== KRITERIA (beku) ==============================
+H1 asing masuk           (1) dev True  (2) holdout False (3) plasebo True  => tidak didukung
+H2 divergensi            (1) dev False (2) holdout False (3) plasebo False => tidak didukung
+H3 breadth sempit        (1) dev False (2) holdout True  (3) plasebo True  => tidak didukung
+H4 kapitulasi            (1) dev False (2) holdout False (3) plasebo False => tidak didukung
+H5 persistensi           (1) dev False (2) holdout False (3) plasebo False => tidak didukung
+
+============================== EKONOMI (hanya yang didukung statistik) ==============================
+Tidak ada hipotesis yang didukung statistik, jadi tidak ada uji ekonomi yang dinilai.
