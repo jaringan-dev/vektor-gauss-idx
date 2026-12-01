@@ -86,7 +86,7 @@
         </table>
       </details>
       {% endif %}
-      <p class="wide-note">All patterns side by side, and what each measure means: <a href="/research">Is the edge real? →</a></p>
+      <p class="wide-note">All patterns side by side, and what each measure means: {% if public_mode() %}Is the edge real?{% else %}<a href="/research">Is the edge real? →</a>{% endif %}</p>
     </div>
     {% endif %}
 

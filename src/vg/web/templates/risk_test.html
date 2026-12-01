@@ -187,7 +187,7 @@
          applied to every stock on the same days, <i>before</i> costs (taken before costs so that a pattern which merely flags cheaper-to-trade stocks is not mistaken for skill)? Each shows the average, a
          {{ term('ci95', '95% interval') }} that allows for trades on the same and neighbouring days moving together, and a {{ term('fdr_q', 'q-value') }} that corrects for the
          {{ inference.family }} tests run in this view: with that many, a few look good by luck alone. A test passes only if its whole range is above zero <i>and</i> q is below 0.10.
-         Not matched on size or liquidity: a pattern that flags large stocks can differ from the market for that reason alone (the <a href="/research">edge analysis</a> does match). In-sample.</p>
+         Not matched on size or liquidity: a pattern that flags large stocks can differ from the market for that reason alone (the {% if public_mode() %}edge analysis{% else %}<a href="/research">edge analysis</a>{% endif %} does match). In-sample.</p>
       <p><b>{{ inference.n_positive }}</b> test{{ '' if inference.n_positive == 1 else 's' }} pass{{ 'es' if inference.n_positive == 1 else '' }} after costs; <b>{{ inference.n_beats }}</b> beat{{ 's' if inference.n_beats == 1 else '' }} the market before costs but not after.</p>
       <table class="sticky cards" data-keep="8" aria-label="Significance by pattern and exit">
         <thead><tr><th scope="col" style="text-align:left">Pattern</th>{% for k in inference.cols %}<th scope="col">{{ 'Hold 10d' if k == 'hold' else 'Target ' ~ k ~ 'R' }}<br><span class="note">after costs · better than market</span></th>{% endfor %}</tr></thead>

@@ -325,3 +325,13 @@ def test_public_mode_needs_no_login_even_when_a_password_is_configured(monkeypat
     from fastapi.testclient import TestClient
     assert TestClient(webapp.app).get("/healthz").status_code == 200
     assert TestClient(webapp.app).get("/health").status_code != 401
+
+
+def test_public_mode_hides_health_and_research_pages_and_their_menu_entries(monkeypatch):
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(webapp.CONFIG, "web_public", True)
+    c = TestClient(webapp.app)
+    for p in ("/health", "/system", "/research"):
+        assert c.get(p).status_code == 404
+    html = c.get("/guide").text
+    assert 'href="/health"' not in html and 'href="/research"' not in html

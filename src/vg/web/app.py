@@ -169,8 +169,9 @@ def _strip_ctx() -> dict:
 def _render(name: str, ctx: dict, status_code: int = 200) -> HTMLResponse:
     """Render a page inside the shell. Renders manually + wraps in HTMLResponse: avoids depending on
     the TemplateResponse positional signature, which changed across Starlette versions."""
-    ctx["nav_groups"] = _NAV
-    ctx["top_nav"] = _top_nav(ctx)
+    ctx["nav_groups"] = _NAV if not CONFIG.web_public else [
+        {**g, "items": [i for i in g["items"] if i["href"] not in _PRIVATE_PATHS]} for g in _NAV]
+    ctx["top_nav"] = [t for t in _top_nav(ctx) if not (CONFIG.web_public and t["href"] in _PRIVATE_PATHS)]
     ctx["strip"] = _strip_ctx()
     ctx["glossary_json"] = _GLOSSARY_JSON
     return HTMLResponse(_TEMPLATES.get_template(name).render(ctx), status_code=status_code)
@@ -243,6 +244,17 @@ async def _lifespan(_app: FastAPI):
 # (audit BL-33 / VG-SEC-007).
 app = FastAPI(title="Vektor Gauss — Superadmin", lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # Password gate + security headers. Credentials are read per request; with no VG_WEB_PASSWORD only the headers apply.
+# Pages that stay private in public mode (VG_WEB_PUBLIC=1): server health and the edge research. They answer 404 and leave the menus.
+_PRIVATE_PATHS = frozenset({"/health", "/system", "/research"})
+
+
+@app.middleware("http")
+async def _hide_private_pages(request: Request, call_next):
+    if CONFIG.web_public and request.url.path.rstrip("/") in _PRIVATE_PATHS:
+        return PlainTextResponse("Not found.", status_code=404)
+    return await call_next(request)
+
+
 app.add_middleware(AuthMiddleware, creds=lambda: (CONFIG.web_user, "" if CONFIG.web_public else CONFIG.web_password))
 app.mount("/static", _Static(directory=str(_STATIC_DIR)), name="static")
 app.include_router(chartapi.router)             # /api/chart/... JSON for the interactive charts (chartapi.py)
