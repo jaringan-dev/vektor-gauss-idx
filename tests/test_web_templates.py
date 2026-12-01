@@ -20,6 +20,7 @@ ENV = jinja2.Environment(
     autoescape=jinja2.select_autoescape(["html"]),
 )
 glossary.install(ENV)
+ENV.globals["public_mode"] = lambda: False
 
 
 def _cell(t="+1,00%", c="pos"):

@@ -245,7 +245,7 @@ async def _lifespan(_app: FastAPI):
 app = FastAPI(title="Vektor Gauss — Superadmin", lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # Password gate + security headers. Credentials are read per request; with no VG_WEB_PASSWORD only the headers apply.
 # Pages that stay private in public mode (VG_WEB_PUBLIC=1): server health and the edge research. They answer 404 and leave the menus.
-_PRIVATE_PATHS = frozenset({"/health", "/system", "/research"})
+_PRIVATE_PATHS = frozenset({"/health", "/system", "/research", "/coverage", "/coverage/missing"})
 
 
 @app.middleware("http")

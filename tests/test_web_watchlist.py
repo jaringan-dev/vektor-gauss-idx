@@ -331,7 +331,7 @@ def test_public_mode_hides_health_and_research_pages_and_their_menu_entries(monk
     from fastapi.testclient import TestClient
     monkeypatch.setattr(webapp.CONFIG, "web_public", True)
     c = TestClient(webapp.app)
-    for p in ("/health", "/system", "/research"):
+    for p in ("/health", "/system", "/research", "/coverage", "/coverage/missing"):
         assert c.get(p).status_code == 404
     html = c.get("/guide").text
     assert 'href="/health"' not in html and 'href="/research"' not in html

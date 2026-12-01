@@ -87,7 +87,7 @@
             {{ it.text }}<span class="sr-only"> — status {{ it.word }}</span></li>
           {% endfor %}
         </ul>
-        <span class="checked">{% if strip.checked_at %}<span class="when">checked {{ strip.checked_at }} · </span>{% endif %}<a href="/coverage">data coverage</a></span>
+        <span class="checked">{% if strip.checked_at %}<span class="when">checked {{ strip.checked_at }} · </span>{% endif %}{% if public_mode() %}data coverage{% else %}<a href="/coverage">data coverage</a>{% endif %}</span>
         {% endif %}
       </section>
       {% endif %}
