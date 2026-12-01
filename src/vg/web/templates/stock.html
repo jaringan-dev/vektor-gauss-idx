@@ -38,12 +38,12 @@
         <p class="sh-sub">{% if v.name %}{{ v.name }}{% endif %}{% if v.sector %} · {{ v.sector }}{% endif %}</p>
       </div>
       <div class="sh-act">
-        <form method="post" action="/watchlist/{{ 'remove' if in_wl else 'add' }}">
+        {% if not public_mode() %}<form method="post" action="/watchlist/{{ 'remove' if in_wl else 'add' }}">
           <input type="hidden" name="{{ 'ticker' if in_wl else 'tickers' }}" value="{{ ticker }}">
           <input type="hidden" name="next" value="/stock/{{ ticker }}">
           <button type="submit" class="menu-btn wl-btn{{ ' on' if in_wl else '' }}" aria-pressed="{{ 'true' if in_wl else 'false' }}"
                   title="{{ 'Remove from' if in_wl else 'Add to' }} your watchlist">★ {{ 'On watchlist' if in_wl else 'Watchlist' }}</button>
-        </form>
+        </form>{% endif %}
         <span class="sh-price"><b>{{ v.close }}</b> <span class="chip-chg {{ v.chg.c }}">{{ v.chg.t }}</span></span>
       </div>
     </section>

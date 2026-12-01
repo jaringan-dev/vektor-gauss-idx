@@ -74,6 +74,7 @@ class _Static(StaticFiles):
 
 
 _TEMPLATES.env.globals["static_url"] = static_url
+_TEMPLATES.env.globals["public_mode"] = lambda: CONFIG.web_public
 from .. import hsc as _hsc  # noqa: E402
 
 _TEMPLATES.env.globals["hsc_info"] = _hsc.info   # the HSC risk badge next to every ticker link (cached official list)
@@ -174,8 +175,16 @@ def _render(name: str, ctx: dict, status_code: int = 200) -> HTMLResponse:
     ctx["glossary_json"] = _GLOSSARY_JSON
     return HTMLResponse(_TEMPLATES.get_template(name).render(ctx), status_code=status_code)
 
+def _holdings() -> tuple[str, ...]:
+    """The owner's positions; never shown in public mode (VG_WEB_PUBLIC=1)."""
+    return () if CONFIG.web_public else tuple(CONFIG.holdings)
+
+
 def _watchlist() -> list[str]:
-    """The user's own watchlist. A failed read is an empty list here (the /today panel reports it); it never breaks the page it decorates."""
+    """The user's own watchlist. A failed read is an empty list here (the /today panel reports it); it never breaks the page it decorates.
+    Public mode shows no personal list."""
+    if CONFIG.web_public:
+        return []
     try:
         return watchlistmod.load()
     except Exception:  # noqa: BLE001
@@ -234,7 +243,7 @@ async def _lifespan(_app: FastAPI):
 # (audit BL-33 / VG-SEC-007).
 app = FastAPI(title="Vektor Gauss — Superadmin", lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # Password gate + security headers. Credentials are read per request; with no VG_WEB_PASSWORD only the headers apply.
-app.add_middleware(AuthMiddleware, creds=lambda: (CONFIG.web_user, CONFIG.web_password))
+app.add_middleware(AuthMiddleware, creds=lambda: (CONFIG.web_user, "" if CONFIG.web_public else CONFIG.web_password))
 app.mount("/static", _Static(directory=str(_STATIC_DIR)), name="static")
 app.include_router(chartapi.router)             # /api/chart/... JSON for the interactive charts (chartapi.py)
 
@@ -342,7 +351,7 @@ def home(q: str = "", view: str = "", liquid: str = "0", wl: str = "0", sort: st
             ctx["session_date"] = sd
             raw, wall, ctx["cache_hit"] = _HOME_CACHE.get_or_compute(("home", sd), lambda: homemod.load(sd), version=dv, fresh=fresh)
             ctx["computed_at"] = datetime.fromtimestamp(wall).strftime("%H:%M")  # noqa: DTZ006 — local wall-clock label
-            v = homemod.build_view(raw, _watchlist(), CONFIG.holdings)
+            v = homemod.build_view(raw, _watchlist(), _holdings())
             filtered = homemod.apply(v["rows"], p)
             pg = listing.paginate(len(filtered), p["page"], homemod.PER_PAGE)
             ctx.update(v=v, pg=pg, rows=filtered[pg["start"]:pg["end"]], filtered=any((p["q"], p["view"], p["liquid"], p["wl"])),
@@ -398,9 +407,9 @@ def _retail_test() -> dict | None:
 def today(request: Request, fresh: bool = False) -> HTMLResponse:
     ctx: dict = {"active_page": "today", "error": None, "v": None, "empty": False, "computed_at": None, "cache_hit": False,
                  "wl": set(), "wl_list": [], "wl_error": None, "wl_msgs": watchlistmod.messages(dict(request.query_params)),
-                 "held": set(CONFIG.holdings)}
+                 "held": set(_holdings())}
     try:
-        ctx["wl_list"] = watchlistmod.load()
+        ctx["wl_list"] = _watchlist() if CONFIG.web_public else watchlistmod.load()
     except Exception as exc:  # noqa: BLE001 — the rest of the page still works; the panel says why the list is missing
         ctx["wl_error"] = f"{type(exc).__name__}: {exc}"
     ctx["wl"] = set(ctx["wl_list"])
@@ -409,7 +418,7 @@ def today(request: Request, fresh: bool = False) -> HTMLResponse:
         if sd is None:
             ctx["empty"] = True
         else:
-            watch = list(dict.fromkeys((*ctx["wl_list"], *CONFIG.holdings)))
+            watch = list(dict.fromkeys((*ctx["wl_list"], *_holdings())))
             ctx["v"], wall, ctx["cache_hit"] = _TODAY_CACHE.get_or_compute(
                 ("today", sd, tuple(watch)), lambda: todaymod.build_view(todaymod.load(sd, watch), _track_summary()), version=_data_version(),
                 fresh=fresh)
@@ -442,6 +451,8 @@ def _same_origin(request: Request) -> bool:
 
 @app.post("/watchlist/add")
 async def watchlist_add(request: Request):
+    if CONFIG.web_public:
+        return PlainTextResponse("The public dashboard is read-only.", status_code=403)
     if not _same_origin(request):
         return PlainTextResponse("Refused: this form was not sent from the dashboard.", status_code=403)
     form = await _form(request)
@@ -455,6 +466,8 @@ async def watchlist_add(request: Request):
 
 @app.post("/watchlist/remove")
 async def watchlist_remove(request: Request):
+    if CONFIG.web_public:
+        return PlainTextResponse("The public dashboard is read-only.", status_code=403)
     if not _same_origin(request):
         return PlainTextResponse("Refused: this form was not sent from the dashboard.", status_code=403)
     form = await _form(request)
@@ -528,7 +541,7 @@ def _screener_view() -> tuple:
     """Latest signalled session + one decorated row per tagged ticker (newest flow first)."""
     sd = engine.latest_signal_date()
     wl = set(_watchlist())
-    held = set(CONFIG.holdings)
+    held = set(_holdings())
     rows: list[dict] = []
     if sd is not None:
         for r in engine.screener_rows(sd):

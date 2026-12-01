@@ -160,7 +160,7 @@
       {% else %}<p class="note">No liquid stock appears in 3 or more lists today.</p>{% endif %}
       <p class="ov-watch"><b>Watchlist today:</b>
         {% if ov.watch %}{% for e in ov.watch %}<span class="ovw">{{ ticker(e.ticker) }} {{ qtag(e.ticker) }} {% if e.chips %}{{ ov_chips(e) }}{% else %}<span class="note">—</span>{% endif %}</span>{% endfor %}
-        {% else %}<span class="note">empty. <a href="/today#watchlist">Add stocks</a></span>{% endif %}</p>
+        {% elif public_mode() %}<span class="note">not shown on the public site.</span>{% else %}<span class="note">empty. <a href="/today#watchlist">Add stocks</a></span>{% endif %}</p>
       <p class="foot ov-foot">{{ v.overlap_note }}</p>
     </section>
 

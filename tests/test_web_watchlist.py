@@ -304,3 +304,24 @@ def test_the_browsers_own_same_origin_markers_are_the_only_fallbacks_when_origin
     for bad in ({"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}, {"Referer": "https://evil.example/today"}, {"Referer": ""}):
         assert page.post("/watchlist/add", data={"tickers": "ZZZZ"}, headers=bad, follow_redirects=False).status_code == 403, bad
     assert [c[1] for c in page.state["calls"]] == ["BBCA", "TLKM"]
+
+
+# ---- public read-only mode (VG_WEB_PUBLIC=1) ------------------------------------------------------------------------------------
+
+def test_public_mode_refuses_watchlist_changes_and_hides_holdings(monkeypatch):
+    monkeypatch.setattr(webapp.CONFIG, "web_public", True)
+    monkeypatch.setattr(webapp.CONFIG, "holdings", ("BBCA",))
+    assert webapp._holdings() == () and webapp._watchlist() == []
+    from fastapi.testclient import TestClient
+    c = TestClient(webapp.app)
+    for path, body in (("/watchlist/add", "tickers=BBCA&next=/today"), ("/watchlist/remove", "ticker=BBCA&next=/today")):
+        r = c.post(path, content=body, headers={"origin": "http://testserver", "content-type": "application/x-www-form-urlencoded"})
+        assert r.status_code == 403
+
+
+def test_public_mode_needs_no_login_even_when_a_password_is_configured(monkeypatch):
+    monkeypatch.setattr(webapp.CONFIG, "web_public", True)
+    monkeypatch.setattr(webapp.CONFIG, "web_password", "x" * 20)
+    from fastapi.testclient import TestClient
+    assert TestClient(webapp.app).get("/healthz").status_code == 200
+    assert TestClient(webapp.app).get("/health").status_code != 401

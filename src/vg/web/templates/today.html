@@ -23,7 +23,7 @@
 {% endmacro %}
 
 {% macro watchlist_panel() %}
-<div class="panel" id="watchlist">
+{% if public_mode() %}{% else %}<div class="panel" id="watchlist">
   <h2>Your watchlist</h2>
   <p class="note">Only the stocks you add here. Nothing is filled in for you, and nothing is added without you.</p>
   {% for m in wl_msgs %}<p class="wl-msg {{ m.kind }}" role="status">{{ m.text }}</p>{% endfor %}
@@ -43,7 +43,7 @@
     {% endfor %}
   </ul>
   {% elif not wl_error %}<p class="note">Your watchlist is empty.</p>{% endif %}
-</div>
+</div>{% endif %}
 {% endmacro %}
 
 {% block content %}

@@ -151,6 +151,8 @@ class Settings(BaseSettings):
     # --- dashboard access (web/auth.py). Empty password = loopback-only; required to listen elsewhere. ---
     web_user: str = "vg"
     web_password: str = Field("", repr=False)
+    # Public read-only mode (VG_WEB_PUBLIC=1): no login, holdings and the personal watchlist are hidden, and nothing can be changed.
+    web_public: bool = False
 
     # ---------------------------------------------------------------- validators
 
