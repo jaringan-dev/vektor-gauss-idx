@@ -23,6 +23,9 @@ MIN_EFF_BLOCKS, HURDLE_NET = research.MIN_EFF_BLOCKS, research.HURDLE_NET
 Z_WINDOW = 120
 DEV_END = date(2025, 12, 31)          # development: <= this day; holdout: 2026-01-02 .. 2026-11-30
 HOLD_START = date(2026, 1, 1)
+FORWARD_SINCE = date(2026, 12, 1)      # PRAREGISTRASI-UJI-IHSG-H1-KEDEPAN-DRAF.md (frozen by ad9ce1e): first session after the data of the earlier test
+FORWARD_RULES = ("PRAREGISTRASI-UJI-IHSG-H1-KEDEPAN-DRAF.md", "ad9ce1e")
+FORWARD_HYPOTHESIS = "H1 asing masuk"
 COSTS = (0.0030, 0.0015, 0.0060)       # round trip: base case, then the two sensitivities
 PLACEBO_PERMS = 1000
 
@@ -108,7 +111,8 @@ def forward_returns(days: list[Day], h: int) -> list[float | None]:
 
 
 def sample(days: list[Day], F: dict, pred, h: int, part: str) -> tuple[list[int], list[bool], list[float]]:
-    """Indices, signal flags and R_h for the eligible days of one part ('dev' or 'hold'). Dev needs the whole return window inside dev."""
+    """Indices, signal flags and R_h for the eligible days of one part ('dev', 'hold' or 'fwd'). Dev needs the whole return window inside dev.
+    'fwd' = the forward test: signal days on or after FORWARD_SINCE with a complete return; features still use the earlier history."""
     R = forward_returns(days, h)
     dev_last = max(i for i, d in enumerate(days) if d.date <= DEV_END)
     idx, sig, r = [], [], []
@@ -118,6 +122,8 @@ def sample(days: list[Day], F: dict, pred, h: int, part: str) -> tuple[list[int]
         if part == "dev" and (days[t].date > DEV_END or t + 1 + h > dev_last):
             continue
         if part == "hold" and days[t].date < HOLD_START:
+            continue
+        if part == "fwd" and days[t].date < FORWARD_SINCE:
             continue
         s = pred(F, t)
         if s is None:
@@ -275,3 +281,16 @@ def strategy_stats(days: list[Day], idx, sig, h: int, direction: int, cost: floa
     exposure = sum(1 for u in range(max(1, lo), min(hi, len(days))) if held[u]) / max(1, len(daily))
     vol = statistics.pstdev(daily) * math.sqrt(242) if len(daily) > 1 else None
     return {"exposure": exposure, "vol_ann": vol, "max_dd": dd, "total": eq - 1}
+
+
+# ---------------------------------------------------------------------------------------------------------------- forward test
+
+def forward_verdict(res: dict, placebo: float | None) -> dict:
+    """Frozen decision rule of the forward test. No verdict exists before MIN_EFF_BLOCKS effective blocks (150 signal days at block 5): the report
+    is then 'interim: not a decision' and nothing is concluded. At the threshold: supported when the lower bound of D > 0, one-sided p < 0.05 and
+    the placebo p < 0.05; otherwise not supported (which does not prove there is no effect)."""
+    eff = res["eff_blocks"]
+    if res.get("D") is None or eff < MIN_EFF_BLOCKS:
+        return {"status": "antara: bukan keputusan", "decision": None, "needed_blocks": MIN_EFF_BLOCKS, "eff_blocks": eff}
+    ok = res["lo"] is not None and res["lo"] > 0 and res["p"] is not None and res["p"] < 0.05 and placebo is not None and placebo < 0.05
+    return {"status": "keputusan", "decision": "didukung" if ok else "tidak didukung", "needed_blocks": MIN_EFF_BLOCKS, "eff_blocks": eff}

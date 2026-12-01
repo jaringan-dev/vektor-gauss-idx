@@ -117,3 +117,57 @@ def test_episodes_do_not_overlap_and_economics_use_costs():
     assert abs(e["mean"] - 0.017) < 1e-12 and e["pass_econ"] and e["win"] == 1.0
     e2 = lib.econ(idx, sig, r, 5, -1, 0.003, reps=200)          # avoiding a window that rose: the avoided return is negative
     assert e2["mean"] < 0 and not e2["pass_econ"]
+
+
+# ---------------------------------------------------------------------------------------------------------------- forward stage
+
+def _run_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ihsg_run", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "research", "ihsg_flow", "run.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_forward_sample_starts_on_the_frozen_date_but_features_use_the_past():
+    days = make_days(900, start=date(2024, 1, 1))
+    F = lib.features(days)
+    pred = lib.HYPOTHESES[lib.FORWARD_HYPOTHESIS][0]
+    idx, sig, r = lib.sample(days, F, pred, 5, "fwd")
+    assert idx and all(days[t].date >= lib.FORWARD_SINCE for t in idx)
+    assert all(t + 6 < len(days) for t in idx)                                   # return window complete
+    first = idx[0]
+    assert days[first].date >= lib.FORWARD_SINCE and F["z_f5"][first] is not None   # the 120-session window reaches back before the start
+
+
+def test_forward_verdict_is_interim_until_the_frozen_block_threshold():
+    res = {"D": 0.01, "lo": 0.002, "hi": 0.02, "p": 0.001, "eff_blocks": 29.8, "direction": 1}
+    v = lib.forward_verdict(res, 0.001)
+    assert v["decision"] is None and "antara" in v["status"]                     # a great-looking interim result is still not a decision
+    res["eff_blocks"] = 30.0
+    assert lib.forward_verdict(res, 0.001)["decision"] == "didukung"
+    assert lib.forward_verdict(res, 0.2)["decision"] == "tidak didukung"         # placebo fails
+    assert lib.forward_verdict({**res, "lo": -0.001}, 0.001)["decision"] == "tidak didukung"
+    assert lib.forward_verdict({**res, "p": 0.06}, 0.001)["decision"] == "tidak didukung"
+
+
+def test_forward_stage_prints_interim_report_and_never_the_old_windows(tmp_path):
+    days = make_days(900, start=date(2024, 1, 1))
+    p = tmp_path / "d.csv"
+    rows = ["session_date,ihsg,f_net,v_flow,v_all,n_liquid,n_up,retail"]
+    for d in days:
+        rows.append(f"{d.date},{d.ihsg},{d.f},{d.v},{d.v},{d.n_liquid},{d.n_up},{d.retail}")
+    p.write_text("\n".join(rows))
+    text = _run_module().run(str(p), "forward")
+    assert "UJI KE DEPAN" in text and "ad9ce1e" in text and "ANTARA" in text.upper()
+    assert "PENGEMBANGAN" not in text and "HOLDOUT" not in text
+
+
+def test_forward_stage_with_no_data_after_the_start_says_so(tmp_path):
+    days = make_days(200, start=date(2025, 1, 1))
+    p = tmp_path / "d.csv"
+    rows = ["session_date,ihsg,f_net,v_flow,v_all,n_liquid,n_up,retail"]
+    for d in days:
+        rows.append(f"{d.date},{d.ihsg},{d.f},{d.v},{d.v},{d.n_liquid},{d.n_up},{d.retail}")
+    p.write_text("\n".join(rows))
+    assert "Belum ada hari" in _run_module().run(str(p), "forward")

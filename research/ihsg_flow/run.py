@@ -2,6 +2,8 @@
 
     python research/ihsg_flow/run.py --csv ihsg_daily.csv --stage dev      # development only; the 2026 holdout is NOT read
     python research/ihsg_flow/run.py --csv ihsg_daily.csv --stage all      # development + the holdout (open it ONCE, after the dev report is saved)
+    python research/ihsg_flow/run.py --csv ihsg_daily.csv --stage forward  # forward test of H1 only (PRAREGISTRASI-UJI-IHSG-H1-KEDEPAN-DRAF.md, ad9ce1e):
+                                                                           # signal days on or after 2026-12-01; the 2020-2026 results are not recomputed
 
 Read-only: it reads the CSV from export_daily.sql and prints a report. It writes nothing.
 """
@@ -31,9 +33,41 @@ def block_for(h: int) -> int:
     return max(5, h)
 
 
+def run_forward(days, F) -> str:
+    """The forward test of H1: one hypothesis, h = 5, direction +, signal days on or after lib.FORWARD_SINCE. Pure over the loaded days."""
+    name = lib.FORWARD_HYPOTHESIS
+    pred, sign, h, _secs = lib.HYPOTHESES[name]
+    out = [f"UJI KE DEPAN {name}  (aturan {lib.FORWARD_RULES[0]}, commit {lib.FORWARD_RULES[1]})",
+           f"Data {days[0].date} .. {days[-1].date}; hari sinyal sejak {lib.FORWARD_SINCE}; h={h}, blok {block_for(h)}, reps={lib.REPS}, seed={lib.SEED}", ""]
+    idx, sig, r = lib.sample(days, F, pred, h, "fwd")
+    if not idx:
+        out.append(f"Belum ada hari dengan return lengkap sejak {lib.FORWARD_SINCE} (butuh data sampai t+{h + 1}). Tidak ada yang dilaporkan.")
+        return "\n".join(out)
+    res = lib.d_test(sig, r, block_for(h), sign)
+    placebo = lib.placebo_p(sig, r, block_for(h), sign)
+    v = lib.forward_verdict(res, placebo)
+    out.append(line(name, h, res) + (f"  placebo p {placebo:.4f}" if placebo is not None else ""))
+    out.append(f"Hari sampel {res['n_days']}, hari sinyal {res['n_signal']}, blok efektif {res['eff_blocks']} dari {v['needed_blocks']} yang dibutuhkan "
+               f"(sekitar {max(0, int(v['needed_blocks'] * block_for(h) - res['n_signal']))} hari sinyal lagi).")
+    out.append(f"Status: {v['status'].upper()}" + (f" -> {v['decision'].upper()}" if v["decision"] else "") + ". "
+               + ("Laporan antara, bukan keputusan; tidak ada aturan berhenti." if v["decision"] is None else "Ambang blok tercapai; aturan beku berlaku."))
+    if v["decision"] == "didukung":
+        out.append("-- ekonomi (proksi yang dapat dibeli; hanya untuk hipotesis yang didukung) --")
+        for c in lib.COSTS:
+            e = lib.econ(idx, sig, r, h, sign, c)
+            if e.get("n_trades"):
+                out.append(f"biaya {c * 100:.2f}% n {e['n_trades']:4d} rata-rata {pct(e['mean'])} median {pct(e['median'])} win {e['win'] * 100:5.1f}% "
+                           f"PF {e['pf'] if e['pf'] is None else round(e['pf'], 2)} [{pct(e['lo'])},{pct(e['hi'])}] lolos-ekonomi {e['pass_econ']}")
+        st = lib.strategy_stats(days, idx, sig, h, sign, lib.COSTS[0])
+        out.append(f"strategi (biaya 0,30%): exposure {st['exposure'] * 100:.0f}%  vol {st['vol_ann'] * 100:.1f}%  maxDD {st['max_dd'] * 100:.1f}%  total {st['total'] * 100:+.1f}%")
+    return "\n".join(out)
+
+
 def run(csv_path: str, stage: str) -> str:
     days = lib.load_csv(csv_path)
     F = lib.features(days)
+    if stage == "forward":
+        return run_forward(days, F)
     out = [f"IHSG {days[0].date} .. {days[-1].date}  ({len(days)} hari)  stage={stage}  reps={lib.REPS} seed={lib.SEED}",
            "Aturan: PRAREGISTRASI-UJI-IHSG-DRAF.md (commit 3614d1b). D = rata-rata R(sinyal) - rata-rata R(bukan sinyal), % ; R_h entri t+1.", ""]
     parts = ["dev"] + (["hold"] if stage == "all" else [])
@@ -101,6 +135,6 @@ def run(csv_path: str, stage: str) -> str:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", required=True)
-    ap.add_argument("--stage", choices=["dev", "all"], default="dev")
+    ap.add_argument("--stage", choices=["dev", "all", "forward"], default="dev")
     a = ap.parse_args()
     print(run(a.csv, a.stage))
