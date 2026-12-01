@@ -1,4 +1,4 @@
-"""IDX company announcements that are corporate events (Tier 0): buy-backs, public expose, stock splits, general meetings (RUPS), capital increases.
+"""IDX company announcements that are corporate events (Tier 0): buy-backs, public expose, stock splits, general meetings (RUPS), private placements, rights issues, capital increases.
 
 The same announcement feed as the ownership filings (sources/disclosure.py):
 
@@ -37,7 +37,7 @@ EVENT_WORDS = {
     "public_expose_result": "Public expose: report", "public_expose": "Public expose",
     "stock_split_notice": "Stock split / reverse split",
     "rups_call": "RUPS: call", "rups_notice": "RUPS: notice", "rups_minutes": "RUPS: minutes", "rups_result": "RUPS: result", "rups": "RUPS",
-    "capital_increase": "Capital increase",
+    "private_placement": "Private placement", "rights_issue": "Rights issue (announcement)", "capital_increase": "Capital increase",
 }
 
 
@@ -75,7 +75,12 @@ def classify(title: str | None) -> str | None:
         if "PEMBERITAHUAN" in t:
             return "rups_notice"
         return "rups"
-    if "PENAMBAHAN MODAL" in t:
+    if "PENAMBAHAN MODAL" in t or "PMTHMETD" in t or "PMHMETD" in t or "PRIVATE PLACEMENT" in t or "RIGHTS ISSUE" in t:
+        # without pre-emptive rights (PMTHMETD) is a private placement; with them (PMHMETD) a rights issue; the first rule that matches wins
+        if "TANPA HMETD" in t or "PMTHMETD" in t or "PRIVATE PLACEMENT" in t or "PENEMPATAN TERBATAS" in t:
+            return "private_placement"
+        if "HMETD" in t or "RIGHTS ISSUE" in t:
+            return "rights_issue"
         return "capital_increase"
     return None
 

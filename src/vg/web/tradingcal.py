@@ -71,7 +71,8 @@ WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 #   others the day IDX published an announcement (buy-back, public expose, stock split, RUPS call, capital increase): the day it was announced,
 #          NOT the day of the meeting or the event, which is only inside the PDF and is not read.
 EVENT_GROUPS = (("ex", "Ex-date", "Ex"), ("buyback", "Buyback", "BB"), ("expose", "Public expose", "PE"), ("rups", "RUPS", "RUPS"),
-                ("split", "Stock split", "Split"), ("capital", "Capital increase", "Cap"))
+                ("split", "Stock split", "Split"), ("placement", "Private placement", "PP"),
+                ("rightsissue", "Rights issue (announced)", "RI"), ("capital", "Capital increase", "Cap"))
 _GROUP_LABEL = {g: (long, short) for g, long, short in EVENT_GROUPS}
 TICKERS_SHOWN = 14                 # per day and group in the list below the grid
 
@@ -79,7 +80,8 @@ TICKERS_SHOWN = 14                 # per day and group in the list below the gri
 def event_group(event_type: str) -> str | None:
     """The calendar group of an announcement type (`idx_events.classify`); None for a type the calendar does not draw."""
     t = event_type or ""
-    for prefix, g in (("buyback", "buyback"), ("public_expose", "expose"), ("rups", "rups"), ("stock_split", "split"), ("capital", "capital")):
+    for prefix, g in (("buyback", "buyback"), ("public_expose", "expose"), ("rups", "rups"), ("stock_split", "split"), ("private_placement", "placement"),
+                      ("rights_issue", "rightsissue"), ("capital", "capital")):
         if t.startswith(prefix):
             return g
     return None

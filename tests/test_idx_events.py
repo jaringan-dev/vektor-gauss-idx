@@ -29,8 +29,11 @@ FIXT = Path(__file__).parent / "fixtures" / "idx_corp_events_20261130.json"     
     ("Ringkasan Risalah RUPS", "rups_minutes"),
     ("Pemberitahuan Rencana Rapat Umum Pemegang Saham Luar Biasa", "rups_notice"),
     ("Pengumuman RUPS", "rups"),
-    ("Aksi Korporasi - Rencana Penambahan Modal dengan HMETD", "capital_increase"),
-    ("Penambahan modal tanpa HMETD - Penempatan Terbatas (Private Placement)", "capital_increase"),
+    ("Aksi Korporasi - Rencana Penambahan Modal dengan HMETD", "rights_issue"),
+    ("Pengumuman Penambahan Modal Dengan Hak Memesan Efek Terlebih Dahulu (PMHMETD)", "rights_issue"),
+    ("Rencana Penambahan Modal Tanpa HMETD (PMTHMETD)", "private_placement"),
+    ("Penambahan Modal", "capital_increase"),
+    ("Penambahan modal tanpa HMETD - Penempatan Terbatas (Private Placement)", "private_placement"),
 ])
 def test_the_title_gives_the_event_type(title, want):
     assert E.classify(title) == want
@@ -50,7 +53,7 @@ def test_the_real_announcements_parse_with_a_clean_ticker_date_type_and_link():
     assert len(rows) == 11 and len({r.no_pengumuman for r in rows}) == 11
     mtel = next(r for r in rows if r.ticker == "MTEL")                      # IDX pads the code with spaces
     assert mtel.event_type == "buyback_plan" and mtel.announced_date == date(2026, 11, 30) and mtel.pdf_url
-    assert {r.event_type for r in rows} >= {"buyback_plan", "buyback_done", "public_expose_plan", "stock_split_notice", "rups_call", "capital_increase"}
+    assert {r.event_type for r in rows} >= {"buyback_plan", "buyback_done", "public_expose_plan", "stock_split_notice", "rups_call", "rights_issue", "private_placement"}
     assert all(r.raw["pengumuman"]["NoPengumuman"] == r.no_pengumuman for r in rows)
 
 

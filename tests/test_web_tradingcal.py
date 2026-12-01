@@ -133,7 +133,7 @@ EVENTS_RAW = {"traded": [], "actions": [(date(2026, 12, 7), "BBCA"), (date(2026,
 
 def test_announcement_types_map_to_calendar_groups():
     assert [tradingcal.event_group(t) for t in ("buyback_plan", "buyback_done", "public_expose_result", "rups_minutes", "stock_split_notice",
-                                                "capital_increase", "mystery", "")] == ["buyback", "buyback", "expose", "rups", "split", "capital", None, None]
+                                                "capital_increase", "private_placement", "rights_issue", "mystery", "")] == ["buyback", "buyback", "expose", "rups", "split", "capital", "placement", "rightsissue", None, None]
 
 
 def test_only_the_days_of_the_month_are_grouped_by_stock_and_deduplicated():
