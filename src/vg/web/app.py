@@ -28,7 +28,7 @@ from .. import status as sysstatus
 from ..config import CONFIG
 from ..db import connect
 from . import charts, coverage as cov
-from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, watchlist as watchlistmod
+from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, upcoming as upcomingmod, watchlist as watchlistmod
 from . import balance as balancemod, chartapi, inventory as inventorymod, lbreprogress, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from .auth import AuthMiddleware
 from . import status as gate
@@ -322,6 +322,7 @@ _PATTERN_CACHE = TTLCache(ttl_seconds=600, serve_stale=True)
 
 
 _HOME_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
+_UPCOMING_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -349,6 +350,14 @@ def home(q: str = "", view: str = "", liquid: str = "0", wl: str = "0", sort: st
                        pg_next=homemod.query(p, page=pg["page"] + 1) if pg["has_next"] else None)
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
+    # "Coming up" (upcoming.py): ex-dates, payments and fresh announcements. Its own try: a failure only hides that section, never the screener.
+    ctx["up"] = None
+    try:
+        today_ = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+        uraw, _w, _h = _UPCOMING_CACHE.get_or_compute(("up", today_), lambda: upcomingmod.load(today_))
+        ctx["up"] = upcomingmod.build(uraw, today_)
+    except Exception:  # noqa: BLE001
+        ctx["up"] = None
     # Top movers tape + cards: its own try, same cache as /movers. A failure here only hides the tape, never the screener.
     ctx["rf_test"] = _retail_test()                       # the weekly retail-flow test: the two retail boxes say what it found
     ctx["rf_status"] = retail_research.status(ctx["rf_test"])

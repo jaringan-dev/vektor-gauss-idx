@@ -763,3 +763,10 @@ details.howto { margin:8px 0 4px; font-size:13px; }
 details.howto > summary { cursor:pointer; color:var(--link); font-size:12.5px; }
 details.howto > p { margin:6px 0 0; }
 .answer .r-status { margin:8px 0 0; }
+
+/* corporate-event chips (month grid and the list under it) */
+.evb { display:inline-block; font-size:10.5px; font-weight:600; line-height:1.3; padding:0 5px; margin:2px 3px 0 0; border-radius:6px; border:1px solid currentColor; background:var(--panel); white-space:nowrap; }
+.evb i { font-style:normal; font-weight:500; }
+.evb.g-ex { color:var(--link); } .evb.g-buyback { color:var(--pos-ink); } .evb.g-expose { color:var(--accent-text); }
+.evb.g-rups { color:var(--warn-fg); } .evb.g-split { color:var(--neg-ink); } .evb.g-capital { color:var(--muted); }
+.evb.g-div { color:var(--link); } .evb.g-rights { color:var(--accent-text); } .evb.g-sdiv { color:var(--warn-fg); } .evb.g-pay { color:var(--pos-ink); }

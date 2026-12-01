@@ -46,6 +46,41 @@
       {% elif v.market_error %}<p class="note">The market numbers could not be read ({{ v.market_error }}); the rest of the page is unaffected.</p>
       {% else %}<p class="note">No market numbers for this session.</p>{% endif %}
     </section>
+    {#- Coming up (upcoming.py): ex-dates and payments from the KSEI schedule, announcements from the IDX feed. A description of dates, not a signal. -#}
+    {% if up and up.any %}
+    <section class="panel upcoming" id="coming-up" aria-labelledby="up-h">
+      <div class="up-head"><span class="eyebrow" id="up-h">Coming up</span>
+        <span class="note">next {{ up.window }} days · <a href="/calendar?month={{ up.month }}">Calendar</a></span>
+        {% if up.next_closed %}<span class="up-hol" title="Exchange closed">Next closed day: {{ up.next_closed.weekday }} {{ up.next_closed.date_t }}, {{ up.next_closed.name }}, {{ up.next_closed.when }}</span>{% endif %}</div>
+      <ol class="up-days" aria-label="The next trading days">{% for c in up.cards %}
+        <li class="up-day{{ ' today' if c.today else '' }}{{ ' closed' if c.holiday else '' }}"><a href="/calendar?month={{ c.month }}">
+          <span class="ud-w">{{ c.weekday }}</span><b>{{ c.date_t }}</b><span class="ud-when">{{ c.when }}</span>
+          {% if c.holiday %}<span class="ud-hol">Closed: {{ c.holiday }}</span>
+          {% elif c.chips %}<span class="ud-chips">{% for ch in c.chips %}<span class="evb g-{{ ch.g }}" title="{{ ch.label }}: {{ ch.n }} stock{{ '' if ch.n == 1 else 's' }}{{ ' (' ~ ch.tickers ~ ')' if ch.tickers else '' }}">{{ ch.short }} <b>{{ ch.n }}</b></span> {% endfor %}</span>
+          {% else %}<span class="ud-none">Nothing scheduled</span>{% endif %}</a></li>{% endfor %}
+      </ol>
+      <div class="up-cols">
+        <div>
+          <h3>Cash dividends by size <span class="note">dividend per share as a share of the last close, ex-dates in the next {{ up.window }} days</span></h3>
+          {% if up.dividends %}<ul class="up-list" aria-label="Cash dividends by size">{% for r in up.dividends %}
+            <li><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a><span class="bar" aria-hidden="true"><i style="width:{{ r.w }}%"></i></span>
+              <span class="yl"><b>{{ r.yield_t }}</b> <small>{{ r.dps_t }} · ex {{ r.ex_t }}, {{ r.when }}</small></span></li>{% endfor %}
+          </ul>
+          <p class="note">{{ up.n_div }} cash dividend{{ '' if up.n_div == 1 else 's' }} ex-dated in the window, KSEI schedule; the six with the largest dividend per last close are shown. Before tax. A description of the schedule, not a forecast.</p>
+          {% else %}<p class="note">No cash dividend with a stated amount goes ex in the next {{ up.window }} days.</p>{% endif %}
+        </div>
+        <div>
+          <h3>Announced in the last {{ up.new_days }} days <span class="note">IDX announcements</span></h3>
+          {% if up.new %}<ul class="up-new" aria-label="Announcements of the last {{ up.new_days }} days">{% for g in up.new %}
+            <li><span class="evb g-{{ g.g }}">{{ g.label }}</span><b>{{ g.n }} stock{{ '' if g.n == 1 else 's' }}</b>
+              {% if g.named %}<span class="tk">{% for t in g.named %}<a href="/stock/{{ t }}">{{ t }}</a>{% endfor %}{% if g.more %}<span class="note">and {{ g.more }} more</span>{% endif %}</span>{% endif %}</li>{% endfor %}
+          </ul>
+          <p class="note">The date is the day of the announcement, not of the meeting or the buy-back itself; that date is inside each PDF. <a href="/calendar?month={{ up.month }}">All events</a>.</p>
+          {% else %}<p class="note">No corporate-event announcements stored for the last {{ up.new_days }} days.</p>{% endif %}
+        </div>
+      </div>
+    </section>
+    {% endif %}
   {% endif %}
   {% if tape and tape.boards %}
     
