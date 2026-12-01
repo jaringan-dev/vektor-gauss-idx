@@ -16,7 +16,9 @@ from dataclasses import dataclass
 from datetime import date
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src"))
-from vg import research  # noqa: E402  (block bootstrap constants and percentile; the frozen test uses the same SEED / REPS / ALPHA)
+from vg import (
+    research,  # block bootstrap constants and percentile; the frozen test uses the same SEED / REPS / ALPHA
+)
 
 REPS, SEED, ALPHA = research.REPS, research.SEED, research.ALPHA
 MIN_EFF_BLOCKS, HURDLE_NET = research.MIN_EFF_BLOCKS, research.HURDLE_NET
@@ -294,3 +296,59 @@ def forward_verdict(res: dict, placebo: float | None) -> dict:
         return {"status": "antara: bukan keputusan", "decision": None, "needed_blocks": MIN_EFF_BLOCKS, "eff_blocks": eff}
     ok = res["lo"] is not None and res["lo"] > 0 and res["p"] is not None and res["p"] < 0.05 and placebo is not None and placebo < 0.05
     return {"status": "keputusan", "decision": "didukung" if ok else "tidak didukung", "needed_blocks": MIN_EFF_BLOCKS, "eff_blocks": eff}
+
+
+SNAPSHOT_NAME = "ihsg_h1_forward_v1"
+EXPORT_SQL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "export_daily.sql")
+
+
+def load_db() -> list[Day]:
+    """The same rows `export_daily.sql` gives, read straight from the app database (one SELECT; the VPS job uses this, no psql, no sudo)."""
+    from vg.db import connect
+
+    def num(x):
+        return None if x is None else float(x)
+
+    with open(EXPORT_SQL, encoding="utf-8") as fh:
+        sql = fh.read()
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(sql)
+        rows = cur.fetchall()
+    return [Day(r[0], float(r[1]), num(r[2]), num(r[3]), int(r[5] or 0), int(r[6] or 0), num(r[7])) for r in rows]
+
+
+def forward_payload(days: list[Day], F: dict) -> dict:
+    """The forward test of H1 as one plain dict (what is printed and what the snapshot stores). Pure over the loaded days."""
+    name = FORWARD_HYPOTHESIS
+    pred, sign, h, _secs = HYPOTHESES[name]
+    base = {"rules": {"file": FORWARD_RULES[0], "commit": FORWARD_RULES[1]}, "since": FORWARD_SINCE.isoformat(), "hypothesis": name,
+            "horizon": h, "block": max(5, h), "data_first": days[0].date.isoformat(), "data_last": days[-1].date.isoformat(),
+            "needed_blocks": MIN_EFF_BLOCKS, "reps": REPS, "seed": SEED}
+    idx, sig, r = sample(days, F, pred, h, "fwd")
+    if not idx:
+        return {**base, "status": "no data", "decision": None, "n_days": 0, "n_signal": 0, "eff_blocks": 0.0, "res": None, "placebo_p": None}
+    res = d_test(sig, r, max(5, h), sign)
+    placebo = placebo_p(sig, r, max(5, h), sign)
+    v = forward_verdict(res, placebo)
+    return {**base, "status": v["status"], "decision": v["decision"], "n_days": res["n_days"], "n_signal": res["n_signal"],
+            "eff_blocks": res["eff_blocks"], "res": res, "placebo_p": placebo}
+
+
+def save_snapshot(payload: dict, connect=None) -> str:
+    """Upsert into analysis_snapshot. A snapshot that already holds a DECISION is never overwritten (the frozen decision stays): returns 'kept'."""
+    import json
+
+    if connect is None:
+        from vg.db import connect
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT payload FROM analysis_snapshot WHERE name = %s", (SNAPSHOT_NAME,))
+        row = cur.fetchone()
+        old = row[0] if row else None
+        if isinstance(old, str):
+            old = json.loads(old)
+        if old and old.get("decision"):
+            return "kept"
+        cur.execute("INSERT INTO analysis_snapshot (name, payload, computed_at) VALUES (%s, %s::jsonb, now()) "
+                    "ON CONFLICT (name) DO UPDATE SET payload = EXCLUDED.payload, computed_at = now()",
+                    (SNAPSHOT_NAME, json.dumps(payload, default=str)))
+    return "saved"

@@ -25,6 +25,12 @@ VG_HOME=/home/ubuntu/vektor-gauss
 0 22 31 5 *   /bin/bash $VG_HOME/scripts/foreign20_report.sh >> /home/ubuntu/foreign20_report.log 2>&1
 0 22 31 8 *   /bin/bash $VG_HOME/scripts/foreign20_report.sh >> /home/ubuntu/foreign20_report.log 2>&1
 0 22 30 11 *  /bin/bash $VG_HOME/scripts/foreign20_report.sh >> /home/ubuntu/foreign20_report.log 2>&1
+# --- Forward test of index-level H1 (PRAREGISTRASI-UJI-IHSG-H1-KEDEPAN-DRAF.md): interim reports (NOT decisions), 23:00 on the 28th of Feb and the last day of May, Aug, Nov.
+# Starts 2027; runs until the test reaches a decision (30 effective blocks). Reads stored rows only. 23:00 so it never shares the minute with the foreign20 report above.
+0 23 28 2 *   /bin/bash $VG_HOME/scripts/ihsg_h1_report.sh >> /home/ubuntu/ihsg_h1_report.log 2>&1
+0 23 31 5 *   /bin/bash $VG_HOME/scripts/ihsg_h1_report.sh >> /home/ubuntu/ihsg_h1_report.log 2>&1
+0 23 31 8 *   /bin/bash $VG_HOME/scripts/ihsg_h1_report.sh >> /home/ubuntu/ihsg_h1_report.log 2>&1
+0 23 30 11 *  /bin/bash $VG_HOME/scripts/ihsg_h1_report.sh >> /home/ubuntu/ihsg_h1_report.log 2>&1
 # --- Agenda reminders to Telegram (AGENDA-VPS.md). Dated lines: cron repeats them yearly, so ignore next year's / delete after the date. ---
 0 9 14 11 *   /bin/bash $VG_HOME/scripts/remind.sh "Sabtu: simpan salinan backup.key di luar PC dan VPS, putar key arjum, hapus vektorgauss.pem dari OneDrive Desktop (butir 5, 6, 10)" >> /home/ubuntu/remind.log 2>&1
 5 8 16 11 *   /bin/bash $VG_HOME/scripts/remind.sh "Senin: backup mingguan jatuh tempo hari ini. Cek hasil backup dan uji restore, pantau memori setelah beban berat hari Minggu (butir 7, 9)" >> /home/ubuntu/remind.log 2>&1

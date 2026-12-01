@@ -2,6 +2,7 @@
 
     python research/ihsg_flow/run.py --csv ihsg_daily.csv --stage dev      # development only; the 2026 holdout is NOT read
     python research/ihsg_flow/run.py --csv ihsg_daily.csv --stage all      # development + the holdout (open it ONCE, after the dev report is saved)
+    python research/ihsg_flow/run.py --db --stage forward --save           # on the VPS (scripts/ihsg_h1_report.sh): reads the database, stores the snapshot
     python research/ihsg_flow/run.py --csv ihsg_daily.csv --stage forward  # forward test of H1 only (PRAREGISTRASI-UJI-IHSG-H1-KEDEPAN-DRAF.md, ad9ce1e):
                                                                            # signal days on or after 2026-12-01; the 2020-2026 results are not recomputed
 
@@ -15,7 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lib  # noqa: E402
+import lib
 
 
 def pct(x, w=7, d=2):
@@ -35,23 +36,22 @@ def block_for(h: int) -> int:
 
 def run_forward(days, F) -> str:
     """The forward test of H1: one hypothesis, h = 5, direction +, signal days on or after lib.FORWARD_SINCE. Pure over the loaded days."""
-    name = lib.FORWARD_HYPOTHESIS
-    pred, sign, h, _secs = lib.HYPOTHESES[name]
-    out = [f"UJI KE DEPAN {name}  (aturan {lib.FORWARD_RULES[0]}, commit {lib.FORWARD_RULES[1]})",
-           f"Data {days[0].date} .. {days[-1].date}; hari sinyal sejak {lib.FORWARD_SINCE}; h={h}, blok {block_for(h)}, reps={lib.REPS}, seed={lib.SEED}", ""]
-    idx, sig, r = lib.sample(days, F, pred, h, "fwd")
-    if not idx:
-        out.append(f"Belum ada hari dengan return lengkap sejak {lib.FORWARD_SINCE} (butuh data sampai t+{h + 1}). Tidak ada yang dilaporkan.")
+    pl = lib.forward_payload(days, F)
+    name, h = pl["hypothesis"], pl["horizon"]
+    pred, sign, _h, _secs = lib.HYPOTHESES[name]
+    out = [f"UJI KE DEPAN {name}  (aturan {pl['rules']['file']}, commit {pl['rules']['commit']})",
+           f"Data {pl['data_first']} .. {pl['data_last']}; hari sinyal sejak {pl['since']}; h={h}, blok {pl['block']}, reps={pl['reps']}, seed={pl['seed']}", ""]
+    if pl["res"] is None:
+        out.append(f"Belum ada hari dengan return lengkap sejak {pl['since']} (butuh data sampai t+{h + 1}). Tidak ada yang dilaporkan.")
         return "\n".join(out)
-    res = lib.d_test(sig, r, block_for(h), sign)
-    placebo = lib.placebo_p(sig, r, block_for(h), sign)
-    v = lib.forward_verdict(res, placebo)
+    res, placebo = pl["res"], pl["placebo_p"]
     out.append(line(name, h, res) + (f"  placebo p {placebo:.4f}" if placebo is not None else ""))
-    out.append(f"Hari sampel {res['n_days']}, hari sinyal {res['n_signal']}, blok efektif {res['eff_blocks']} dari {v['needed_blocks']} yang dibutuhkan "
-               f"(sekitar {max(0, int(v['needed_blocks'] * block_for(h) - res['n_signal']))} hari sinyal lagi).")
-    out.append(f"Status: {v['status'].upper()}" + (f" -> {v['decision'].upper()}" if v["decision"] else "") + ". "
-               + ("Laporan antara, bukan keputusan; tidak ada aturan berhenti." if v["decision"] is None else "Ambang blok tercapai; aturan beku berlaku."))
-    if v["decision"] == "didukung":
+    out.append(f"Hari sampel {pl['n_days']}, hari sinyal {pl['n_signal']}, blok efektif {pl['eff_blocks']} dari {pl['needed_blocks']} yang dibutuhkan "
+               f"(sekitar {max(0, int(pl['needed_blocks'] * pl['block'] - pl['n_signal']))} hari sinyal lagi).")
+    out.append(f"Status: {pl['status'].upper()}" + (f" -> {pl['decision'].upper()}" if pl["decision"] else "") + ". "
+               + ("Laporan antara, bukan keputusan; tidak ada aturan berhenti." if pl["decision"] is None else "Ambang blok tercapai; aturan beku berlaku."))
+    if pl["decision"] == "didukung":
+        idx, sig, r = lib.sample(days, F, pred, h, "fwd")
         out.append("-- ekonomi (proksi yang dapat dibeli; hanya untuk hipotesis yang didukung) --")
         for c in lib.COSTS:
             e = lib.econ(idx, sig, r, h, sign, c)
@@ -63,8 +63,8 @@ def run_forward(days, F) -> str:
     return "\n".join(out)
 
 
-def run(csv_path: str, stage: str) -> str:
-    days = lib.load_csv(csv_path)
+def run(csv_path: str | None, stage: str, days=None) -> str:
+    days = days if days is not None else lib.load_csv(csv_path)
     F = lib.features(days)
     if stage == "forward":
         return run_forward(days, F)
@@ -134,7 +134,16 @@ def run(csv_path: str, stage: str) -> str:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--csv", required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--csv", help="the daily CSV from export_daily.sql")
+    src.add_argument("--db", action="store_true", help="read the same rows from the app database (needs the app's .env; SELECT only)")
     ap.add_argument("--stage", choices=["dev", "all", "forward"], default="dev")
+    ap.add_argument("--save", action="store_true", help="forward stage only: store the report in analysis_snapshot (ihsg_h1_forward_v1); a stored DECISION is never overwritten")
     a = ap.parse_args()
-    print(run(a.csv, a.stage))
+    if a.save and not (a.stage == "forward" and a.db):
+        ap.error("--save needs --stage forward and --db")
+    loaded = lib.load_db() if a.db else None
+    print(run(a.csv, a.stage, days=loaded))
+    if a.save:
+        d = loaded
+        print("snapshot:", lib.save_snapshot(lib.forward_payload(d, lib.features(d))), lib.SNAPSHOT_NAME)

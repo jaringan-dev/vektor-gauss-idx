@@ -8,7 +8,7 @@ import sys
 from datetime import date, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "research", "ihsg_flow"))
-import lib  # noqa: E402
+import lib
 
 
 def make_days(n=400, start=date(2024, 1, 1), seed=1, drift=0.0):
@@ -133,7 +133,7 @@ def test_forward_sample_starts_on_the_frozen_date_but_features_use_the_past():
     days = make_days(900, start=date(2024, 1, 1))
     F = lib.features(days)
     pred = lib.HYPOTHESES[lib.FORWARD_HYPOTHESIS][0]
-    idx, sig, r = lib.sample(days, F, pred, 5, "fwd")
+    idx, _sig, _r = lib.sample(days, F, pred, 5, "fwd")
     assert idx and all(days[t].date >= lib.FORWARD_SINCE for t in idx)
     assert all(t + 6 < len(days) for t in idx)                                   # return window complete
     first = idx[0]
@@ -171,3 +171,87 @@ def test_forward_stage_with_no_data_after_the_start_says_so(tmp_path):
         rows.append(f"{d.date},{d.ihsg},{d.f},{d.v},{d.v},{d.n_liquid},{d.n_up},{d.retail}")
     p.write_text("\n".join(rows))
     assert "Belum ada hari" in _run_module().run(str(p), "forward")
+
+
+# ---------------------------------------------------------------------------------------------------------------- report script and snapshot
+
+class _FakeCur:
+    def __init__(self, store):
+        self.store, self.row = store, None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def execute(self, sql, params=None):
+        self.store["sql"].append(sql)
+        if sql.lstrip().upper().startswith("SELECT"):
+            self.row = (self.store["payload"],) if self.store["payload"] is not None else None
+        else:
+            self.store["written"] = params
+
+    def fetchone(self):
+        return self.row
+
+
+class _FakeConn:
+    def __init__(self, store):
+        self.store = store
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def cursor(self):
+        return _FakeCur(self.store)
+
+
+def _fake_connect(payload):
+    store = {"payload": payload, "sql": [], "written": None}
+    return (lambda: _FakeConn(store)), store
+
+
+def test_forward_payload_has_the_frozen_identity_and_no_decision_early():
+    days = make_days(900, start=date(2024, 1, 1))
+    pl = lib.forward_payload(days, lib.features(days))
+    assert pl["rules"]["commit"] == "ad9ce1e" and pl["since"] == "2026-12-01" and pl["horizon"] == 5 and pl["block"] == 5
+    assert pl["decision"] is None and pl["eff_blocks"] < lib.MIN_EFF_BLOCKS and "antara" in pl["status"]
+    empty = lib.forward_payload(days[:200], lib.features(days[:200]))
+    assert empty["status"] == "no data" and empty["res"] is None
+
+
+def test_snapshot_is_saved_when_empty_or_interim_but_a_stored_decision_is_never_overwritten():
+    pl = {"status": "antara: bukan keputusan", "decision": None}
+    connect, store = _fake_connect(None)
+    assert lib.save_snapshot(pl, connect) == "saved" and store["written"][0] == lib.SNAPSHOT_NAME
+    connect, store = _fake_connect({"decision": None, "status": "antara: bukan keputusan"})
+    assert lib.save_snapshot(pl, connect) == "saved"
+    connect, store = _fake_connect({"decision": "didukung"})
+    assert lib.save_snapshot(pl, connect) == "kept" and store["written"] is None            # the decision stays
+    connect, store = _fake_connect('{"decision": "tidak didukung"}')                         # a jsonb column may come back as text
+    assert lib.save_snapshot(pl, connect) == "kept" and store["written"] is None
+
+
+def test_the_report_script_reads_stored_rows_saves_a_snapshot_and_never_calls_interim_a_decision():
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    with open(os.path.join(root, "scripts", "ihsg_h1_report.sh"), encoding="utf-8") as fh:
+        sh = fh.read()
+    assert "research/ihsg_flow/run.py --db --stage forward --save" in sh and "timeout" in sh
+    assert 'date +%Y)" -ge 2027' in sh and "set -u" in sh and "exit $rc" in sh
+    assert "bukan keputusan" in sh and "collect" not in sh and "feed" in sh.lower()
+    assert os.access(os.path.join(root, "scripts", "ihsg_h1_report.sh"), os.X_OK)
+
+
+def test_the_crontab_runs_it_quarterly_at_23_00_and_never_in_the_foreign20_or_eod_minute():
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    with open(os.path.join(root, "deploy", "vps", "crontab"), encoding="utf-8") as fh:
+        cron = fh.read().splitlines()
+    mine = [ln for ln in cron if "ihsg_h1_report.sh" in ln and not ln.startswith("#")]
+    assert [ln.split()[:5] for ln in mine] == [["0", "23", "28", "2", "*"], ["0", "23", "31", "5", "*"], ["0", "23", "31", "8", "*"], ["0", "23", "30", "11", "*"]]
+    assert all("ihsg_h1_report.log" in ln and "$VG_HOME/scripts/ihsg_h1_report.sh" in ln for ln in mine)
+    other = [ln.split()[:5] for ln in cron if ("foreign20_report.sh" in ln or "scripts/eod.sh" in ln) and not ln.startswith("#")]
+    assert not any(o[:4] == m.split()[:4] for o in other for m in mine)
