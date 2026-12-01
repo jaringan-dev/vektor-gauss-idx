@@ -61,12 +61,12 @@ def test_every_static_address_a_template_names_exists():
             assert (ROOT / "static" / rel).is_file(), (path.name, rel)
 
 
-def test_static_files_sit_behind_the_login(monkeypatch):
+def test_static_files_stay_public_so_the_public_site_and_login_page_have_styles(monkeypatch):
     from vg.config import CONFIG
     monkeypatch.setattr(CONFIG, "web_password", "correct-horse-battery", raising=False)
     monkeypatch.setattr(CONFIG, "web_user", "vg", raising=False)
     r = TestClient(webapp.app).get("/static/css/base.css")
-    assert r.status_code == 401
+    assert r.status_code == 200
 
 
 def test_text_columns_are_marked_to_read_from_the_left():

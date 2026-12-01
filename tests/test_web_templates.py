@@ -21,6 +21,8 @@ ENV = jinja2.Environment(
 )
 glossary.install(ENV)
 ENV.globals["public_mode"] = lambda: False
+ENV.globals["is_admin"] = lambda: False
+ENV.globals["login_enabled"] = lambda: False
 
 
 def _cell(t="+1,00%", c="pos"):

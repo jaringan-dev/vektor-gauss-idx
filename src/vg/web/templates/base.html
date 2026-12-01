@@ -52,6 +52,8 @@
         </ul>
         {% endfor %}
       </nav>
+      {% if is_admin() %}<form method="post" action="/logout" class="signout"><button type="submit">Sign out</button></form>
+      {% elif login_enabled() %}<p class="signout"><a href="/login">Sign in</a></p>{% endif %}
       {#- Stocks opened recently on this browser (base.js keeps up to 6 in localStorage "vg-recent"). Filled by script; hidden when empty. -#}
       <nav id="recent" class="recent" aria-label="Recent stocks" hidden><div class="grp">Recent</div><ul></ul></nav>
       <button type="button" id="side-toggle" class="side-toggle" aria-controls="sidebar" aria-expanded="true" aria-label="Collapse the sidebar" title="Collapse or expand the sidebar"><span class="ico" aria-hidden="true">‹</span><span class="lbl">Collapse</span></button>

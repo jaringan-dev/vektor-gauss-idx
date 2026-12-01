@@ -1,5 +1,9 @@
 """Access control for the dashboard (RENCANA-UI-UX §3.6 / checklist I3): HTTP Basic auth + security headers.
 
+Since 1 Dec 2026 the web app runs the middleware in `soft` mode: nobody is challenged. The public site is open, and the superadmin signs in
+at /login (signed session cookie, see `sign_session`) or sends Basic credentials (scripts) to see the private pages. The text below
+describes the strict mode, still used when `soft` is off.
+
 The dashboard shows a personal watchlist and holdings, so it must never be reachable without a password once it listens
 on anything other than the local machine. Rules:
 
@@ -22,6 +26,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextvars
+import hashlib
 import hmac
 import time
 from collections import defaultdict, deque
@@ -32,6 +38,8 @@ EXEMPT_PATHS = frozenset({"/healthz"})
 MAX_FAILURES = 8          # failures allowed per client within FAIL_WINDOW before it is locked out
 FAIL_WINDOW = 300.0       # seconds
 LOCKOUT = 600.0           # seconds
+SESSION_COOKIE = "vg_session"
+SESSION_TTL = 12 * 3600   # seconds a login lasts
 MAX_TRACKED = 5000        # clients remembered at once (the table used to grow without bound under a scan from many addresses)
 GLOBAL_MAX_FAILURES = 120  # failures from ALL clients together within FAIL_WINDOW before wrong credentials are refused outright
 
@@ -91,14 +99,72 @@ def check_credentials(header: str | None, user: str, password: str) -> bool:
     return ok_user and ok_pass
 
 
+# ---- login sessions (halaman /login) -------------------------------------------------------------------------------------------
+# The cookie is `<base64url user>.<expiry epoch>.<hex HMAC-SHA256>`. Nothing is stored on the server: changing the signing key
+# (VG_WEB_SECRET, or the password when no secret is set) ends every session at once.
+
+IS_ADMIN: contextvars.ContextVar[bool] = contextvars.ContextVar("vg_is_admin", default=False)
+
+
+def _sig(key: str, payload: str) -> str:
+    return hmac.new(key.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def sign_session(user: str, key: str, now: float, ttl: int = SESSION_TTL) -> str:
+    payload = f"{base64.urlsafe_b64encode(user.encode()).decode().rstrip('=')}.{int(now + ttl)}"          # no "=": it would get the cookie quoted
+    return f"{payload}.{_sig(key, payload)}"
+
+
+def verify_session(token: str | None, user: str, key: str, now: float) -> bool:
+    """True only for an unexpired cookie signed with `key` for exactly this user. Constant-time on the signature."""
+    if not token or not key:
+        return False
+    payload, _, sig = token.rpartition(".")
+    if not payload or not hmac.compare_digest(sig.encode(), _sig(key, payload).encode()):
+        return False
+    name, _, expiry = payload.partition(".")
+    try:
+        if base64.urlsafe_b64decode((name + "=" * (-len(name) % 4)).encode()).decode() != user or int(expiry) <= now:
+            return False
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        return False
+    return True
+
+
+def _cookie_value(headers, name: str) -> str | None:
+    for k, v in headers:
+        if k == b"cookie":
+            for part in v.decode("latin-1").split(";"):
+                n, _, val = part.strip().partition("=")
+                if n == name:
+                    return val.strip('"')
+    return None
+
+
+def check_login(user_in: str, password_in: str, user: str, password: str) -> bool:
+    """The login form's check: both parts compared in constant time, and a server without a password never lets anyone in."""
+    if not password:
+        return False
+    ok_user = hmac.compare_digest(user_in.encode(), user.encode())
+    ok_pass = hmac.compare_digest(password_in.encode(), password.encode())
+    return ok_user and ok_pass
+
+
 class AuthMiddleware:
     """ASGI middleware. `creds()` is read per request, so configuration changes (and tests) take effect immediately.
     No password configured -> only the security headers are added (loopback-only use)."""
 
-    def __init__(self, app, creds: Callable[[], tuple[str, str]], clock: Callable[[], float] = time.monotonic):
+    def __init__(self, app, creds: Callable[[], tuple[str, str]], clock: Callable[[], float] = time.monotonic,
+                 soft: bool = False, secret: Callable[[], str] | None = None, wall: Callable[[], float] = time.time):
+        """`soft=True` is the site with a login page: nobody is challenged. A request is an administrator when it carries a valid
+        session cookie (or correct Basic credentials, for scripts); everything else simply continues as the public visitor.
+        `secret()` is the key the session cookie is signed with (default: the password)."""
         self.app = app
         self.creds = creds
         self.clock = clock
+        self.soft = soft
+        self.secret = secret
+        self.wall = wall
         self._fails: dict[str, deque] = defaultdict(deque)
         self._locked_until: dict[str, float] = {}
         self._all_fails: deque = deque()                 # the time of every failure, from any client
@@ -147,6 +213,22 @@ class AuthMiddleware:
                 if who not in self._locked_until:                  # a client that is locked out stays locked
                     self._fails.pop(who, None)
 
+    # -- used by the /login route (the same throttle as a wrong Basic password) ----------------------------------------------
+    def locked(self, who: str) -> bool:
+        return self._locked(who) or self._global_limit_hit()
+
+    def failed(self, who: str) -> None:
+        self._fail(who)
+
+    def succeeded(self, who: str) -> None:
+        self._fails.pop(who, None)
+
+    def session_cookie(self, user: str) -> str:
+        return sign_session(user, self._key(), self.wall())
+
+    def _key(self) -> str:
+        return (self.secret() if self.secret else "") or self.creds()[1]
+
     # -- ASGI -------------------------------------------------------------------------------------------------
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -162,6 +244,9 @@ class AuthMiddleware:
             await send(message)
 
         user, password = self.creds()
+        if self.soft:
+            await self._soft(scope, receive, send_with_headers, user, password)
+            return
         if not password or scope.get("path") in EXEMPT_PATHS:
             await self.app(scope, receive, send_with_headers)
             return
@@ -182,6 +267,31 @@ class AuthMiddleware:
             self._fail(who)
         await self._respond(send_with_headers, 401, b"Authentication required.",
                             [(b"www-authenticate", b'Basic realm="Vektor Gauss", charset="UTF-8"')])
+
+    async def _soft(self, scope, receive, send, user: str, password: str) -> None:
+        scope["vg_auth"] = self
+        headers = scope.get("headers", [])
+        admin = False
+        if password:
+            who = (scope.get("client") or ("unknown", 0))[0]
+            header = next((v.decode("latin-1") for k, v in headers if k == b"authorization"), None)
+            if header is not None:                                     # a script: wrong Basic credentials are refused, as before
+                if self._locked(who) or (self._global_limit_hit() and not check_credentials(header, user, password)):
+                    await self._respond(send, 429, b"Too many failed attempts. Try again later.", [(b"retry-after", b"600")])
+                    return
+                if not check_credentials(header, user, password):
+                    self._fail(who)
+                    await self._respond(send, 401, b"Authentication required.",
+                                        [(b"www-authenticate", b'Basic realm="Vektor Gauss", charset="UTF-8"')])
+                    return
+                admin = True
+            else:
+                admin = verify_session(_cookie_value(headers, SESSION_COOKIE), user, self._key(), self.wall())
+        token = IS_ADMIN.set(admin)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            IS_ADMIN.reset(token)
 
     @staticmethod
     async def _respond(send, status: int, body: bytes, extra: list) -> None:

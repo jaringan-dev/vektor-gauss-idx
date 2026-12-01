@@ -30,6 +30,7 @@ from ..db import connect
 from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, upcoming as upcomingmod, watchlist as watchlistmod
 from . import balance as balancemod, chartapi, inventory as inventorymod, lbreprogress, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
+from . import auth
 from .auth import AuthMiddleware
 from . import status as gate
 from . import pattern as patternmod
@@ -74,7 +75,9 @@ class _Static(StaticFiles):
 
 
 _TEMPLATES.env.globals["static_url"] = static_url
-_TEMPLATES.env.globals["public_mode"] = lambda: CONFIG.web_public
+_TEMPLATES.env.globals["public_mode"] = lambda: _is_public()
+_TEMPLATES.env.globals["login_enabled"] = lambda: bool(CONFIG.web_password) and not CONFIG.web_public
+_TEMPLATES.env.globals["is_admin"] = lambda: bool(CONFIG.web_password) and not _is_public()
 from .. import hsc as _hsc  # noqa: E402
 
 _TEMPLATES.env.globals["hsc_info"] = _hsc.info   # the HSC risk badge next to every ticker link (cached official list)
@@ -166,25 +169,34 @@ def _strip_ctx() -> dict:
                 "error": f"{type(exc).__name__}: {exc}"}
 
 
+def _is_public() -> bool:
+    """True when THIS request is the public visitor: the server is forced public (VG_WEB_PUBLIC=1), or a password is set and the request
+    carries no valid login. With no password (local use only) everything is visible. Outside a request (the cache warm-up thread) there
+    is no login, so a server with a password warms the public view."""
+    if CONFIG.web_public:
+        return True
+    return bool(CONFIG.web_password) and not auth.IS_ADMIN.get()
+
+
 def _render(name: str, ctx: dict, status_code: int = 200) -> HTMLResponse:
     """Render a page inside the shell. Renders manually + wraps in HTMLResponse: avoids depending on
     the TemplateResponse positional signature, which changed across Starlette versions."""
-    ctx["nav_groups"] = _NAV if not CONFIG.web_public else [
+    ctx["nav_groups"] = _NAV if not _is_public() else [
         {**g, "items": [i for i in g["items"] if i["href"] not in _PRIVATE_PATHS]} for g in _NAV]
-    ctx["top_nav"] = [t for t in _top_nav(ctx) if not (CONFIG.web_public and t["href"] in _PRIVATE_PATHS)]
+    ctx["top_nav"] = [t for t in _top_nav(ctx) if not (_is_public() and t["href"] in _PRIVATE_PATHS)]
     ctx["strip"] = _strip_ctx()
     ctx["glossary_json"] = _GLOSSARY_JSON
     return HTMLResponse(_TEMPLATES.get_template(name).render(ctx), status_code=status_code)
 
 def _holdings() -> tuple[str, ...]:
     """The owner's positions; never shown in public mode (VG_WEB_PUBLIC=1)."""
-    return () if CONFIG.web_public else tuple(CONFIG.holdings)
+    return () if _is_public() else tuple(CONFIG.holdings)
 
 
 def _watchlist() -> list[str]:
     """The user's own watchlist. A failed read is an empty list here (the /today panel reports it); it never breaks the page it decorates.
     Public mode shows no personal list."""
-    if CONFIG.web_public:
+    if _is_public():
         return []
     try:
         return watchlistmod.load()
@@ -250,12 +262,13 @@ _PRIVATE_PATHS = frozenset({"/health", "/system", "/research", "/coverage", "/co
 
 @app.middleware("http")
 async def _hide_private_pages(request: Request, call_next):
-    if CONFIG.web_public and request.url.path.rstrip("/") in _PRIVATE_PATHS:
+    if _is_public() and request.url.path.rstrip("/") in _PRIVATE_PATHS:
         return PlainTextResponse("Not found.", status_code=404)
     return await call_next(request)
 
 
-app.add_middleware(AuthMiddleware, creds=lambda: (CONFIG.web_user, "" if CONFIG.web_public else CONFIG.web_password))
+app.add_middleware(AuthMiddleware, creds=lambda: (CONFIG.web_user, "" if CONFIG.web_public else CONFIG.web_password),
+                   soft=True, secret=lambda: CONFIG.web_secret)
 app.mount("/static", _Static(directory=str(_STATIC_DIR)), name="static")
 app.include_router(chartapi.router)             # /api/chart/... JSON for the interactive charts (chartapi.py)
 
@@ -421,7 +434,7 @@ def today(request: Request, fresh: bool = False) -> HTMLResponse:
                  "wl": set(), "wl_list": [], "wl_error": None, "wl_msgs": watchlistmod.messages(dict(request.query_params)),
                  "held": set(_holdings())}
     try:
-        ctx["wl_list"] = _watchlist() if CONFIG.web_public else watchlistmod.load()
+        ctx["wl_list"] = _watchlist() if _is_public() else watchlistmod.load()
     except Exception as exc:  # noqa: BLE001 — the rest of the page still works; the panel says why the list is missing
         ctx["wl_error"] = f"{type(exc).__name__}: {exc}"
     ctx["wl"] = set(ctx["wl_list"])
@@ -463,7 +476,7 @@ def _same_origin(request: Request) -> bool:
 
 @app.post("/watchlist/add")
 async def watchlist_add(request: Request):
-    if CONFIG.web_public:
+    if _is_public():
         return PlainTextResponse("The public dashboard is read-only.", status_code=403)
     if not _same_origin(request):
         return PlainTextResponse("Refused: this form was not sent from the dashboard.", status_code=403)
@@ -478,7 +491,7 @@ async def watchlist_add(request: Request):
 
 @app.post("/watchlist/remove")
 async def watchlist_remove(request: Request):
-    if CONFIG.web_public:
+    if _is_public():
         return PlainTextResponse("The public dashboard is read-only.", status_code=403)
     if not _same_origin(request):
         return PlainTextResponse("Refused: this form was not sent from the dashboard.", status_code=403)
@@ -489,6 +502,70 @@ async def watchlist_remove(request: Request):
     except Exception:  # noqa: BLE001
         return RedirectResponse(watchlistmod.redirect_url(nxt, error=True), status_code=303)
     return RedirectResponse(watchlistmod.redirect_url(nxt, removed=removed), status_code=303)
+
+
+# ---- login (the superadmin sees every page; everyone else is the public visitor) -----------------------------------------------------
+
+_NEXT_OK = re.compile(r"/[A-Za-z0-9_\-./?=&%,]*")
+
+
+def _login_next(value: str | None) -> str:
+    """Where to go after signing in: a path on this site only (never `//host`, a scheme, or a backslash)."""
+    v = value or "/"
+    return v if _NEXT_OK.fullmatch(v) and not v.startswith("//") and not v.startswith("/login") else "/"
+
+
+def _login_page(nxt: str, error: str | None = None, status_code: int = 200) -> HTMLResponse:
+    return _render("login.html", {"active_page": "login", "next": nxt, "error": error}, status_code=status_code)
+
+
+def _login_available() -> bool:
+    return bool(CONFIG.web_password) and not CONFIG.web_public
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_form(next: str = "/") -> HTMLResponse:  # noqa: A002 — `next` is the public query-string name
+    if not _login_available():
+        return PlainTextResponse("Not found.", status_code=404)
+    nxt = _login_next(next)
+    if auth.IS_ADMIN.get():
+        return RedirectResponse(nxt, status_code=303)
+    return _login_page(nxt)
+
+
+@app.post("/login")
+async def login_submit(request: Request):
+    if not _login_available():
+        return PlainTextResponse("Not found.", status_code=404)
+    if not _same_origin(request):
+        return PlainTextResponse("Refused: this form was not sent from the dashboard.", status_code=403)
+    form = await _form(request)
+    nxt = _login_next(form.get("next"))
+    mw = request.scope.get("vg_auth")
+    who = (request.client.host if request.client else "unknown")
+    if mw is not None and mw.locked(who):
+        return PlainTextResponse("Too many failed attempts. Try again later.", status_code=429, headers={"Retry-After": "600"})
+    if not auth.check_login(form.get("username", ""), form.get("password", ""), CONFIG.web_user, CONFIG.web_password):
+        if mw is not None:
+            mw.failed(who)
+        return _login_page(nxt, "Wrong username or password.", status_code=401)
+    if mw is not None:
+        mw.succeeded(who)
+    resp = RedirectResponse(nxt, status_code=303)
+    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    resp.set_cookie(auth.SESSION_COOKIE, mw.session_cookie(CONFIG.web_user) if mw is not None else "", max_age=auth.SESSION_TTL,
+                    httponly=True, secure=secure, samesite="lax", path="/")
+    return resp
+
+
+@app.post("/logout")
+async def logout(request: Request):
+    if not _same_origin(request):
+        return PlainTextResponse("Refused: this form was not sent from the dashboard.", status_code=403)
+    resp = RedirectResponse("/", status_code=303)
+    resp.delete_cookie(auth.SESSION_COOKIE, path="/")
+    return resp
+
 
 
 @app.get("/track-record", response_class=HTMLResponse)

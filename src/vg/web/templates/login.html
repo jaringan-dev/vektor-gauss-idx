@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block subtitle %}Sign in{% endblock %}
+
+{% block content %}
+  <div class="panel" style="max-width:26rem">
+    <h2>Superadmin sign-in</h2>
+    <p class="note">The public pages need no account. Signing in adds the system, research and coverage pages, your holdings and your watchlist.</p>
+    {% if error %}<p class="note" role="alert"><b>{{ error }}</b></p>{% endif %}
+    <form method="post" action="/login" style="display:grid;gap:12px">
+      <input type="hidden" name="next" value="{{ next }}">
+      <div style="display:grid;gap:4px">
+        <label for="login-user">Username</label>
+        <input id="login-user" name="username" type="text" autocomplete="username" required autocapitalize="none" spellcheck="false" style="min-height:44px">
+      </div>
+      <div style="display:grid;gap:4px">
+        <label for="login-pass">Password</label>
+        <input id="login-pass" name="password" type="password" autocomplete="current-password" required style="min-height:44px">
+      </div>
+      <button type="submit" style="min-height:44px">Sign in</button>
+    </form>
+  </div>
+{% endblock %}

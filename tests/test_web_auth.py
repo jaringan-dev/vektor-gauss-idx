@@ -117,7 +117,9 @@ def test_the_real_app_is_wired_and_enforces_when_a_password_is_configured(monkey
     monkeypatch.setattr(webapp.CONFIG, "web_password", PW, raising=False)
     monkeypatch.setattr(webapp.CONFIG, "web_user", "vg", raising=False)
     c = TestClient(webapp.app)
-    assert c.get("/guide").status_code == 401
+    assert c.get("/guide").status_code == 200                      # the public site needs no login ...
+    assert c.get("/system").status_code == 404                     # ... but the superadmin pages answer 404 without one
+    assert c.get("/guide", headers=_basic(password="wrong")).status_code == 401
     assert c.get("/healthz").status_code == 200
     assert c.get("/guide", headers=_basic()).status_code == 200
 

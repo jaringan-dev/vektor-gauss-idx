@@ -578,6 +578,7 @@ def test_the_pages_without_a_top_bar_context_still_render():
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(Path(webapp.__file__).parent / "templates")),
                              autoescape=jinja2.select_autoescape(["html"]))
     glossary.install(env)
+    env.globals.update(is_admin=lambda: False, login_enabled=lambda: False)
     out = env.get_template("screener.html").render(active_page="screener", error=None, session_date=None, rows=[])
     assert "<header class=\"topnav\">" not in out and "<body>" in out
 

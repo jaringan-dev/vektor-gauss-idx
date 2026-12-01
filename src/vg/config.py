@@ -40,7 +40,7 @@ DEFAULT_UA = (
 DEFAULT_RADAR_TAGS = ("FLOAT-ASING-PADAT", "TIKET-BESAR-AKUM", "BROKER-ASING-AKUM", "BANDAR-CANDIDATE")
 
 # Settings whose values must never appear in an error message.
-_SECRETS = frozenset({"feed_api_key", "telegram_bot_token", "web_password"})
+_SECRETS = frozenset({"feed_api_key", "telegram_bot_token", "web_password", "web_secret"})
 
 # pydantic-settings would otherwise try to JSON-decode a tuple from the environment ("BBRI,ANTM" is not JSON).
 _Csv = Annotated[tuple[str, ...], NoDecode]
@@ -151,6 +151,8 @@ class Settings(BaseSettings):
     # --- dashboard access (web/auth.py). Empty password = loopback-only; required to listen elsewhere. ---
     web_user: str = "vg"
     web_password: str = Field("", repr=False)
+    # Key the login cookie is signed with. Empty = the password is used, so changing the password also ends every login.
+    web_secret: str = Field("", repr=False)
     # Public read-only mode (VG_WEB_PUBLIC=1): no login, holdings and the personal watchlist are hidden, and nothing can be changed.
     web_public: bool = False
 
