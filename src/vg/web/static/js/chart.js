@@ -75,6 +75,14 @@
     });
     return out;
   }
+  function lastOnOrBefore(days, t) {                                     // the newest "YYYY-MM-DD" in the sorted `days` that is <= t, or null when t is before all of them
+    var lo = 0, hi = days.length - 1, found = null;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (days[mid] <= t) { found = days[mid]; lo = mid + 1; } else hi = mid - 1;
+    }
+    return found;
+  }
   function ok(body, name) { return body && body.ok && body.series && body.series[name] && body.series[name].length; }
 
   function press(seg, label) {
@@ -146,7 +154,7 @@
       });
     } catch (e) { /* a malformed level list only costs the lines */ }
 
-    var maps = { bpi: {}, bpiAvg: {}, ret: {}, retAvg: {}, retRange: {}, flow: {}, pat: {}, cum: {}, vol: {}, tx: {} };
+    var maps = { bpi: {}, bpiAvg: {}, ret: {}, retAvg: {}, retRange: {}, flow: {}, pat: {}, cum: {}, vol: {}, tx: {}, txDays: [] };
     d.candles.series.volume.forEach(function (r) { maps.vol[r.time] = r.value; });
     var pane = 1, stretch = [6], cum = null;
     if (hasBpi) {
@@ -240,6 +248,8 @@
         var codes = Object.keys(txPool).map(function (c) { var t = 0; idx.forEach(function (i) { t += txPool[c][i] || 0; }); return [c, t]; })
           .filter(function (e) { return e[1] > 0; }).sort(function (a, b) { return b[1] - a[1] || (a[0] < b[0] ? -1 : 1); }).slice(0, 3).map(function (e) { return e[0]; });
         maps.tx = {};
+        maps.txDays = [];                                                // the days on screen that have a complete table, oldest first (the legend falls back to them)
+        idx.forEach(function (i) { if (txRows[i].foreign !== null && txRows[i].foreign !== undefined) maps.txDays.push(txRows[i].time); });
         txLines.forEach(function (ln) {
           var run = 0, out = [];
           idx.forEach(function (i) {
@@ -274,7 +284,8 @@
       }
       if (maps.flow[t] !== undefined) line += "  Net foreign " + money(maps.flow[t]);
       if (maps.cum[t] !== undefined) line += "  Total on screen " + money(maps.cum[t]);
-      if (maps.tx[t] !== undefined) line += "  Brokers (running net from the left edge) " + txLines.map(function (ln) { return ln.label + " " + (maps.tx[t][ln.key] === undefined ? "n/a" : money(maps.tx[t][ln.key])); }).join(" · ");
+      var tx = lastOnOrBefore(maps.txDays, t);                           // a day without a complete broker table (or newer than the last one): show the last day that has one, and say which
+      if (tx !== null && maps.tx[tx] !== undefined) line += "  Brokers (running net from the left edge" + (tx !== t ? ", as of " + tx : "") + ") " + txLines.map(function (ln) { return ln.label + " " + (maps.tx[tx][ln.key] === undefined ? "n/a" : money(maps.tx[tx][ln.key])); }).join(" · ");
       if (maps.pat[t] !== undefined) line += "  Patterns " + maps.pat[t];
       ctx.legend.textContent = line;
     }

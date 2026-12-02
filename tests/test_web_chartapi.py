@@ -471,4 +471,6 @@ def test_chart_js_adds_the_broker_groups_up_from_the_left_edge_of_the_range_on_s
     assert '"txchart"' in js and "function updateTx()" in js and "updateCum(); updateTx(); showNewest();" in js
     assert "txchart: hasTx" in js and "txPool" in js and "run += v;" in js                     # sums start at zero at the first visible day
     assert "slice(0, 3)" in js and "{ time: x.time }" in js                                      # Sultan = top 3 of the pool; a gap is a time-only point
+    assert "function lastOnOrBefore(days, t)" in js and "maps.txDays" in js                      # the legend falls back to the last day with a complete broker table...
+    assert '", as of " + tx' in js and "tx !== null && maps.tx[tx] !== undefined" in js           # ...says which day it is, and shows nothing before the first one
     assert "innerHTML" not in js and "eval(" not in js
