@@ -16,7 +16,13 @@
   {% if not v.zombie_defined %}<p class="note"><b>Zombi is not drawn:</b> the list of houses that trade for their own account has not been set yet, and no code is guessed.</p>{% endif %}
   <p class="note"><b>Sultan</b> is the three houses with the largest net buying of {{ v.ticker }} over this period, picked afterwards from this stock's own data. A line chosen because it ended high always ends high:
     it shows who accumulated, not what comes next. <b>Not tested</b>: nothing here claims that any line leads the price. Descriptive only.</p>
+  {#- On /stock the same lines are also a pane under the candles (chart.js, data-src-txchart). When that pane is drawn it hides this chart (data-lwc-part) and shows the note next to it. -#}
+  <p class="note" data-lwc-note="txchart" hidden><b>The lines are in the chart of the candles above</b>, in the pane under them, on the same time axis. They start from zero at the left edge of the days
+    on screen, so each range button (1M to All) gives its own baseline, and only days with a complete broker table count (a missing day is a gap). Sultan is ranked inside the range on screen, among
+    the eight biggest accumulators of the stored period. The table below is for the period named in this card.</p>
+  <div data-lwc-part="txchart">
   {{ chart_lwc('inventory', none, v.chart, v.chart_m, 'Line chart: running net of the foreign, retail and institution brokers of ' ~ v.ticker ~ ', plus the Sultan overlay, ' ~ v.first ~ ' to ' ~ v.last ~ ', with the closing price underneath. The table below lists the same figures.', none, none, none, v.lwc) }}
+  </div>
   <table class="cards" role="table" aria-label="Net by broker group for {{ v.ticker }}">
     <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" style="text-align:left">Group</th><th scope="col" role="columnheader">Net over the period</th>
       <th scope="col" role="columnheader" title="The group's net as a share of everything bought in the period's complete sessions">Share of traded value</th></tr></thead>

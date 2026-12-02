@@ -16,6 +16,8 @@ from vg.web import charts, txchart
 
 from .test_web_ios_ui import client  # noqa: F401 — the shared page-test fixture
 
+_REAL_LOAD = txchart.load       # conftest replaces txchart.load in every test (no database); the real function is kept from import time
+
 START = date(2026, 6, 1)
 DAYS = [START + timedelta(days=i) for i in range(10)]
 
@@ -148,3 +150,70 @@ def test_a_database_failure_is_an_error_panel_not_a_500(client, monkeypatch):  #
     monkeypatch.setattr(txchart, "load", boom)
     r = client.get("/transaction-chart?ticker=BBCA")
     assert r.status_code == 200 and "db down" in r.text
+
+
+# ---- the pane under the candles: DAILY nets, the browser adds them up from the left edge of the range on screen ----------------------------------
+
+def test_daily_nets_are_per_day_not_running_and_a_gap_day_adds_nothing():
+    d = txchart.daily_nets(DAYS, set(DAYS) - {DAYS[4]}, _rows())
+    assert d["groups"]["foreign"][:3] == [100, 100, 100] and d["groups"]["retail"][0] == -60 and d["groups"]["institution"][0] == -40
+    assert d["present"][4] is False and d["groups"]["foreign"][4] == 0 and d["traded"] == 900
+    for i in range(len(DAYS)):
+        assert sum(d["groups"][k][i] for k in d["groups"]) == 0
+
+
+def test_the_pane_series_sends_daily_rows_with_null_for_a_gap_and_the_biggest_accumulators_as_the_sultan_pool():
+    rows = []
+    for d in DAYS:
+        rows += _day_rows(d, {f"B{i}": 10 * (i + 1) for i in range(10)}, {"YP": 550})
+    p = txchart.pane_series(_raw(complete=DAYS[:4] + DAYS[5:], rows=rows))
+    assert [r["time"] for r in p["rows"]] == [d.isoformat() for d in DAYS]
+    assert p["rows"][4]["foreign"] is None and p["rows"][4]["institution"] is None and p["rows"][3]["institution"] == 550
+    assert p["rows"][0]["retail"] == -550 and "zombie" not in p["rows"][0] and p["zombie_defined"] is False
+    assert len(p["sultan_pool"]) == txchart.SULTAN_POOL == 8 and "B9" in p["sultan_pool"] and "B0" not in p["sultan_pool"]
+    assert p["sultan_pool"]["B9"][4] == 0                              # a gap day is 0 for a house, never a made-up number
+    z = txchart.pane_series(_raw(), {"YP"})
+    assert z["zombie_defined"] and z["rows"][0]["zombie"] == -60 and z["rows"][0]["retail"] == 0
+    assert "YP" not in z["sultan_pool"]
+    assert txchart.pane_series(_raw(complete=DAYS[:4])) is None        # fewer than 5 complete days: nothing to draw
+
+
+class _Cur:
+    def __init__(self, results):
+        self.results, self.sqls = list(results), []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def execute(self, sql, params=()):
+        self.sqls.append((sql, params))
+
+    def fetchall(self):
+        return self.results.pop(0)
+
+
+class _Conn:
+    def __init__(self, cur):
+        self.cur = cur
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def cursor(self):
+        return self.cur
+
+
+def test_the_coverage_rule_can_be_skipped_so_the_pane_shows_gaps_instead_of_nothing(monkeypatch):
+    period = [(d,) for d in DAYS[:5]]
+    for gate, expect in ((True, []), (False, [DAYS[0]])):
+        cur = _Cur([period, [(DAYS[0],)], [(DAYS[0], "AK", "F", 1, 1, 0, 0)], [(DAYS[0], 1000.0)]])      # 1 of 5 days complete: under 80%
+        monkeypatch.setattr("vg.db.connect", lambda cur=cur: _Conn(cur))
+        out = _REAL_LOAD("BBCA", "ALL", gate=gate)
+        assert out["complete"] == expect and len(out["period"]) == 5
+        assert all(s.lstrip().upper().startswith("SELECT") for s, _p in cur.sqls)

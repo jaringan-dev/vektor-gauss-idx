@@ -79,7 +79,7 @@ def _no_live_txchart(monkeypatch):
     except ImportError:                       # an install without the web extra: no pages to test
         yield
         return
-    monkeypatch.setattr(txchart, "load", lambda ticker, rng: {"period": [], "complete": [], "rows": [], "closes": {}})
+    monkeypatch.setattr(txchart, "load", lambda ticker, rng, gate=True: {"period": [], "complete": [], "rows": [], "closes": {}})
     yield
 
 

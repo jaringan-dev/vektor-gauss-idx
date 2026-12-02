@@ -65,8 +65,9 @@ def _f(v) -> float:
     return 0.0 if v is None else float(v)
 
 
-def load(ticker: str, rng: str) -> dict:
-    """Every period day with broker data, the days whose table is complete, their rows, and the close of each period day."""
+def load(ticker: str, rng: str, gate: bool = True) -> dict:
+    """Every period day with broker data, the days whose table is complete, their rows, and the close of each period day.
+    `gate=False` skips the COVERAGE_MIN rule: the candle-chart pane shows the days that are not complete as gaps instead of showing nothing."""
     from ..db import connect
 
     n = dict(RANGES)[rng]
@@ -82,7 +83,7 @@ def load(ticker: str, rng: str) -> dict:
                         f"HAVING sum(buy_val) > 0 AND abs(sum(buy_val) - sum(sell_val)) <= {COMPLETE_TOLERANCE} * sum(buy_val) "
                         "ORDER BY session_date", (ticker, period))
             complete = [r[0] for r in cur.fetchall()]
-        if complete and len(complete) < COVERAGE_MIN * len(period):
+        if gate and complete and len(complete) < COVERAGE_MIN * len(period):
             complete = []                                         # a few quiet days must not stand for the period
         rows: list[tuple] = []
         closes: dict = {}
@@ -114,9 +115,9 @@ def sultans(per_code: dict[str, list[float]], proprietary: frozenset[str] | set[
     return [c for c in sorted((c for c, t in total.items() if t > 0), key=lambda c: (-total[c], c))[:top]]
 
 
-def build_series(days: list[date], complete: set[date], rows: list[tuple], proprietary: frozenset[str] | set[str] = PROPRIETARY_BROKERS) -> dict:
-    """{"groups": {key: running net per day}, "sultan": running net per day, "sultan_codes": [...], "per_code": {code: total net}, "traded": value}.
-    `days` is the whole period; rows of days outside `complete` are ignored."""
+def daily_nets(days: list[date], complete: set[date], rows: list[tuple], proprietary: frozenset[str] | set[str] = PROPRIETARY_BROKERS) -> dict:
+    """{"present": [bool per day], "per_code": {code: net per day}, "groups": {key: net per day}, "traded": value}: the DAILY net (rupiah bought minus
+    sold), not yet running. `days` is the whole period; rows of days outside `complete` are ignored (their nets stay 0 and `present` is False)."""
     index = {d: i for i, d in enumerate(days)}
     present = [d in complete for d in days]
     per_code: dict[str, list[float]] = {}
@@ -127,15 +128,46 @@ def build_series(days: list[date], complete: set[date], rows: list[tuple], propr
             continue
         per_code.setdefault(code, [0.0] * len(days))[i] += _f(bval) - _f(sval)
         traded += _f(bval)
-    daily = {key: [0.0] * len(days) for key, *_r in GROUPS}
+    groups = {key: [0.0] * len(days) for key, *_r in GROUPS}
     for code, nets in per_code.items():
-        g = daily[category(code, proprietary)]
+        g = groups[category(code, proprietary)]
         for i, v in enumerate(nets):
             g[i] += v
+    return {"present": present, "per_code": per_code, "groups": groups, "traded": traded}
+
+
+def build_series(days: list[date], complete: set[date], rows: list[tuple], proprietary: frozenset[str] | set[str] = PROPRIETARY_BROKERS) -> dict:
+    """{"groups": {key: running net per day}, "sultan": running net per day, "sultan_codes": [...], "per_code": {code: total net}, "traded": value}.
+    `days` is the whole period; rows of days outside `complete` are ignored."""
+    d = daily_nets(days, complete, rows, proprietary)
+    per_code, present = d["per_code"], d["present"]
     picks = sultans(per_code, proprietary)
     sultan_daily = [sum(per_code[c][i] for c in picks) for i in range(len(days))]
-    return {"groups": {k: cumulate(v, present) for k, v in daily.items()}, "sultan": cumulate(sultan_daily, present),
-            "sultan_codes": picks, "per_code": {c: sum(v) for c, v in per_code.items()}, "traded": traded}
+    return {"groups": {k: cumulate(v, present) for k, v in d["groups"].items()}, "sultan": cumulate(sultan_daily, present),
+            "sultan_codes": picks, "per_code": {c: sum(v) for c, v in per_code.items()}, "traded": d["traded"]}
+
+
+SULTAN_POOL = 8        # the pane ranks the Sultan houses inside the visible window, among this many biggest accumulators of the stored period
+
+
+def pane_series(raw: dict, proprietary: frozenset[str] | set[str] | None = None) -> dict | None:
+    """What the candle-chart pane draws, DAILY (the browser adds it up from the first visible day, so the baseline follows the range buttons):
+    {"rows": [{"time", "foreign", "retail", "institution", ("zombie")}], "sultan_pool": {code: [net per day]}, "zombie_defined": bool}.
+    A day without a complete table has None for every group and 0 for every house (a gap, not a zero day). None with fewer than 5 complete days."""
+    prop = PROPRIETARY_BROKERS if proprietary is None else proprietary
+    period, complete = raw.get("period") or [], raw.get("complete") or []
+    if len(complete) < 5:
+        return None
+    d = daily_nets(list(period), set(complete), raw.get("rows") or [], prop)
+    keys = [k for k, *_r in GROUPS if k != "zombie" or prop]
+    rows = []
+    for i, day in enumerate(period):
+        row = {"time": day.isoformat()}
+        for k in keys:
+            row[k] = d["groups"][k][i] if d["present"][i] else None
+        rows.append(row)
+    pool = {c: d["per_code"][c] for c in sultans(d["per_code"], prop, SULTAN_POOL)}
+    return {"rows": rows, "sultan_pool": pool, "zombie_defined": bool(prop)}
 
 
 def _last(vals: list[float | None]) -> float:

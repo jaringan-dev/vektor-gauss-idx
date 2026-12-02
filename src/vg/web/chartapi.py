@@ -1,6 +1,6 @@
 """JSON series for the interactive charts (TradingView Lightweight Charts, `static/js/chart.js`). Stored rows only, no feed call.
 
-`GET /api/chart/{kind}/{ticker}` (kind: candles, bpi, flow, retail, patterns) answers `{"ok": true, "series": {...}, ...}` in the library's own
+`GET /api/chart/{kind}/{ticker}` (kind: candles, bpi, flow, retail, txchart, patterns) answers `{"ok": true, "series": {...}, ...}` in the library's own
 format; candles takes `?interval=1d|1w|15m|1h`. The page keeps the server-built SVG as the fallback (no JavaScript, library failed to load, this route failed), so this route follows
 the contract of `/api/running-trade/tape`: it never answers 500; every failure is HTTP 200 with `{"ok": false, "error": ...}` and the page
 simply keeps the picture it already has. Colours are not sent: the client reads them from the theme.
@@ -38,7 +38,7 @@ INTRADAY = {"15m": 15, "1h": 60}          # bucket length in minutes
 INTRADAY_SESSIONS = 20                    # how many of the newest sessions with open/close an intraday chart carries
 MINUTE_FROM, MINUTE_TO = 9 * 60, 16 * 60  # regular session, minutes since 00:00 exchange time (the closing auction trades at 16:00)
 SHARES_PER_LOT = 100
-KINDS = ("candles", "bpi", "flow", "retail", "patterns")
+KINDS = ("candles", "bpi", "flow", "retail", "txchart", "patterns")
 _CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=512)    # daily bars change once a day, after the EOD
 
 
@@ -167,6 +167,19 @@ def retail_payload(raw: dict, ticker: str) -> dict:
     return {"ok": True, "kind": "retail", "ticker": ticker, "interval": "1d", "asof": pts[-1]["time"], "series": {"retail": pts}}
 
 
+def txchart_payload(raw: dict, ticker: str) -> dict:
+    """Pure. The running net of the broker groups, sent DAILY (`txchart.pane_series`): the browser adds it up from the first day of the range on
+    screen, so the lines start from zero at the left edge whichever range button is pressed. `null` is a day without a complete broker table (a gap).
+    `sultan_pool` is the net per day of the biggest accumulators of the stored period; the browser ranks the Sultan houses inside the visible range."""
+    from . import txchart
+
+    p = txchart.pane_series(raw)
+    if not p:
+        return {"ok": False, "error": "no_data", "kind": "txchart", "ticker": ticker, "interval": "1d", "series": {}}
+    return {"ok": True, "kind": "txchart", "ticker": ticker, "interval": "1d", "asof": p["rows"][-1]["time"], "series": {"txchart": p["rows"]},
+            "sultan_pool": p["sultan_pool"], "zombie_defined": p["zombie_defined"]}
+
+
 def patterns_payload(rows: list[tuple], ticker: str) -> dict:
     """Pure. rows = (session_date, number of pattern flags that day): the grey strip under the SVG candles."""
     by_day = {r[0]: int(r[1]) for r in rows if r[1]}
@@ -248,6 +261,13 @@ def load_retail(ticker: str) -> dict:
         return {"chart_flow": flow, "chart_brokers": {"flows": flows, "levels": cur.fetchall()}}
 
 
+def load_txchart(ticker: str) -> dict:
+    """Every stored broker day of one ticker (`txchart.load`, whole history, no coverage rule: a day that is not complete is a gap on the chart)."""
+    from . import txchart
+
+    return txchart.load(ticker, "ALL", gate=False)
+
+
 def load_patterns(ticker: str) -> list[tuple]:
     from ..db import connect
 
@@ -275,6 +295,8 @@ def build(kind: str, ticker: str, interval: str) -> dict:
         return flow_payload(load_flow(ticker), ticker)
     if kind == "retail":
         return retail_payload(load_retail(ticker), ticker)
+    if kind == "txchart":
+        return txchart_payload(load_txchart(ticker), ticker)
     return patterns_payload(load_patterns(ticker), ticker)
 
 

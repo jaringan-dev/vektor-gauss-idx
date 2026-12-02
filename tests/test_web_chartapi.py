@@ -3,7 +3,7 @@
 import hashlib
 import json
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -412,3 +412,63 @@ def test_chart_js_offers_intraday_only_when_the_daily_answer_says_it_exists_and_
     assert "timeVisible: true, secondsVisible: false" in js and 'typeof t === "number"' in js and "toISOString().slice(0, 16)" in js
     assert 'ctx.builtInterval === ctx.interval' in js                                  # a zoom of one interval is never applied to another
     assert "b.disabled = intra" in js                                                  # the 1M..All ranges are for daily/weekly bars
+
+
+# ---- the transaction chart pane under the candles --------------------------------------------------------------------------------------------
+
+def _txraw():
+    from vg.web import txchart as tx
+
+    days = [date(2026, 6, 1) + timedelta(days=i) for i in range(8)]
+    rows = [(d, c, "D", b, s, 0, 0) for d in days for c, b, s in (("AK", 100, 0), ("YP", 0, 60), ("CC", 0, 40))]
+    return {"period": days, "complete": days, "rows": rows, "closes": {}}, tx
+
+
+def test_txchart_payload_is_daily_with_a_sultan_pool_and_no_data_is_an_error():
+    raw, _tx = _txraw()
+    body = chartapi.txchart_payload(raw, "BBCA")
+    pts = body["series"]["txchart"]
+    assert body["ok"] is True and body["kind"] == "txchart" and body["asof"] == pts[-1]["time"] == "2026-06-08"
+    assert pts[0] == {"time": "2026-06-01", "foreign": 100, "retail": -60, "institution": -40}      # the day's net, not a running sum
+    assert body["sultan_pool"] == {"AK": [100.0] * 8} and body["zombie_defined"] is False
+    assert chartapi.txchart_payload({"period": [], "complete": [], "rows": []}, "BBCA")["error"] == "no_data"
+
+
+def test_the_txchart_route_answers_http_200_loads_once_and_a_failure_is_unavailable(client, monkeypatch):  # noqa: F811
+    chartapi._CACHE.clear()
+    raw, _tx = _txraw()
+    calls = []
+    monkeypatch.setattr(chartapi, "load_txchart", lambda t: calls.append(t) or raw)
+    r1 = client.get("/api/chart/txchart/BBCA")
+    assert r1.status_code == 200 and r1.json()["ok"] is True and r1.json()["kind"] == "txchart"
+    client.get("/api/chart/txchart/BBCA")
+    assert calls == ["BBCA"]
+    assert client.get("/api/chart/txchart/BBCA?interval=1w").json()["error"] == "bad_params"
+    chartapi._CACHE.clear()
+    monkeypatch.setattr(chartapi, "load_txchart", lambda t: (_ for _ in ()).throw(RuntimeError("db down")))
+    r = client.get("/api/chart/txchart/BBCA")
+    assert r.status_code == 200 and r.json()["error"] == "unavailable" and r.json()["kind"] == "txchart"
+
+
+def test_the_stock_page_points_the_chart_at_the_txchart_pane_only_when_the_panel_has_a_chart(client, monkeypatch):  # noqa: F811
+    webapp._STOCK_CACHE.clear()
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()))
+    t = client.get("/stock/BBCA").text
+    assert "data-src-txchart" not in re.search(r'<div class="lwc"[^>]*>', t).group(0)           # no broker table: no panel chart, so no pane
+    raw, tx = _txraw()
+    monkeypatch.setattr(tx, "load", lambda ticker, rng: raw)
+    webapp._STOCK_CACHE.clear()
+    webapp._ANALYSIS_CACHE.clear()
+    t = client.get("/stock/BBCA").text
+    box = re.search(r'<div class="lwc"[^>]*>', t).group(0)
+    assert 'data-src-txchart="/api/chart/txchart/BBCA"' in box
+    assert 'data-lwc-part="txchart"' in t and "hidden" in re.search(r'<p class="note" data-lwc-note="txchart"[^>]*>', t).group(0)
+    assert 'data-lwc="inventory"' in t.split('data-lwc-part="txchart"')[1].split("</div>")[0] or "<svg" in t.split('data-lwc-part="txchart"')[1]   # the panel's own chart stays as the fallback
+
+
+def test_chart_js_adds_the_broker_groups_up_from_the_left_edge_of_the_range_on_screen():
+    js = (STATIC / "js" / "chart.js").read_text(encoding="utf-8")
+    assert '"txchart"' in js and "function updateTx()" in js and "updateCum(); updateTx(); showNewest();" in js
+    assert "txchart: hasTx" in js and "txPool" in js and "run += v;" in js                     # sums start at zero at the first visible day
+    assert "slice(0, 3)" in js and "{ time: x.time }" in js                                      # Sultan = top 3 of the pool; a gap is a time-only point
+    assert "innerHTML" not in js and "eval(" not in js

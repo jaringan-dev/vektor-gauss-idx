@@ -129,7 +129,8 @@
     }
     var daily = ctx.interval === "1d";
     var hasBpi = daily && ok(d.bpi, "bpi"), hasFlow = daily && ok(d.flow, "flow"), hasRet = daily && ok(d.retail, "retail"), hasPat = daily && ok(d.patterns, "patterns");
-    var panesN = 1 + (hasBpi ? 1 : 0) + (hasRet ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);
+    var hasTx = daily && ok(d.txchart, "txchart");
+    var panesN = 1 + (hasBpi ? 1 : 0) + (hasRet ? 1 : 0) + (hasTx ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);
     host.style.height = Math.round((330 + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
 
     var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p, intra)));
@@ -145,7 +146,7 @@
       });
     } catch (e) { /* a malformed level list only costs the lines */ }
 
-    var maps = { bpi: {}, bpiAvg: {}, ret: {}, retAvg: {}, retRange: {}, flow: {}, pat: {}, cum: {}, vol: {} };
+    var maps = { bpi: {}, bpiAvg: {}, ret: {}, retAvg: {}, retRange: {}, flow: {}, pat: {}, cum: {}, vol: {}, tx: {} };
     d.candles.series.volume.forEach(function (r) { maps.vol[r.time] = r.value; });
     var pane = 1, stretch = [6], cum = null;
     if (hasBpi) {
@@ -176,6 +177,21 @@
                                                  priceFormat: { type: "custom", formatter: function (v) { return fmt(v, 1) + "%"; }, minMove: 0.1 } }, pane);
       rl.setData(avgLine(rrows, maps.retAvg));
       pane++; stretch.push(2);
+    }
+    var txLines = [], txRows = [], txPool = {};
+    if (hasTx) {                                                         // running net of each broker group, from zero at the left edge of the days on screen
+      txRows = d.txchart.series.txchart;
+      txPool = d.txchart.sultan_pool || {};
+      var defs = [["foreign", "Foreign", "#4f7cff", false], ["retail", "Retail", "#e4572e", false], ["institution", "Institution", "#17bebb", false]];
+      if (d.txchart.zombie_defined) defs.push(["zombie", "Zombi", "#a66cff", true]);
+      defs.push(["sultan", "Sultan", "#c9a227", true]);
+      defs.forEach(function (df) {
+        var ls = chart.addSeries(LW.LineSeries, { color: df[2], lineWidth: 2, lineStyle: df[3] ? LW.LineStyle.Dashed : LW.LineStyle.Solid,
+                                                   priceFormat: { type: "custom", formatter: money, minMove: 1 }, lastValueVisible: false, priceLineVisible: false,
+                                                   crosshairMarkerVisible: false }, pane);
+        txLines.push({ key: df[0], label: df[1], series: ls });
+      });
+      pane++; stretch.push(3);
     }
     if (hasFlow) {
       var fs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "custom", formatter: money, minMove: 1 }, title: "Net foreign", lastValueVisible: false, priceLineVisible: false }, pane);
@@ -210,6 +226,37 @@
       } finally { busy = false; }
     }
 
+    // the broker groups' running net, over the days on screen: the sums start from zero at the first visible day, so every range button gives its own baseline.
+    // A day without a complete broker table (null) is a gap: the line breaks and nothing is added. Sultan = the 3 biggest accumulators of the visible days,
+    // ranked inside the pool the server sent (the 8 biggest of the whole stored period).
+    var txBusy = false;
+    function updateTx() {
+      if (!txLines.length || txBusy) return;
+      txBusy = true;
+      try {
+        var r = chart.timeScale().getVisibleRange();
+        var from = r ? key(r.from) : "", to = r ? key(r.to) : "9999-99-99", idx = [];
+        txRows.forEach(function (x, i) { if (x.time >= from && x.time <= to) idx.push(i); });
+        var codes = Object.keys(txPool).map(function (c) { var t = 0; idx.forEach(function (i) { t += txPool[c][i] || 0; }); return [c, t]; })
+          .filter(function (e) { return e[1] > 0; }).sort(function (a, b) { return b[1] - a[1] || (a[0] < b[0] ? -1 : 1); }).slice(0, 3).map(function (e) { return e[0]; });
+        maps.tx = {};
+        txLines.forEach(function (ln) {
+          var run = 0, out = [];
+          idx.forEach(function (i) {
+            var x = txRows[i], v = null;
+            if (x.foreign !== null && x.foreign !== undefined) {         // a day with a complete table
+              if (ln.key === "sultan") { v = 0; codes.forEach(function (c) { v += txPool[c][i] || 0; }); } else v = x[ln.key];
+            }
+            if (v === null || v === undefined) { out.push({ time: x.time }); return; }
+            run += v;
+            out.push({ time: x.time, value: run });
+            (maps.tx[x.time] = maps.tx[x.time] || {})[ln.key] = run;
+          });
+          ln.series.setData(out);
+        });
+      } finally { txBusy = false; }
+    }
+
     var candles = d.candles.series.candles;
     var newest = null;
     for (var i = candles.length - 1; i >= 0; i--) { if (candles[i].open !== undefined) { newest = i; break; } }
@@ -227,6 +274,7 @@
       }
       if (maps.flow[t] !== undefined) line += "  Net foreign " + money(maps.flow[t]);
       if (maps.cum[t] !== undefined) line += "  Total on screen " + money(maps.cum[t]);
+      if (maps.tx[t] !== undefined) line += "  Brokers (running net from the left edge) " + txLines.map(function (ln) { return ln.label + " " + (maps.tx[t][ln.key] === undefined ? "n/a" : money(maps.tx[t][ln.key])); }).join(" · ");
       if (maps.pat[t] !== undefined) line += "  Patterns " + maps.pat[t];
       ctx.legend.textContent = line;
     }
@@ -236,7 +284,7 @@
       var c = t && param.seriesData ? param.seriesData.get(cs) : null;
       if (c && c.open !== undefined) show(t, c); else showNewest();
     });
-    chart.timeScale().subscribeVisibleTimeRangeChange(function () { updateCum(); showNewest(); });
+    chart.timeScale().subscribeVisibleTimeRangeChange(function () { updateCum(); updateTx(); showNewest(); });
 
     ctx.chart = chart;
     ctx.last = d.candles.asof || candles[candles.length - 1].time;
@@ -250,8 +298,9 @@
       b.title = intra ? "Ranges apply to daily and weekly candles" : "";
     });
     updateCum();
+    updateTx();
     showNewest();
-    parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet });
+    parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx });
   }
 
   function setRange(ctx, k, press_) {
@@ -263,7 +312,7 @@
     if (press_ !== false && ctx.rangeSeg) press(ctx.rangeSeg, k);
   }
 
-  var PANES = ["bpi", "flow", "retail", "patterns"];                          // the extra panes the page can point at (data-src-<name>)
+  var PANES = ["bpi", "flow", "retail", "txchart", "patterns"];                          // the extra panes the page can point at (data-src-<name>)
   function getJson(url) {
     return fetch(url, { credentials: "same-origin" }).then(function (r) { return r.json(); }).catch(function () { return null; });
   }
