@@ -138,10 +138,11 @@
     var daily = ctx.interval === "1d";
     var hasBpi = daily && ok(d.bpi, "bpi"), hasFlow = daily && ok(d.flow, "flow"), hasRet = daily && ok(d.retail, "retail"), hasPat = daily && ok(d.patterns, "patterns");
     var hasTx = daily && ok(d.txchart, "txchart");
-    var panesN = 1 + (hasBpi ? 1 : 0) + (hasRet ? 1 : 0) + (hasTx ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);
+    var panesN = 1 + (hasBpi ? 1 : 0) + (hasRet ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);          // the broker lines (hasTx) share the candle pane: no pane of their own
     host.style.height = Math.round((330 + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
 
     var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p, intra)));
+    if (hasTx) chart.applyOptions({ leftPriceScale: { visible: true, borderColor: p.border, scaleMargins: { top: 0.08, bottom: 0.12 } } });   // the brokers' running net has a scale of its own, on the left
     var cs = chart.addSeries(LW.CandlestickSeries, candleOptions(p));
     cs.setData(d.candles.series.candles);
     var vs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "", lastValueVisible: false, priceLineVisible: false });
@@ -194,12 +195,11 @@
       if (d.txchart.zombie_defined) defs.push(["zombie", "Zombi", "#a66cff", true]);
       defs.push(["sultan", "Sultan", "#c9a227", true]);
       defs.forEach(function (df) {
-        var ls = chart.addSeries(LW.LineSeries, { color: df[2], lineWidth: 2, lineStyle: df[3] ? LW.LineStyle.Dashed : LW.LineStyle.Solid,
-                                                   priceFormat: { type: "custom", formatter: money, minMove: 1 }, lastValueVisible: false, priceLineVisible: false,
-                                                   crosshairMarkerVisible: false }, pane);
+        var ls = chart.addSeries(LW.LineSeries, { color: df[2], lineWidth: 2, lineStyle: df[3] ? LW.LineStyle.Dashed : LW.LineStyle.Solid, priceScaleId: "left", title: df[1],
+                                                   priceFormat: { type: "custom", formatter: money, minMove: 1 }, lastValueVisible: true, priceLineVisible: false,
+                                                   crosshairMarkerVisible: false }, 0);       // pane 0 = over the candles, on the left scale; its label is the line's last value
         txLines.push({ key: df[0], label: df[1], series: ls });
       });
-      pane++; stretch.push(3);
     }
     if (hasFlow) {
       var fs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "custom", formatter: money, minMove: 1 }, title: "Net foreign", lastValueVisible: false, priceLineVisible: false }, pane);

@@ -17,10 +17,10 @@
   {% if not v.zombie_defined %}<p class="note"><b>Zombi is not drawn:</b> the list of houses that trade for their own account has not been set yet, and no code is guessed.</p>{% endif %}
   <p class="note"><b>Sultan</b> is the three houses with the largest net buying of {{ v.ticker }} over this period, picked afterwards from this stock's own data. A line chosen because it ended high always ends high:
     it shows who accumulated, not what comes next. <b>Not tested</b>: nothing here claims that any line leads the price. Descriptive only.</p>
-  {#- The same lines are also a pane under the candles (chart.js, data-src-txchart). When that pane is drawn chart.js shows this note (data-lwc-note); the chart in this card stays, so the card is never empty. On the standalone page (with_chart=false) the pane is the chart. -#}
-  {% if with_chart %}<p class="note" data-lwc-note="txchart" hidden><b>These lines are also in the Price chart above</b>, as a pane under the candles on the same time axis. There they start from zero at the left edge of the days on screen,
+  {#- The same lines are also drawn over the candles, on a scale of their own at the left (chart.js, data-src-txchart). When they are drawn chart.js shows this note (data-lwc-note); the chart in this card stays, so the card is never empty. On the standalone page (with_chart=false) they are the chart. -#}
+  {% if with_chart %}<p class="note" data-lwc-note="txchart" hidden><b>These lines are also in the Price chart above</b>, over the candles, on a scale of their own at the left of the chart. There they start from zero at the left edge of the days on screen,
     so each range button (1M to All) gives its own baseline; here they start on {{ v.first }} and cover the period named in this card.</p>
-  {% else %}<p class="note" data-lwc-note="txchart" hidden><b>The lines are in the chart of the candles above</b>, in the pane under them, on the same time axis. They start from zero at the left edge of the days
+  {% else %}<p class="note" data-lwc-note="txchart" hidden><b>The lines are drawn over the candles above</b>, on a scale of their own at the left of the chart. They start from zero at the left edge of the days
     on screen, so each range button (1M to All) gives its own baseline, and only days with a complete broker table count (a missing day is a gap). Sultan is ranked inside the range on screen, among
     the eight biggest accumulators of the stored period. The table below is for the period named in this card.</p>{% endif %}
   {% if with_chart %}<div>
