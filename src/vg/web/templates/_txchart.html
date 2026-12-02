@@ -1,6 +1,7 @@
-{# The transaction chart body, shared by /transaction-chart and the panel on /stock/<ticker>. `v` is txchart.build_view(). #}
+{# The transaction chart body, shared by /transaction-chart and the panel on /stock/<ticker>. `v` is txchart.build_view(). `with_chart=false` (the standalone page):
+   the page draws the candle chart with the broker pane itself, so the line chart is not repeated here. #}
 {% from "_macros.html" import chart_lwc %}
-{% macro txchart_body(v) -%}
+{% macro txchart_body(v, with_chart=true) -%}
   {% if v.incomplete %}
   <p class="note"><b>Not available yet: the stored broker tables are incomplete.</b> This chart uses the complete broker table (every broker that traded) and only days whose table is
     complete (bought and sold value agree within 1%). Too few of the {{ v.n_all }} days of {{ v.ticker }} in this period have one (at least 80% are needed).</p>
@@ -20,9 +21,9 @@
   <p class="note" data-lwc-note="txchart" hidden><b>The lines are in the chart of the candles above</b>, in the pane under them, on the same time axis. They start from zero at the left edge of the days
     on screen, so each range button (1M to All) gives its own baseline, and only days with a complete broker table count (a missing day is a gap). Sultan is ranked inside the range on screen, among
     the eight biggest accumulators of the stored period. The table below is for the period named in this card.</p>
-  <div data-lwc-part="txchart">
+  {% if with_chart %}<div data-lwc-part="txchart">
   {{ chart_lwc('inventory', none, v.chart, v.chart_m, 'Line chart: running net of the foreign, retail and institution brokers of ' ~ v.ticker ~ ', plus the Sultan overlay, ' ~ v.first ~ ' to ' ~ v.last ~ ', with the closing price underneath. The table below lists the same figures.', none, none, none, v.lwc) }}
-  </div>
+  </div>{% endif %}
   <table class="cards" role="table" aria-label="Net by broker group for {{ v.ticker }}">
     <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" style="text-align:left">Group</th><th scope="col" role="columnheader">Net over the period</th>
       <th scope="col" role="columnheader" title="The group's net as a share of everything bought in the period's complete sessions">Share of traded value</th></tr></thead>

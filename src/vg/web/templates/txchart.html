@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import db_error, disclaimer %}
+{% from "_macros.html" import db_error, disclaimer, chart_lwc %}
 {% from "_txchart.html" import txchart_body %}
 {% block title %}Transaction chart — Vektor Gauss{% endblock %}
 {% block subtitle %}Transaction chart{% endblock %}
@@ -9,7 +9,7 @@
     {{ db_error(error) }}
   {% else %}
     <div class="answer"><span class="q">Which groups of brokers bought {{ v.ticker }}, and which sold it?</span>
-      The running net of the foreign, retail and institution brokers over the period, with the closing price underneath. It describes what happened; it does not say what comes next.</div>
+      The candles of the stock, with the running net of the foreign, retail and institution brokers in a pane under them on the same time axis. It describes what happened; it does not say what comes next.</div>
 
     <div class="panel">
       <form method="get" action="/transaction-chart" class="filterbar" aria-label="Choose a stock and a period">
@@ -24,7 +24,12 @@
     <div class="panel">
       <h2>{{ v.ticker }}{% if v.has_data and v.chart %}: {{ v.n_days }} sessions with a complete table, {{ v.first }} to {{ v.last }}{% endif %}</h2>
       {% if v.partial %}<p class="note"><b>Fewer sessions than the period name suggests:</b> {{ v.range }} means up to {{ v.requested }} sessions, but only {{ v.n_all }} have broker data for {{ v.ticker }}.</p>{% endif %}
-      {{ txchart_body(v) }}
+      {% if v.chart %}
+      {#- The candles with the broker pane under them (chart.js, data-src-txchart): the same chart as on /stock. Without scripts, or when the pane cannot be drawn, the line chart below is shown instead. -#}
+      {{ chart_lwc('candles', '/api/chart/candles/' ~ v.ticker, v.chart, v.chart_m, 'Candlestick chart of ' ~ v.ticker ~ ' with the running net of the foreign, retail and institution brokers (and the Sultan overlay) in a pane under it. Without scripts: a line chart of the same net, with the closing price underneath. The table below lists the same figures.',
+         none, v.ticker, {'txchart': '/api/chart/txchart/' ~ v.ticker}) }}
+      {% endif %}
+      {{ txchart_body(v, false) }}
       {% if v.chart %}
       <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
       <script src="{{ static_url('js/chart.js') }}" defer></script>

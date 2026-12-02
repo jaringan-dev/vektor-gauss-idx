@@ -134,11 +134,15 @@ def test_the_page_draws_the_chart_the_notes_and_the_gap_count(client, monkeypatc
     monkeypatch.setattr(txchart, "load", lambda t, r: _raw(complete=DAYS[:8] + DAYS[9:]))
     t = client.get("/transaction-chart?ticker=BBCA&range=6M").text
     assert "Which groups of brokers bought BBCA" in t and "Not tested" in t and "Zombi is not drawn" in t
-    assert "1 of 10 sessions are gaps" in t and "Sultan houses for BBCA" in t and 'data-lwc="inventory"' in t
+    assert "1 of 10 sessions are gaps" in t and "Sultan houses for BBCA" in t
+    assert t.count('data-lwc="candles"') == 1 and 'data-src="/api/chart/candles/BBCA"' in t     # the candles, with the broker pane under them
+    assert 'data-src-txchart="/api/chart/txchart/BBCA"' in t and 'data-lwc="inventory"' not in t  # no second, repeated line chart
+    assert t.count("<svg") == 2 and 'data-lwc-note="txchart"' in t                              # the line charts (wide + narrow) are only the no-script fallback
     assert 'href="/transaction-chart"' in t                                # the sidebar entry
     assert "buy now" not in t.lower()
     monkeypatch.setattr(txchart, "load", lambda t, r: {"period": list(DAYS), "complete": [], "rows": [], "closes": {}})
-    assert "stored broker tables are incomplete" in client.get("/transaction-chart?ticker=BBCA").text
+    inc = client.get("/transaction-chart?ticker=BBCA").text
+    assert "stored broker tables are incomplete" in inc and 'data-lwc="candles"' not in inc
     monkeypatch.setattr(txchart, "load", lambda t, r: {"period": [], "complete": [], "rows": [], "closes": {}})
     assert "No broker data for ZZZZ" in client.get("/transaction-chart?ticker=ZZZZ").text
 
