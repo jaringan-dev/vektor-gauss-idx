@@ -462,8 +462,10 @@ def test_the_stock_page_points_the_chart_at_the_txchart_pane_only_when_the_panel
     t = client.get("/stock/BBCA").text
     box = re.search(r'<div class="lwc"[^>]*>', t).group(0)
     assert 'data-src-txchart="/api/chart/txchart/BBCA"' in box
-    assert 'data-lwc-part="txchart"' in t and "hidden" in re.search(r'<p class="note" data-lwc-note="txchart"[^>]*>', t).group(0)
-    assert 'data-lwc="inventory"' in t.split('data-lwc-part="txchart"')[1].split("</div>")[0] or "<svg" in t.split('data-lwc-part="txchart"')[1]   # the panel's own chart stays as the fallback
+    note = re.search(r'<p class="note" data-lwc-note="txchart"[^>]*>.*?</p>', t, re.S).group(0)
+    assert "hidden" in note.split(">")[0] and "Price chart above" in note                          # shown by chart.js once the pane is drawn; it points at the pane
+    assert 'data-lwc-part="txchart"' not in t                                                       # nothing hides the panel's own chart any more...
+    assert t.count('data-lwc="inventory"') == 1 and t.split('id="txchart"')[1].split('id="retail-flow"')[0].count('data-lwc="inventory"') == 1   # ...so the card never turns empty
 
 
 def test_chart_js_adds_the_broker_groups_up_from_the_left_edge_of_the_range_on_screen():
