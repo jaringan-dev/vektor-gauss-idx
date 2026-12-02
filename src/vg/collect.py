@@ -858,10 +858,24 @@ def _collect_trading_halts(res: TradingHaltFetchResult) -> CollectOutcome:
         return CollectOutcome(sd, "error", 0, f"{type(exc).__name__}: {exc}")
 
 
+def _day_already_answered(sd: date, phase: str) -> bool:
+    """True when run_log already holds an answer from the source for this job and day (status ok, or no_data = the source answered "nothing that day")."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM run_log WHERE phase = %s AND batch_date = %s AND status IN ('ok', 'no_data') LIMIT 1", (phase, sd))
+        return cur.fetchone() is not None
+
+
 def collect_trading_halts_day(session_date: date) -> CollectOutcome:
     try:
         res = IdxTradingHaltSource().fetch(session_date)
     except Exception as exc:
+        # 2 Dec 2026: the EOD window re-asks the last 6 days every evening; IDX/Cloudflare refused 3 of those re-checks (403) although each day
+        # already held its answer, and the 3 'error' rows showed as "3 failed runs" in /health (a no_data day is never "recovered" by a later run).
+        # A refused re-check of a day that is already stored is returned as 'blocked' (printed, so it is still seen) but writes no run_log error;
+        # a day that was never answered still logs 'error'.
+        if idx_refused(exc) and _day_already_answered(session_date, "collect_trading_halts"):
+            return CollectOutcome(session_date, "blocked", 0,
+                                  f"re-check refused by IDX, the day is already stored (no run_log error written): {type(exc).__name__}: {str(exc)[:160]}")
         _log_error(session_date, exc, "collect_trading_halts")
         return CollectOutcome(session_date, "error", 0, f"{type(exc).__name__}: {exc}")
     return _collect_trading_halts(res)
