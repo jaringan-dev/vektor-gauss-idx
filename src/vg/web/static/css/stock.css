@@ -1,4 +1,4 @@
-/* "On this page": a sticky row of section links (the page has up to 14 sections). Scrolls sideways on a phone. */
+/* "On this page": a sticky two-row bar (categories, then the links of the category in view). Each row scrolls sideways on its own. */
 nav.toc { position:sticky; z-index:4; margin:0 0 14px; padding:6px 8px; background:var(--panel);   /* opaque: text scrolling under the bar cannot show through */ border:1px solid var(--glass-edge);
           border-radius:var(--r-sm); }
 nav.toc[hidden] { display:none; }
@@ -7,14 +7,14 @@ nav.toc a { display:inline-flex; align-items:center; min-height:28px; padding:0 
             color:var(--muted); text-decoration:none; white-space:nowrap; }
 nav.toc a:hover, nav.toc a:focus-visible { background:var(--prob-bg); color:var(--fg); }
 nav.toc a[aria-current="location"] { background:var(--accent-soft); color:var(--accent-text); font-weight:600; }
-/* Wide screens: every link visible (wraps to a second row), no sideways scrollbar. Phones keep the one swipeable row. */
-@media (min-width:641px) { nav.toc ul { flex-wrap:wrap; overflow-x:visible; } }
-/* Two levels: a category label followed by its panel links. The outer list wraps/scrolls; the inner list never scrolls on its own. */
-nav.toc > ul { gap:4px 14px; }
-nav.toc li.toc-group { display:flex; align-items:center; gap:4px; flex:0 0 auto; }
-nav.toc .toc-cat { font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); padding-right:2px; white-space:nowrap; }
-nav.toc li.toc-group ul { overflow:visible; flex-wrap:nowrap; }
-nav.toc li.toc-group + li.toc-group { border-left:1px solid var(--border); padding-left:12px; }
+/* Two levels, always two rows: the categories (same names and order as the headers in the page), then the links of the one in view.
+   Each row scrolls sideways on its own when it is too wide, so the bar never wraps into a third row. */
+nav.toc .toc-tabs { display:flex; gap:2px; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; box-shadow:inset 0 -1px 0 var(--border); margin-bottom:6px; }   /* overflow-y: an auto x forces an auto y, and 1px of overflow showed a vertical scrollbar */
+nav.toc .toc-tabs button { flex:0 0 auto; min-height:32px; padding:0 12px; border:0; border-bottom:2px solid transparent; background:none;
+                           font:inherit; font-size:13px; font-weight:600; color:var(--muted); white-space:nowrap; cursor:pointer; }
+nav.toc .toc-tabs button:hover, nav.toc .toc-tabs button:focus-visible { color:var(--fg); }
+nav.toc .toc-tabs button[aria-current="true"] { color:var(--accent-text); border-bottom-color:var(--accent); }
+nav.toc ul.toc-sub[hidden] { display:none; }
 /* Category sections on the stock page: a header with a one-line purpose, then the panels of that category. */
 .cat { margin:var(--s-5) 0 0; }
 .cat-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px var(--s-3); margin:0 0 var(--s-3); padding:2px 0 2px var(--s-3); border-left:3px solid var(--accent); }

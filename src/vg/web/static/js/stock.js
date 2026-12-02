@@ -1,33 +1,52 @@
-/* Build "On this page" from the sections that were rendered (each has an id), grouped like the page's categories; a link to a folded section opens it. */
+/* Build "On this page" in two levels from the sections that were rendered (each has an id): a row of categories, in the same
+   names and order as the category headers in the page, and under it the links of the category you are in. A link to a folded section opens it. */
 (function () {
   var toc = document.getElementById("toc"); if (!toc) return;
   var GROUPS = [
     ["Overview", [["price", "Price"], ["summary", "Summary"]]],
     ["Broker flow", [["broker-map", "Broker map"], ["flow", "Foreign flow"], ["broker-days", "Broker days"], ["groups", "By group"], ["retail-flow", "Retail"], ["bounds", "Bounds"], ["brokers", "Top brokers"]]],
-    ["Signals", [["patterns", "Patterns"], ["broker-scoring", "Scoring"], ["historical-edge", "Edge history"]]],
-    ["Price & risk", [["risk", "Price zones"], ["execution", "Liquidity"], ["last-sessions", "Last 10"]]],
+    ["Signals & evidence", [["patterns", "Patterns"], ["broker-scoring", "Scoring"], ["historical-edge", "Edge history"]]],
+    ["Price, risk & execution", [["risk", "Price zones"], ["execution", "Liquidity"], ["last-sessions", "Last 10"]]],
     ["Ownership", [["holders1pct", "Holders >1%"], ["ownership", "KSEI"], ["filings", "Filings"], ["insider-feed", "Insider"]]],
-    ["Fundamentals", [["financials", "Financials"], ["corp", "Corp. actions"]]]
+    ["Fundamentals & actions", [["financials", "Financials"], ["corp", "Corp. actions"]]]
   ];
-  var secs = [], ul = document.createElement("ul"), links = {}, hold = 0;
+  var secs = [], links = {}, owner = {}, tabs = [], subs = [], cur = -1, hold = 0;
+  var bar = document.createElement("div"); bar.className = "toc-tabs";
   GROUPS.forEach(function (g) {
     var items = g[1].filter(function (x) { var el = document.getElementById(x[0]); return el && el.closest("main"); });
     if (!items.length) return;
-    var li = document.createElement("li"), name = document.createElement("span"), inner = document.createElement("ul");
-    li.className = "toc-group"; name.className = "toc-cat"; name.textContent = g[0];
+    var gi = subs.length, tab = document.createElement("button"), ul = document.createElement("ul");
+    tab.type = "button"; tab.textContent = g[0]; tab.dataset.g = gi;
+    ul.className = "toc-sub"; ul.hidden = true;
     items.forEach(function (x) {
       var el = document.getElementById(x[0]), it = document.createElement("li"), a = document.createElement("a");
-      a.href = "#" + x[0]; a.textContent = x[1]; links[x[0]] = a; secs.push(el);
-      it.appendChild(a); inner.appendChild(it);
+      a.href = "#" + x[0]; a.textContent = x[1]; links[x[0]] = a; owner[x[0]] = gi; secs.push(el);
+      it.appendChild(a); ul.appendChild(it);
     });
-    li.appendChild(name); li.appendChild(inner); ul.appendChild(li);
+    tabs.push(tab); subs.push(ul); bar.appendChild(tab);
   });
   if (secs.length < 3) return;
-  toc.appendChild(ul); toc.hidden = false;
+  toc.appendChild(bar); subs.forEach(function (u) { toc.appendChild(u); }); toc.hidden = false;
 
+  /* The bar's height can change with the category in view (a category with one link vs. seven), so it is measured again after each switch. */
+  function show(gi) {
+    if (gi === cur) return;
+    cur = gi;
+    tabs.forEach(function (t, i) { if (i === gi) t.setAttribute("aria-current", "true"); else t.removeAttribute("aria-current"); subs[i].hidden = i !== gi; });
+    place();
+  }
   function openFor(id) { var el = document.getElementById(id); if (el && el.tagName === "DETAILS") el.open = true; }
-  function mark(a) { for (var k in links) links[k].removeAttribute("aria-current"); a.setAttribute("aria-current", "location"); }
+  function mark(a) {
+    for (var k in links) links[k].removeAttribute("aria-current");
+    a.setAttribute("aria-current", "location"); show(owner[a.hash.slice(1)]);
+  }
   toc.addEventListener("click", function (e) {
+    var t = e.target.closest("button");
+    if (t && toc.contains(t)) {                                  /* a category: go to its first link that is still shown */
+      var first = Array.prototype.filter.call(subs[+t.dataset.g].querySelectorAll("a"), function (x) { return !x.hidden; })[0];
+      if (first) first.click(); else show(+t.dataset.g);
+      return;
+    }
     var a = e.target.closest("a"); if (!a) return;
     openFor(a.hash.slice(1)); mark(a);   /* the last sections can never scroll to the top, so mark the clicked one directly */
     hold = Date.now() + 1200;             /* ...and let the jump finish before scrolling takes over again */
@@ -42,20 +61,23 @@
     toc.style.top = (nav + st) + "px";
     document.documentElement.style.scrollPaddingTop = (nav + st + toc.getBoundingClientRect().height + 8) + "px";
   }
-  place(); addEventListener("resize", place);
+  show(0); addEventListener("resize", place);
 
   if ("IntersectionObserver" in window) {
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
         if (!e.isIntersecting || Date.now() < hold) return;
         var a = links[e.target.id]; mark(a);
+        var ul = subs[owner[e.target.id]];
         ul.scrollLeft = a.offsetLeft - ul.offsetLeft - (ul.clientWidth - a.offsetWidth) / 2;   /* sideways only: never moves the page */
       });
     }, { rootMargin: "-25% 0px -65% 0px" });
     secs.forEach(function (s) { io.observe(s); });
     addEventListener("scroll", function () {        /* back above the first section: nothing is "current" */
-      if (Date.now() >= hold && secs[0].getBoundingClientRect().top > innerHeight * 0.35)
+      if (Date.now() >= hold && secs[0].getBoundingClientRect().top > innerHeight * 0.35) {
         for (var k in links) links[k].removeAttribute("aria-current");
+        show(0);
+      }
     }, { passive: true });
   }
 })();

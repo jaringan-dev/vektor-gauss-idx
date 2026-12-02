@@ -791,6 +791,44 @@ def test_the_title_card_then_the_tabs_then_the_overview_grid_then_the_rest():
 
 
 
+def _toc_groups():
+    """GROUPS from stock.js as [(label, [(id, label), ...]), ...]: parsed from the shipped script, not copied into the test."""
+    import json
+    from pathlib import Path
+    js = Path("src/vg/web/static/js/stock.js").read_text(encoding="utf-8")
+    body = js[js.index("var GROUPS = ") + len("var GROUPS = "):]
+    return json.loads(body[:body.index("];") + 1])
+
+
+def test_the_menu_categories_have_the_names_and_order_of_the_category_headers_in_the_page():
+    from pathlib import Path
+    html = Path("src/vg/web/templates/stock.html").read_text(encoding="utf-8")
+    heads = [h.replace("&amp;", "&") for h in re.findall(r'class="cat-name" id="cat-[a-z]+-h">([^<]+)<', html)]
+    menu = [g[0] for g in _toc_groups()]
+    assert menu == ["Overview"] + heads, (menu, heads)          # Overview has no header: it is the cards above the first category
+
+
+def test_the_menu_links_follow_the_document_order_and_each_target_exists_once(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _raw())
+    t = client.get("/stock/BBCA").text
+    ids = [i for _, items in _toc_groups() for i, _ in items]
+    assert len(ids) == len(set(ids))
+    seen = [(i, [m.start() for m in re.finditer(rf'id="{re.escape(i)}"', t)]) for i in ids]
+    present = [(i, p[0]) for i, p in seen if p]
+    assert all(len(p) == 1 for _, p in seen if p), seen          # an anchor that exists is unique
+    assert [p for _, p in present] == sorted(p for _, p in present), present     # the menu reads in the order the page does
+
+
+def test_the_menu_is_two_rows_categories_then_the_links_of_the_one_in_view():
+    from pathlib import Path
+    js = Path("src/vg/web/static/js/stock.js").read_text(encoding="utf-8")
+    css = Path("src/vg/web/static/css/stock.css").read_text(encoding="utf-8")
+    assert 'bar.className = "toc-tabs"' in js and 'ul.className = "toc-sub"' in js
+    assert "tab.href" not in js                  # chart.js hides the flow card's link with a[href="#flow"]: a category button must never match it
+    assert "nav.toc .toc-tabs" in css and "nav.toc ul.toc-sub[hidden] { display:none; }" in css      # `nav.toc ul { display:flex }` would otherwise beat [hidden]
+    assert "toc-group" not in css and "toc-cat" not in css
+
+
 def test_the_executive_summary_points_fill_the_panel_instead_of_a_narrow_column():
     from pathlib import Path
     css = Path("src/vg/web/static/css/base.css").read_text(encoding="utf-8")
