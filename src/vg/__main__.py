@@ -120,6 +120,8 @@ def build_parser() -> argparse.ArgumentParser:
     bf.add_argument("--sessions", type=int, default=1, metavar="N", help="the newest N trading days, newest first (default 1 = today's pass)")
     bf.add_argument("--budget", type=int, default=None, metavar="CALLS", help="stop after about this many feed calls (a rerun carries on)")
     bf.add_argument("--plan", action="store_true", help="show what would be fetched, fetch nothing")
+    bf.add_argument("--liquid-first", action="store_true", dest="liquid_first",
+                    help="only the watchlist, holdings and names liquid on each day (no sticky/radar extras): for history backfills; a later run without it widens")
 
     cb = sub.add_parser(
         "collect-broker-summary",
@@ -623,10 +625,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.plan:
             for d in brokerfull.recent_sessions(args.sessions):
-                plan = collect.plan_broker_full(session_date=d, have_table=brokerfull.TABLE)
+                plan = collect.plan_broker_full(session_date=d, have_table=brokerfull.TABLE, core_only=args.liquid_first)
                 print(f"session {plan['latest']}: universe {len(plan['universe'])} · already stored {len(plan['have'])} · would fetch {len(plan['todo'])}")
             return 0
-        outs = brokerfull.collect_recent(args.sessions, budget=args.budget)
+        outs = brokerfull.collect_recent(args.sessions, budget=args.budget, **({"core_only": True} if args.liquid_first else {}))
         for o in outs:
             _print(o)
         return 0 if outs and outs[-1].status == "ok" else 1

@@ -233,6 +233,33 @@ def test_a_day_that_fails_outright_stops_the_run(monkeypatch, db):
     assert out[-1].status == "error" and sum(1 for o in out if o.detail.startswith("1 names") or "ABORTED" in o.detail) == 1
 
 
+def test_liquid_first_asks_the_planner_for_the_core_names_only_and_says_so(monkeypatch, db):
+    asked = []
+    monkeypatch.setattr(brokerfull, "recent_sessions", lambda n: [D1, D2][:n])
+    monkeypatch.setattr(brokerfull, "plan_broker_full",
+                        lambda session_date=None, **kw: (asked.append((session_date, kw.get("core_only"))), plan(["A"], latest=session_date))[1])
+    monkeypatch.setattr(brokerfull, "collect_one", lambda d, t, use_date: CollectOutcome(d, "ok", 1, t))
+    out = brokerfull.collect_recent(2, delay=0, core_only=True)
+    assert asked == [(D1, True), (D2, True)] and "(liquid first)" in out[-1].detail                 # every day is planned with the core universe
+    asked.clear()
+    out = brokerfull.collect_recent(2, delay=0)
+    assert asked == [(D1, False), (D2, False)] and "(liquid first)" not in out[-1].detail           # the nightly pass (no flag) is unchanged: the full universe
+
+
+def test_the_liquid_first_flag_reaches_the_run_and_the_plan(monkeypatch, capsys):
+    assert cli.build_parser().parse_args(["collect-broker-full"]).liquid_first is False
+    got = []
+    monkeypatch.setattr(brokerfull, "collect_recent", lambda n, **kw: (got.append(kw), [CollectOutcome(D1, "ok", 1, "done")])[1])
+    assert cli.main(["collect-broker-full", "--sessions", "5", "--liquid-first"]) == 0 and got == [{"budget": None, "core_only": True}]
+    got.clear()
+    assert cli.main(["collect-broker-full", "--sessions", "5"]) == 0 and got == [{"budget": None}]  # without the flag the call is exactly as before
+    asked = []
+    monkeypatch.setattr(brokerfull, "recent_sessions", lambda n: [D1])
+    monkeypatch.setattr("vg.collect.plan_broker_full", lambda **kw: (asked.append(kw.get("core_only")), plan(["A"]))[1])
+    assert cli.main(["collect-broker-full", "--plan", "--liquid-first"]) == 0 and asked == [True]
+    capsys.readouterr()
+
+
 # ---- wiring ---------------------------------------------------------------------------------------------------------------------
 
 def test_the_command_is_registered_and_wired_into_eod_and_monitoring():

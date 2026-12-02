@@ -139,7 +139,7 @@
     var hasBpi = daily && ok(d.bpi, "bpi"), hasFlow = daily && ok(d.flow, "flow"), hasRet = daily && ok(d.retail, "retail"), hasPat = daily && ok(d.patterns, "patterns");
     var hasTx = daily && ok(d.txchart, "txchart");
     var panesN = 1 + (hasBpi ? 1 : 0) + (hasRet ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);          // the broker lines (hasTx) share the candle pane: no pane of their own
-    host.style.height = Math.round((330 + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
+    host.style.height = Math.round(((Number(host.getAttribute("data-base-h")) || 330) + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
 
     var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p, intra)));
     if (hasTx) chart.applyOptions({ leftPriceScale: { visible: true, borderColor: p.border, scaleMargins: { top: 0.08, bottom: 0.12 } } });   // the brokers' running net has a scale of its own, on the left

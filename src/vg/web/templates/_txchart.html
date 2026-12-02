@@ -1,7 +1,8 @@
 {# The transaction chart body, shared by /transaction-chart and the panel on /stock/<ticker>. `v` is txchart.build_view(). `with_chart=false` (the standalone page):
-   the page draws the candle chart with the broker pane itself, so the line chart is not repeated here. #}
+   the page draws the candle chart with the broker lines itself, so the line chart is not repeated here. The standalone page also calls the pieces
+   (txchart_state, txchart_table, txchart_notes) one by one, to put the table under the chart and the long notes at the very bottom. #}
 {% from "_macros.html" import chart_lwc %}
-{% macro txchart_body(v, with_chart=true) -%}
+{% macro txchart_state(v) -%}
   {% if v.incomplete %}
   <p class="note"><b>Not available yet: the stored broker tables are incomplete.</b> This chart uses the complete broker table (every broker that traded) and only days whose table is
     complete (bought and sold value agree within 1%). Too few of the {{ v.n_all }} days of {{ v.ticker }} in this period have one (at least 80% are needed).</p>
@@ -9,7 +10,10 @@
   <p class="note"><b>No broker data for {{ v.ticker }}.</b> The complete broker table has nothing for this stock. Check the spelling, or it has not been collected for it yet.</p>
   {% elif not v.chart %}
   <p class="note"><b>Not enough to draw.</b> {{ v.n_days }} session{{ 's' if v.n_days != 1 else '' }} with a complete broker table is too few. Try a longer period.</p>
-  {% else %}
+  {% endif %}
+{%- endmacro %}
+
+{% macro txchart_notes(v, with_chart=true) -%}
   <p class="note">Each line is the running net (rupiah bought minus sold) of one group of brokers, counted from zero on {{ v.first }}. Solid lines are the main groups, dashed lines the overlay
     and the small groups; every line is also named at its right end. The line underneath is the closing price. The groups come from the broker's code, not from who its client is,
     so each one is an <b>estimate</b>. Foreign, Retail, Institution and Zombi do not overlap, and because every rupiah bought is sold by someone they add up to about zero.</p>
@@ -23,9 +27,9 @@
   {% else %}<p class="note" data-lwc-note="txchart" hidden><b>The lines are drawn over the candles above</b>, on a scale of their own at the left of the chart. They start from zero at the left edge of the days
     on screen, so each range button (1M to All) gives its own baseline, and only days with a complete broker table count (a missing day is a gap). Sultan is ranked inside the range on screen, among
     the eight biggest accumulators of the stored period. The table below is for the period named in this card.</p>{% endif %}
-  {% if with_chart %}<div>
-  {{ chart_lwc('inventory', none, v.chart, v.chart_m, 'Line chart: running net of the foreign, retail and institution brokers of ' ~ v.ticker ~ ', plus the Sultan overlay, ' ~ v.first ~ ' to ' ~ v.last ~ ', with the closing price underneath. The table below lists the same figures.', none, none, none, v.lwc) }}
-  </div>{% endif %}
+{%- endmacro %}
+
+{% macro txchart_table(v) -%}
   <table class="cards" role="table" aria-label="Net by broker group for {{ v.ticker }}">
     <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" style="text-align:left">Group</th><th scope="col" role="columnheader">Net over the period</th>
       <th scope="col" role="columnheader" title="The group's net as a share of everything bought in the period's complete sessions">Share of traded value</th></tr></thead>
@@ -38,5 +42,15 @@
     {% for s in v.sultan_table %}<b>{{ s.code }}</b> ({{ s.group }}) <span class="{{ s.cls }}">{{ s.net }}</span>{{ ', ' if not loop.last else '.' }}{% endfor %}
     Each also counts in its own group above.</p>
   {% endif %}
+{%- endmacro %}
+
+{% macro txchart_body(v, with_chart=true) -%}
+  {{ txchart_state(v) }}
+  {% if v.chart %}
+  {{ txchart_notes(v, with_chart) }}
+  {% if with_chart %}<div>
+  {{ chart_lwc('inventory', none, v.chart, v.chart_m, 'Line chart: running net of the foreign, retail and institution brokers of ' ~ v.ticker ~ ', plus the Sultan overlay, ' ~ v.first ~ ' to ' ~ v.last ~ ', with the closing price underneath. The table below lists the same figures.', none, none, none, v.lwc) }}
+  </div>{% endif %}
+  {{ txchart_table(v) }}
   {% endif %}
 {%- endmacro %}

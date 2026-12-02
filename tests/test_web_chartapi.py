@@ -461,7 +461,7 @@ def test_the_stock_page_points_the_chart_at_the_txchart_pane_only_when_the_panel
     webapp._ANALYSIS_CACHE.clear()
     t = client.get("/stock/BBCA").text
     box = re.search(r'<div class="lwc"[^>]*>', t).group(0)
-    assert 'data-src-txchart="/api/chart/txchart/BBCA"' in box
+    assert 'data-src-txchart="/api/chart/txchart/BBCA"' in box and "data-base-h" not in box                # /stock keeps its own height
     note = re.search(r'<p class="note" data-lwc-note="txchart"[^>]*>.*?</p>', t, re.S).group(0)
     assert "hidden" in note.split(">")[0] and "Price chart above" in note                          # shown by chart.js once the pane is drawn; it points at the pane
     assert 'data-lwc-part="txchart"' not in t                                                       # nothing hides the panel's own chart any more...
@@ -475,6 +475,7 @@ def test_chart_js_adds_the_broker_groups_up_from_the_left_edge_of_the_range_on_s
     assert "slice(0, 3)" in js and "{ time: x.time }" in js                                      # Sultan = top 3 of the pool; a gap is a time-only point
     assert 'priceScaleId: "left"' in js and "leftPriceScale: { visible: true" in js and "}, 0);" in js   # the broker lines sit in the candle pane (0), on a left scale of their own...
     assert "(hasTx ? 1 : 0)" not in js and "pane++; stretch.push(3)" not in js                    # ...so they add no pane of their own
+    assert 'host.getAttribute("data-base-h")) || 330' in js                                      # the standalone page can ask for a taller chart; the default stays 330
     assert "function lastOnOrBefore(days, t)" in js and "maps.txDays" in js                      # the legend falls back to the last day with a complete broker table...
     assert '", as of " + tx' in js and "tx !== null && maps.tx[tx] !== undefined" in js           # ...says which day it is, and shows nothing before the first one
     assert "innerHTML" not in js and "eval(" not in js

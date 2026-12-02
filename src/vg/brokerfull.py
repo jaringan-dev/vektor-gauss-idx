@@ -165,8 +165,8 @@ def collect_one(session_date: date, ticker: str, *, use_date: bool) -> CollectOu
     return CollectOutcome(session_date, "ok", n, ticker)
 
 
-def _collect_day(session_date: date | None, delay: float | None, budget: int | None) -> tuple[list[CollectOutcome], int]:
-    plan = plan_broker_full(session_date=session_date, have_table=TABLE)
+def _collect_day(session_date: date | None, delay: float | None, budget: int | None, core_only: bool = False) -> tuple[list[CollectOutcome], int]:
+    plan = plan_broker_full(session_date=session_date, have_table=TABLE, core_only=core_only)
     latest = plan["latest"]
     if latest is None:
         return [CollectOutcome(session_date or date.today(), "error", 0, plan.get("reason") or "no trading_calendar rows - run collect-price first")], 0  # noqa: DTZ011
@@ -176,7 +176,7 @@ def _collect_day(session_date: date | None, delay: float | None, budget: int | N
     run = _feed_loop(todo, lambda t: collect_one(latest, t, use_date=dated), pause)
     calls = run.ok + run.no_data + run.errors
     left = len(plan["todo"]) - len(todo)
-    detail = (f"{len(plan['universe'])} names: stored {run.ok}, not stored {run.no_data} (no data or incomplete), errors {run.errors}, "
+    detail = (f"{len(plan['universe'])} names{' (liquid first)' if core_only else ''}: stored {run.ok}, not stored {run.no_data} (no data or incomplete), errors {run.errors}, "
               f"already had {len(plan['have'])}" + (f", {left} left for the budget" if left else ""))
     detail = _with_feed_notes(run, detail)
     status = "error" if run.aborted else "ok"
@@ -188,10 +188,10 @@ def _collect_day(session_date: date | None, delay: float | None, budget: int | N
     return [*run.failures, CollectOutcome(latest, status, run.rows, detail)], calls
 
 
-def collect_day(*, session_date: date | None = None, delay: float | None = None, budget: int | None = None) -> list[CollectOutcome]:
+def collect_day(*, session_date: date | None = None, delay: float | None = None, budget: int | None = None, core_only: bool = False) -> list[CollectOutcome]:
     """The full pass for one day: the newest trading day by default, or `session_date` (history, dated request). Idempotent: names already
     stored are skipped (0 calls). `budget` caps the calls of this day. Returns the failures plus one summary line, which is also logged."""
-    return _collect_day(session_date, delay, budget)[0]
+    return _collect_day(session_date, delay, budget, core_only)[0]
 
 
 def recent_sessions(n: int) -> list[date]:
@@ -201,15 +201,16 @@ def recent_sessions(n: int) -> list[date]:
         return [r[0] for r in cur.fetchall()]
 
 
-def collect_recent(sessions: int = 1, *, budget: int | None = None, delay: float | None = None) -> list[CollectOutcome]:
+def collect_recent(sessions: int = 1, *, budget: int | None = None, delay: float | None = None, core_only: bool = False) -> list[CollectOutcome]:
     """The newest `sessions` trading days, NEWEST FIRST, inside an overall call budget (None = no cap). Stops at the first day that fails
-    outright, or when the budget is used up; a rerun carries on, because stored names are skipped."""
+    outright, or when the budget is used up; a rerun carries on, because stored names are skipped. `core_only` (CLI `--liquid-first`): watchlist, holdings and the
+    names liquid ON THE DAY only (no sticky or radar extras), so a history backfill gets the liquid names for every day before it widens to the rest."""
     left = budget
     out: list[CollectOutcome] = []
     for d in recent_sessions(sessions):
         if left is not None and left <= 0:
             break
-        res, calls = _collect_day(d, delay, left)
+        res, calls = _collect_day(d, delay, left, core_only)
         out.extend(res)
         if left is not None:
             left -= calls
