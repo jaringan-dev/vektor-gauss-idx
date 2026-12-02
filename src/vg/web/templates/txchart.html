@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import db_error, disclaimer %}
+{% from "_txchart.html" import txchart_body %}
+{% block title %}Transaction chart — Vektor Gauss{% endblock %}
+{% block subtitle %}Transaction chart{% endblock %}
+
+{% block content %}
+  {% if error %}
+    {{ db_error(error) }}
+  {% else %}
+    <div class="answer"><span class="q">Which groups of brokers bought {{ v.ticker }}, and which sold it?</span>
+      The running net of the foreign, retail and institution brokers over the period, with the closing price underneath. It describes what happened; it does not say what comes next.</div>
+
+    <div class="panel">
+      <form method="get" action="/transaction-chart" class="filterbar" aria-label="Choose a stock and a period">
+        <label for="tx-ticker">Stock</label>
+        <input id="tx-ticker" name="ticker" value="{{ v.ticker }}" maxlength="4" size="6" autocomplete="off" spellcheck="false">
+        <label for="tx-range">Period</label>
+        <select id="tx-range" name="range">{% for r in v.ranges %}<option value="{{ r.key }}"{% if r.on %} selected{% endif %}>{{ r.key }}</option>{% endfor %}</select>
+        <button type="submit" class="menu-btn">Show</button>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h2>{{ v.ticker }}{% if v.has_data and v.chart %}: {{ v.n_days }} sessions with a complete table, {{ v.first }} to {{ v.last }}{% endif %}</h2>
+      {% if v.partial %}<p class="note"><b>Fewer sessions than the period name suggests:</b> {{ v.range }} means up to {{ v.requested }} sessions, but only {{ v.n_all }} have broker data for {{ v.ticker }}.</p>{% endif %}
+      {{ txchart_body(v) }}
+      {% if v.chart %}
+      <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
+      <script src="{{ static_url('js/chart.js') }}" defer></script>
+      <p class="wide-note">See also <a href="/stock/{{ v.ticker }}">the {{ v.ticker }} page</a> and <a href="/inventory?ticker={{ v.ticker }}">its broker inventory</a>, which follows single brokers instead of groups.</p>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block footer %}
+  <p>Summed from the complete broker table (value = rupiah bought minus sold). Groups are by broker house (code lists in the app), not by the investor behind each order.
+     The complete table is collected from the day it was switched on, so a long period only fills up gradually.</p>
+  {{ disclaimer() }}
+  <p class="note">Interactive charts: TradingView Lightweight Charts™, Copyright © 2025 TradingView, Inc., Apache-2.0
+    (<a href="/static/vendor/lightweight-charts/NOTICE">notice</a>, <a href="/static/vendor/lightweight-charts/LICENSE">licence</a>).
+    The TradingView logo on each chart links to tradingview.com.</p>
+{% endblock %}

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import term, th, tag_chip, verdict, chart, chart_lwc, range_key, db_error, disclaimer, hsc_badge %}
+{% from "_txchart.html" import txchart_body %}
 {% block title %}{{ ticker }} — Vektor Gauss{% endblock %}
 
 {% block head_extra %}
@@ -273,6 +274,15 @@
       {% if v.group_hidden %}<p class="note">{{ v.group_hidden }} day{{ 's' if v.group_hidden != 1 else '' }} left out: the broker table was an exact copy of the previous day's, so it is not new data.</p>{% endif %}
       {{ chart(v.charts.groups, v.charts.groups_m) }}
     </div>
+    {% endif %}
+    {#- The running net by broker group, 6 months (the same view as /transaction-chart, txchart.build_view). -#}
+    {% if txv and txv.chart %}
+    <div class="panel chart-card" id="txchart">
+      <h2>Transaction chart: running net by broker group <span class="note">{{ txv.first.strftime('%d %b %Y') }} to {{ txv.last.strftime('%d %b %Y') }}</span></h2>
+      {{ txchart_body(txv) }}
+      <p class="wide-note"><a href="/transaction-chart?ticker={{ ticker }}">Open the full page</a> for 1 month to all stored sessions.</p>
+    </div>
+    {% elif tx_error %}<div class="panel" id="txchart"><h2>Transaction chart</h2><p class="note">Could not be read ({{ tx_error }}); the rest of the page is unaffected.</p></div>
     {% endif %}
     {#- The same numbers as /retail-flow and the Non-retail flow / Retail flow boxes on / (retailflow.one). -#}
     {% if rfo %}{% set q = rfo.row %}

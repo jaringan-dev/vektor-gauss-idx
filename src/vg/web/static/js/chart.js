@@ -444,7 +444,7 @@
       d.lines.forEach(function (ln) {
         var s = chart.addSeries(LW.LineSeries, { color: ln.color, lineWidth: 2, lineStyle: ln.dash ? LW.LineStyle.Dashed : LW.LineStyle.Solid,
                                                  priceFormat: { type: "custom", formatter: fv, minMove: 1 }, lastValueVisible: false, priceLineVisible: false }, 0);
-        s.setData(d.days.map(function (t, i) { return { time: t, value: ln.vals[i] }; }));
+        s.setData(d.days.map(function (t, i) { return ln.vals[i] === null || ln.vals[i] === undefined ? { time: t } : { time: t, value: ln.vals[i] }; }));   // null = a day without a complete table: a gap
       });
       if (hasClose) {
         var cl = chart.addSeries(LW.LineSeries, { color: alpha(p.fg, 0.85), lineWidth: 1, title: "Close", priceFormat: { type: "price", precision: 0, minMove: 1 },
@@ -469,7 +469,7 @@
       function show(t) {
         var i = idx[t] === undefined ? d.days.length - 1 : idx[t];
         head.textContent = d.days[i] + (hasClose && d.closes[i] !== null && d.closes[i] !== undefined ? "  Close " + fmt(d.closes[i], 0) : "");
-        d.lines.forEach(function (ln, j) { vals[j].textContent = fv(ln.vals[i]); });
+        d.lines.forEach(function (ln, j) { vals[j].textContent = ln.vals[i] === null || ln.vals[i] === undefined ? "no data" : fv(ln.vals[i]); });
       }
       show(d.days[d.days.length - 1]);
       chart.subscribeCrosshairMove(function (param) { show(param && param.time ? key(param.time) : d.days[d.days.length - 1]); });

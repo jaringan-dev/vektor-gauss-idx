@@ -26,7 +26,7 @@ def _no_live_hsc_list(monkeypatch):
     hsc.invalidate()
 
 
-_PAGE_CACHES = ("_STOCK_CACHE", "_HEALTH_CACHE", "_RUNLOG_CACHE", "_MOVERS_FEED_CACHE")
+_PAGE_CACHES = ("_STOCK_CACHE", "_HEALTH_CACHE", "_RUNLOG_CACHE", "_MOVERS_FEED_CACHE", "_ANALYSIS_CACHE")   # _ANALYSIS_CACHE: txchart panel on /stock
 
 
 def _clear_page_caches() -> None:
@@ -67,6 +67,19 @@ def _no_live_data_version(monkeypatch):
         yield
         return
     monkeypatch.setattr(app, "_data_version", lambda: 0)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _no_live_txchart(monkeypatch):
+    """The transaction chart panel on /stock/<ticker> reads broker_flows_full. A page test never reaches the database for it: no broker
+    data, unless a test installs its own rows."""
+    try:
+        from vg.web import txchart
+    except ImportError:                       # an install without the web extra: no pages to test
+        yield
+        return
+    monkeypatch.setattr(txchart, "load", lambda ticker, rng: {"period": [], "complete": [], "rows": [], "closes": {}})
     yield
 
 

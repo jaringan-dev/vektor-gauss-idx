@@ -30,6 +30,7 @@ from ..db import connect
 from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, upcoming as upcomingmod, watchlist as watchlistmod
 from . import balance as balancemod, chartapi, inventory as inventorymod, lbreprogress, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
+from . import txchart as txchartmod
 from . import auth
 from .auth import AuthMiddleware
 from . import status as gate
@@ -110,6 +111,7 @@ _NAV = [
         {"key": "seasonality", "label": "Seasonality", "href": "/seasonality", "icon": "🗓️", "desc": "How a stock or the index did by weekday and by month"},
         {"key": "stalker", "label": "Broker stalker", "href": "/stalker", "icon": "🕵️", "desc": "What one broker bought and sold, stock by stock"},
         {"key": "inventory", "label": "Broker inventory", "href": "/inventory", "icon": "📦", "desc": "The running net position of the top brokers in one stock"},
+        {"key": "txchart", "label": "Transaction chart", "href": "/transaction-chart", "icon": "📊", "desc": "The running net of foreign, retail and institution brokers in one stock"},
         {"key": "retail_flow", "label": "Retail flow", "href": "/retail-flow", "icon": "👥", "desc": "Where retail-app brokers bought or sold over 15 sessions"},
     ]},
     {"title": "Data", "items": [
@@ -134,7 +136,7 @@ _TOP_NAV = [
 # active_page (the sidebar key) -> top-bar section. A route can override it with ctx["section"] (the stock page does).
 _SECTION = {"home": "screener", "today": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "runtrade": "screener",
             "rotation": "screener", "calendar": "screener", "indices": "screener", "market": "screener", "groups": "screener",
-            "balance": "stock", "seasonality": "stock", "stalker": "stock", "inventory": "stock",
+            "balance": "stock", "seasonality": "stock", "stalker": "stock", "inventory": "stock", "txchart": "stock",
             "tracker": "eval", "risk": "eval", "research": "eval", "health": "system", "coverage": "system"}
 
 
@@ -955,6 +957,17 @@ def inventory(ticker: str = "", range_: str = Query("", alias="range"), unit: st
     return _analysis({"active_page": "inventory", "error": None, "v": None}, "inventory.html", work)
 
 
+@app.get("/transaction-chart", response_class=HTMLResponse)
+def transaction_chart(ticker: str = "", range_: str = Query("", alias="range")) -> HTMLResponse:
+    """Running net of the broker groups (foreign, retail, institution, zombi) of one stock, plus the Sultan overlay."""
+    t, r = txchartmod.clean_ticker(ticker), txchartmod.clean_range(range_)
+
+    def work():
+        raw, _w, _h = _ANALYSIS_CACHE.get_or_compute(("txchart", t, r), lambda: txchartmod.load(t, r))
+        return txchartmod.build_view(raw, t, r)
+    return _analysis({"active_page": "txchart", "error": None, "v": None}, "txchart.html", work)
+
+
 def _counts(n_days: int) -> tuple[list, dict]:
     return _COVERAGE_CACHE.get_or_compute(("counts", n_days), lambda: cov.load_counts(n_days))[0]
 
@@ -1362,6 +1375,12 @@ def stock_detail(ticker: str, capital: float | None = None, risk_pct: float | No
             ctx["rf_status_short"] = retail_research.status(_retail_test())
         except Exception as exc:  # noqa: BLE001
             ctx["rfo"], ctx["rfo_error"] = None, type(exc).__name__
+        # The transaction chart (running net by broker group), 6 months, on its own: a failure only hides that panel.
+        try:
+            txraw = _ANALYSIS_CACHE.get_or_compute(("txchart", t, txchartmod.DEFAULT_RANGE), lambda: txchartmod.load(t, txchartmod.DEFAULT_RANGE))[0]
+            ctx["txv"] = txchartmod.build_view(txraw, t, txchartmod.DEFAULT_RANGE, uid="txs")
+        except Exception as exc:  # noqa: BLE001
+            ctx["txv"], ctx["tx_error"] = None, type(exc).__name__
         balance = capital * 1_000_000 if capital and capital > 0 else None
         ctx["v"] = stockmod.build_view(raw, _track_by_tag(), balance=balance, risk_pct=rp / 100, fee=CONFIG.fee_pct, zone_evidence=_zone_evidence())
         ctx["rule_test"] = _rule_test_for([t["code"] for t in ctx["v"]["tags_today"]])

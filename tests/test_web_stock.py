@@ -1037,3 +1037,23 @@ def test_the_corporate_actions_panel_lists_the_announcements_with_a_link_and_sur
     assert 'href="https://idx.example/a.pdf"' in t and t.index('id="cat-own"') < t.index('id="corp"')
     monkeypatch.setattr(stockmod, "load", lambda t: _raw())
     assert "Announcements" not in inline_assets(client.get("/stock/BBCA").text)           # no announcements: the second table is not drawn
+
+
+def test_stock_page_has_the_transaction_chart_panel_and_survives_its_failure(client, monkeypatch):
+    from vg.web import txchart
+
+    days = [date(2026, 6, 1) + timedelta(days=i) for i in range(10)]
+    rows = [(d, c, "D", b, s, 0, 0) for d in days for c, b, s in (("AK", 100, 0), ("YP", 0, 60), ("CC", 0, 40))]
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_raw()))
+    monkeypatch.setattr(txchart, "load", lambda t, r: {"period": days, "complete": days, "rows": rows, "closes": {d: 1000.0 for d in days}})
+    r = client.get("/stock/BBCA")
+    assert r.status_code == 200 and 'id="txchart"' in r.text and "running net by broker group" in r.text
+    assert 'href="/transaction-chart?ticker=BBCA"' in r.text and "Sultan houses for BBCA" in r.text
+
+    def boom(t, rng):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(txchart, "load", boom)
+    r = client.get("/stock/BBCA")
+    assert r.status_code == 200 and "Transaction chart</h2>" in r.text and "Could not be read (RuntimeError)" in r.text
+    assert "What happened to BBCA?" in r.text                           # the rest of the page is unaffected

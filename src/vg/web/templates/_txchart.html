@@ -1,0 +1,33 @@
+{# The transaction chart body, shared by /transaction-chart and the panel on /stock/<ticker>. `v` is txchart.build_view(). #}
+{% from "_macros.html" import chart_lwc %}
+{% macro txchart_body(v) -%}
+  {% if v.incomplete %}
+  <p class="note"><b>Not available yet: the stored broker tables are incomplete.</b> This chart uses the complete broker table (every broker that traded) and only days whose table is
+    complete (bought and sold value agree within 1%). Too few of the {{ v.n_all }} days of {{ v.ticker }} in this period have one (at least 80% are needed).</p>
+  {% elif not v.has_data %}
+  <p class="note"><b>No broker data for {{ v.ticker }}.</b> The complete broker table has nothing for this stock. Check the spelling, or it has not been collected for it yet.</p>
+  {% elif not v.chart %}
+  <p class="note"><b>Not enough to draw.</b> {{ v.n_days }} session{{ 's' if v.n_days != 1 else '' }} with a complete broker table is too few. Try a longer period.</p>
+  {% else %}
+  <p class="note">Each line is the running net (rupiah bought minus sold) of one group of brokers, counted from zero on {{ v.first }}. Solid lines are the main groups, dashed lines the overlay
+    and the small groups; every line is also named at its right end. The line underneath is the closing price. The groups come from the broker's code, not from who its client is,
+    so each one is an <b>estimate</b>. Foreign, Retail, Institution and Zombi do not overlap, and because every rupiah bought is sold by someone they add up to about zero.</p>
+  {% if v.n_gap %}<p class="note"><b>{{ v.n_gap }} of {{ v.n_all }} sessions are gaps</b>: their broker table is missing or incomplete, so the lines break there and that day's net is not counted.</p>{% endif %}
+  {% if not v.zombie_defined %}<p class="note"><b>Zombi is not drawn:</b> the list of houses that trade for their own account has not been set yet, and no code is guessed.</p>{% endif %}
+  <p class="note"><b>Sultan</b> is the three houses with the largest net buying of {{ v.ticker }} over this period, picked afterwards from this stock's own data. A line chosen because it ended high always ends high:
+    it shows who accumulated, not what comes next. <b>Not tested</b>: nothing here claims that any line leads the price. Descriptive only.</p>
+  {{ chart_lwc('inventory', none, v.chart, v.chart_m, 'Line chart: running net of the foreign, retail and institution brokers of ' ~ v.ticker ~ ', plus the Sultan overlay, ' ~ v.first ~ ' to ' ~ v.last ~ ', with the closing price underneath. The table below lists the same figures.', none, none, none, v.lwc) }}
+  <table class="cards" role="table" aria-label="Net by broker group for {{ v.ticker }}">
+    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" style="text-align:left">Group</th><th scope="col" role="columnheader">Net over the period</th>
+      <th scope="col" role="columnheader" title="The group's net as a share of everything bought in the period's complete sessions">Share of traded value</th></tr></thead>
+    <tbody role="rowgroup">{% for r in v.table %}<tr role="row">
+      <td role="cell" class="key" style="text-align:left"><span aria-hidden="true" style="display:inline-block;width:22px;height:0;border-top:3px {{ 'dashed' if r.dash else 'solid' }} {{ r.color }};vertical-align:middle;margin-right:6px"></span>{{ r.label }}</td>
+      <td role="cell" data-label="Net over the period" class="{{ r.cls }}">{{ r.net }}</td><td role="cell" data-label="Share of traded value" class="{{ r.cls }}">{{ r.share }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% if v.sultan_table %}
+  <p class="note">Sultan houses for {{ v.ticker }}, {{ v.first }} to {{ v.last }}:
+    {% for s in v.sultan_table %}<b>{{ s.code }}</b> ({{ s.group }}) <span class="{{ s.cls }}">{{ s.net }}</span>{{ ', ' if not loop.last else '.' }}{% endfor %}
+    Each also counts in its own group above.</p>
+  {% endif %}
+  {% endif %}
+{%- endmacro %}

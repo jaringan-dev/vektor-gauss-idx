@@ -4,7 +4,7 @@
   var toc = document.getElementById("toc"); if (!toc) return;
   var GROUPS = [
     ["Overview", [["price", "Price"], ["summary", "Summary"]]],
-    ["Broker flow", [["broker-map", "Broker map"], ["flow", "Foreign flow"], ["broker-days", "Broker days"], ["groups", "By group"], ["retail-flow", "Retail"], ["bounds", "Bounds"], ["brokers", "Top brokers"]]],
+    ["Broker flow", [["broker-map", "Broker map"], ["flow", "Foreign flow"], ["broker-days", "Broker days"], ["groups", "By group"], ["txchart", "Transaction chart"], ["retail-flow", "Retail"], ["bounds", "Bounds"], ["brokers", "Top brokers"]]],
     ["Signals & evidence", [["patterns", "Patterns"], ["broker-scoring", "Scoring"], ["historical-edge", "Edge history"]]],
     ["Price, risk & execution", [["risk", "Price zones"], ["execution", "Liquidity"], ["last-sessions", "Last 10"]]],
     ["Ownership", [["holders1pct", "Holders >1%"], ["ownership", "KSEI"], ["filings", "Filings"], ["insider-feed", "Insider"]]],

@@ -763,6 +763,78 @@ def inventory_chart(days: list[date], lines: list[dict], closes: list[float | No
     return _svg(uid, p_bottom + PAD_B, "Broker inventory", desc, "".join(body), width)
 
 
+# ---- transaction chart: running net of each broker GROUP, gaps kept, price underneath -----------------------------------------
+def _segments(xs: list[float], ys: list[float | None]) -> list[list[tuple[float, float]]]:
+    """Runs of consecutive points; a None breaks the line so a missing day is a visible gap, not a straight bridge."""
+    out: list[list[tuple[float, float]]] = []
+    cur: list[tuple[float, float]] = []
+    for x, y in zip(xs, ys):
+        if y is None:
+            if cur:
+                out.append(cur)
+            cur = []
+        else:
+            cur.append((x, y))
+    if cur:
+        out.append(cur)
+    return out
+
+
+def category_chart(days: list[date], lines: list[dict], closes: list[float | None], *, width: int = W, uid: str = "tx",
+                   tips: bool = True) -> str | None:
+    """lines: [{code, color, dash, vals}], `vals` the running net in rupiah per day (None = a day with no complete table: the line breaks).
+    Dashed lines are the overlay/small groups, solid the main groups; every line is also named at its right end, so colour is never the only key.
+    The price (close) sits in its own panel underneath. None with fewer than 5 days or no value to draw."""
+    if len(days) < 5 or not any(v is not None for ln in lines for v in ln["vals"]):
+        return None
+    xs, _step = _x_positions(len(days), width)
+    top, mid_bottom = PAD_T, 250
+    p_top, p_bottom = 276, 336
+    known = [v for ln in lines for v in ln["vals"] if v is not None]
+    lo, hi = min([0.0] + known), max([0.0] + known)
+    y = _scale(lo, hi, top, mid_bottom)
+    body = [f'<line x1="{PAD_L}" x2="{width - PAD_R}" y1="{y(0):.1f}" y2="{y(0):.1f}" stroke="var(--muted)"/>',
+            f'<text x="{PAD_L + 2}" y="{top + 9}" fill="var(--muted)">{_fmt_inv(hi, "value")}</text>',
+            f'<text x="{PAD_L + 2}" y="{mid_bottom - 2}" fill="var(--muted)">{_fmt_inv(lo, "value")}</text>',
+            f'<text x="{PAD_L + 2}" y="{y(0) - 3:.1f}" fill="var(--muted)">0</text>']
+    ends = []
+    for ln in lines:
+        dash = ' stroke-dasharray="5 3"' if ln["dash"] else ""
+        final = next((v for v in reversed(ln["vals"]) if v is not None), None)
+        tip = f'<title>{escape(ln["code"])}: {_fmt_inv(final, "value")} over the period</title>' if tips and final is not None else ""
+        for seg in _segments(xs, [None if v is None else y(v) for v in ln["vals"]]):
+            pts = " ".join(f"{px:.1f},{py:.1f}" for px, py in seg)
+            if len(seg) == 1:                                     # a lone day between two gaps: a dot, so it is not lost
+                body.append(f'<circle cx="{seg[0][0]:.1f}" cy="{seg[0][1]:.1f}" r="1.8" fill="{ln["color"]}"/>')
+            else:
+                body.append(f'<polyline points="{pts}" fill="none" stroke="{ln["color"]}" stroke-width="1.8"{dash}>{tip}</polyline>')
+        if final is not None:
+            ends.append([y(final), ln["code"], ln["color"]])
+    ends.sort(key=lambda e: e[0])                                 # nudge the end labels apart so none sits on another
+    for i in range(1, len(ends)):
+        if ends[i][0] - ends[i - 1][0] < 11:
+            ends[i][0] = ends[i - 1][0] + 11
+    for ey, name, col in ends:
+        body.append(f'<text x="{xs[-1] + 5:.1f}" y="{ey + 4:.1f}" fill="{col}" font-weight="700">{escape(name)}</text>')
+    prices = [c for c in closes if c is not None]
+    if len(prices) >= 2:
+        yp = _scale(min(prices), max(prices), p_top, p_bottom)
+        seg = " ".join(f"{x:.1f},{yp(c):.1f}" for x, c in zip(xs, closes) if c is not None)
+        body.append(f'<polyline points="{seg}" fill="none" stroke="var(--fg)" stroke-width="1.5" opacity=".85">'
+                    f'<title>Close: {_fmt_price(prices[0])} to {_fmt_price(prices[-1])}</title></polyline>')
+        body.append(f'<text x="{PAD_L + 2}" y="{p_top + 9}" fill="var(--muted)">{_fmt_price(max(prices))}</text>'
+                    f'<text x="{PAD_L + 2}" y="{p_bottom - 2}" fill="var(--muted)">{_fmt_price(min(prices))}</text>'
+                    f'<text x="{width - PAD_R + 4}" y="{p_top + 9}" fill="var(--muted)">price</text>')
+    body.append(_axis_x(days, xs, top, p_bottom, width))
+    gaps = sum(1 for v in lines[0]["vals"] if v is None)
+    finals = ", ".join(f'{ln["code"]} {_fmt_inv(next((v for v in reversed(ln["vals"]) if v is not None), 0.0), "value")}' for ln in lines)
+    desc = (f"Running net in rupiah of each group of brokers over {len(days)} sessions, {days[0].isoformat()} to {days[-1].isoformat()}"
+            + (", with the closing price underneath. " if len(prices) >= 2 else ". ")
+            + f"Over the period: {finals}." + (f" {gaps} session{'s' if gaps != 1 else ''} without a complete broker table are gaps in the lines." if gaps else "")
+            + " The table below the chart lists the same figures.")
+    return _svg(uid, p_bottom + PAD_B, "Transaction chart by broker group", desc, "".join(body), width)
+
+
 # ---- one index: a plain line of closes --------------------------------------------------------------------------------------
 def index_line(days: list[date], closes: list[float], *, width: int = W, height: int = 300, uid: str = "idx", tips: bool = True) -> str | None:
     """Daily closes of one index as a line over a faint area. Green when it ends above where it began, red when below (never colour
