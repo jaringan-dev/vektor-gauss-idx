@@ -150,6 +150,7 @@ TradeRecorder) harus tetap nonaktif: feed hanya mengizinkan satu koneksi WebSock
 | Feed: riwayat harga (cadangan) | `sources/vektorgauss.py` | `collect-price-history` | `price_bars` (tidak menimpa IDX) |
 | Feed: broker summary (top-20 net beli) | `sources/vektorgauss.py`, `collect.py` | `collect-broker-summary`, `broker-deep` | `broker_flows`, `broker_levels` |
 | Feed: broker summary lengkap (`all_data=true`) | `brokerfull.py` | `collect-broker-full` (`--sessions N --budget C`; `--liquid-first` = hanya watchlist, holdings, dan saham likuid hari itu, untuk backfill riwayat sebelum nama sticky/radar; `--plan` baca-saja) | `broker_flows_full` |
+| Riwayat `broker_flows_full` | sejak 2 Jan 2026 lengkap untuk seluruh universe (backfill 3 Des 2026, 66.327 panggilan, 0 gagal); setelah backfill, restart `vg-web` agar cache halaman terbaca ulang | `collect-broker-full --liquid-first` lalu tanpa flag | - |
 | Feed: riwayat broker saham TIDAK likuid (yang tak pernah diambil K7; > Rp0,1 M per hari, sejak 2023) | `brokerfull.py` (`plan_illiquid`, `backfill_illiquid`) | `broker-illiquid` (dijalankan `deep_backfill.sh` dengan sisa budget K7; berhenti sendiri bila drive host < 10 GB) | `broker_flows_full` (tabel lengkap + arsip mentah). Keputusan user 10 Nov sebelum kuota feed turun ≈ 6 Des: ±260k panggilan. Tidak dibaca engine/sinyal |
 | Feed: inventori broker | `collect.py` | `collect-broker-inventory` | `broker_inventory` |
 | Feed: done details (HAKA/HAKI) | `collect.py` | `collect-done-details` | `done_by_price` |
