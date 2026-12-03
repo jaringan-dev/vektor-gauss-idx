@@ -17,6 +17,7 @@
 
   var charts = [];                                                       // mounted contexts; a theme change rebuilds them from their cached data
   var BPI_BAND = 10;
+  var BPI_COLOR = "#a855f7";                                             // the BPI line over the candles on /transaction-chart (purple: not one of the broker groups' colours)
   var AVG_N = 5;                                                         // sessions in the average line of the BPI and retail panes
 
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
@@ -135,6 +136,8 @@
       ctx.chart.remove();
       ctx.chart = null;
     }
+    if (ctx.bpiTag) { ctx.bpiTag.remove(); ctx.bpiTag = null; }          // the BPI label of the overlay is redrawn with the chart
+    ctx.bpiUpdate = null;
     var daily = ctx.interval === "1d";
     var hasBpi = daily && ok(d.bpi, "bpi"), hasFlow = daily && ok(d.flow, "flow"), hasRet = daily && ok(d.retail, "retail"), hasPat = daily && ok(d.patterns, "patterns");
     var hasTx = daily && ok(d.txchart, "txchart");
@@ -192,14 +195,34 @@
       var orows = d.bpi.series.bpi;
       orows.forEach(function (r) { maps.bpi[r.time] = r.value; });
       var lineOpts = { priceScaleId: "bpi", lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 1, minMove: 0.1 } };
-      var od = chart.addSeries(LW.LineSeries, Object.assign({ color: alpha(p.fg, 0.35), lineWidth: 1 }, lineOpts), 0);
+      var od = chart.addSeries(LW.LineSeries, Object.assign({ color: alpha(BPI_COLOR, 0.45), lineWidth: 1 }, lineOpts), 0);
       od.setData(orows.map(function (r) { return { time: r.time, value: r.value }; }));
-      var oa = chart.addSeries(LW.LineSeries, Object.assign({ color: alpha(p.fg, 0.95), lineWidth: 2 }, lineOpts), 0);
-      oa.setData(avgLine(orows, maps.bpiAvg));
+      var oa = chart.addSeries(LW.LineSeries, Object.assign({ color: BPI_COLOR, lineWidth: 2 }, lineOpts), 0);
+      var oavg = avgLine(orows, maps.bpiAvg);
+      oa.setData(oavg);
       chart.priceScale("bpi").applyOptions({ visible: false, scaleMargins: { top: 0.55, bottom: 0.22 } });
       [BPI_BAND, 0, -BPI_BAND].forEach(function (v) {
-        oa.createPriceLine({ price: v, color: alpha(p.muted, v === 0 ? 0.9 : 0.6), lineWidth: 1, lineStyle: v === 0 ? LW.LineStyle.Dashed : LW.LineStyle.Dotted, axisLabelVisible: false, title: "" });
+        oa.createPriceLine({ price: v, color: alpha(BPI_COLOR, v === 0 ? 0.7 : 0.45), lineWidth: 1, lineStyle: v === 0 ? LW.LineStyle.Dashed : LW.LineStyle.Dotted, axisLabelVisible: false, title: "" });
       });
+      var tag = document.createElement("span");                         // the label of the line: "BPI" and the 5-session average on the last day on screen, at the right end of the line (the BPI scale itself is not drawn)
+      tag.className = "lwc-tag";
+      tag.style.background = BPI_COLOR;
+      tag.hidden = true;
+      host.appendChild(tag);
+      ctx.bpiTag = tag;
+      ctx.bpiUpdate = function () {
+        try {
+          var r = chart.timeScale().getVisibleRange(), to = r ? key(r.to) : "9999-99-99", row = null;
+          oavg.forEach(function (x) { if (x.time <= to) row = x; });
+          var y = row ? oa.priceToCoordinate(row.value) : null;
+          if (y === null || y === undefined || y < 0 || y > host.clientHeight) { tag.hidden = true; return; }
+          tag.textContent = "BPI " + (row.value > 0 ? "+" : "") + fmt(row.value, 1);
+          tag.style.top = Math.round(y) + "px";
+          tag.style.right = ((chart.priceScale("right").width() || 60) + 4) + "px";
+          tag.hidden = false;
+        } catch (e) { tag.hidden = true; }                               // a label that cannot be placed only costs the label
+      };
+      if (!ctx.bpiRO && window.ResizeObserver) { ctx.bpiRO = new ResizeObserver(function () { if (ctx.bpiUpdate) ctx.bpiUpdate(); }); ctx.bpiRO.observe(host); }
     }
     var txLines = [], txRows = [], txPool = {};
     if (hasTx) {                                                         // running net of each broker group, from zero at the left edge of the days on screen
@@ -309,7 +332,7 @@
       var c = t && param.seriesData ? param.seriesData.get(cs) : null;
       if (c && c.open !== undefined) show(t, c); else showNewest();
     });
-    chart.timeScale().subscribeVisibleTimeRangeChange(function () { updateCum(); updateTx(); showNewest(); });
+    chart.timeScale().subscribeVisibleTimeRangeChange(function () { updateCum(); updateTx(); showNewest(); if (ctx.bpiUpdate) ctx.bpiUpdate(); });
 
     ctx.chart = chart;
     ctx.last = d.candles.asof || candles[candles.length - 1].time;
@@ -325,6 +348,7 @@
     updateCum();
     updateTx();
     showNewest();
+    if (ctx.bpiUpdate) { ctx.bpiUpdate(); window.requestAnimationFrame(ctx.bpiUpdate); }   // once now, once after the scales have settled
     parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx });
   }
 

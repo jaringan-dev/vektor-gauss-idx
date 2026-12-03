@@ -495,4 +495,9 @@ def test_chart_js_draws_the_bpi_over_the_candles_only_when_the_page_asks_and_the
     assert 'priceScaleId: "bpi"' in js and 'chart.priceScale("bpi").applyOptions({ visible: false' in js   # a scale of its own that is not drawn...
     assert "maps.bpi[r.time] = r.value;" in js and "avgLine(orows, maps.bpiAvg)" in js          # ...the legend still reads the day's value and the 5-session average
     assert "parts({ bpi: hasBpi," in js                                                           # the note about the BPI shows for either form
+    assert 'var BPI_COLOR = "#a855f7"' in js and "color: BPI_COLOR, lineWidth: 2" in js           # the BPI lines are purple, not the text colour (no two lines alike)
+    assert 'tag.className = "lwc-tag"' in js and '"BPI " + (row.value > 0' in js                 # a label at the right end of the line: "BPI" and its value on the last day on screen
+    assert 'if (ctx.bpiTag) { ctx.bpiTag.remove(); ctx.bpiTag = null; }' in js                   # a redraw (range, theme) never leaves a second label behind
+    css = (STATIC / "css" / "base.css").read_text(encoding="utf-8")
+    assert ".lwc-tag { position:absolute;" in css and "pointer-events:none" in css.split(".lwc-tag {")[1].split("}")[0]   # the label never takes the pointer from the chart
 
