@@ -86,13 +86,17 @@
     {#- The arjum data feed's own tables (vg collect-market-cap / collect-movers / collect-screener): descriptions of the day, not signals. -#}
     <section class="panel" id="feed-data">
       <h2>From the data feed</h2>
-      <p class="note">The feed's own end-of-day answers, stored as received and dated separately from the ranking above. They can differ a little from it
-        (another cut-off for the board and for the liquid line). Nothing here is a signal or a score.</p>
+      <p class="note">The feed's own end-of-day answers, stored as received and dated separately from the ranking above. They can differ from it:
+        another cut-off for the board and for the liquid line, and the feed's change can be worked out from a different price than our close
+        against the previous close (on 3 Dec 2026 it gave BBCA -3.24% where the closes 6,175 → 5,950 give -3.64%). A move far beyond the
+        exchange's daily limit (for example -90%) is not a regular-market close, since the regular market stops a stock at that limit; it can
+        come from a trade outside it, such as a negotiated deal. The figure after each stock is its traded value. Nothing here is a signal or a score.</p>
       {% if fd.lists %}
       <h3 class="subhead">Rankings of {{ fd.movers_day }}</h3>
       <div class="grid kpis">
         {% for lst in fd.lists %}
         <div class="kpi"><div class="k">{{ lst.title }}</div>
+          {% if lst.ranked_by %}<div class="note">ranked by the feed on {{ lst.ranked_by }}, which is not stored; the figure is traded value</div>{% endif %}
           <div class="s">{% for r in lst.rows %}<div>{{ ticker(r.ticker) }} <span class="{{ r.chg.c }}">{{ r.chg.t }}</span> · {{ r.value }}</div>{% endfor %}</div></div>
         {% endfor %}
       </div>

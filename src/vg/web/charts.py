@@ -11,6 +11,8 @@ from __future__ import annotations
 from datetime import date
 from html import escape
 
+from . import fmt
+
 W = 720                      # default (desktop) viewBox width; a narrower variant is rendered for phones
 W_MOBILE = 380
 PAD_L, PAD_R, PAD_T, PAD_B = 8, 58, 10, 22
@@ -263,11 +265,14 @@ def _day_marks(x: float, cw: float, y, a: float, b: float, amp: float, label: st
         top, bottom = sorted((y(clip(v1)), y(clip(v2))))
         return f'<rect x="{x - cw / 2:.1f}" y="{top:.1f}" width="{cw:.1f}" height="{max(1.0, bottom - top):.1f}" fill="{fill}" opacity="{op}"/>'
 
-    rng = f"between {a * 100:+.1f}% and {b * 100:+.1f}% of traded value"
+    # A thinly traded day can be certain about a tiny share (0.004%): one decimal would print "between -0.0% and -0.0%" under a
+    # "certain" label, so small ranges get three decimals.
+    dp = 1 if max(abs(a), abs(b)) * 100 >= 0.05 else 3
+    rng = f"between {fmt.signed(a * 100, dp)}% and {fmt.signed(b * 100, dp)}% of traded value"
     if kind == "buy":
-        shapes, words = rect(0, a, "var(--pos)", ".9") + rect(a, b, "var(--pos)", ".3"), f"net buying is certain: {rng} (at least {a * 100:+.1f}%)"
+        shapes, words = rect(0, a, "var(--pos)", ".9") + rect(a, b, "var(--pos)", ".3"), f"net buying is certain: {rng} (at least {fmt.signed(a * 100, dp)}%)"
     elif kind == "sell":
-        shapes, words = rect(0, b, "var(--neg)", ".9") + rect(b, a, "var(--neg)", ".3"), f"net selling is certain: {rng} (at least {abs(b) * 100:.1f}% sold)"
+        shapes, words = rect(0, b, "var(--neg)", ".9") + rect(b, a, "var(--neg)", ".3"), f"net selling is certain: {rng} (at least {abs(b) * 100:.{dp}f}% sold)"
     else:
         shapes, words = rect(a, b, "var(--muted)", ".4"), f"unclear: {rng} (could be either way)"
     cap = ""

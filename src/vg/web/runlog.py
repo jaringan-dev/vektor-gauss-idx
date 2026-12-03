@@ -13,17 +13,29 @@ ERR_CHARS = 140
 FILTERS = ("all", "problems")
 
 
+PROBLEM_HOURS = 24
+
+
 def load(limit: int = LIMIT) -> list[tuple]:
+    """The newest `limit` runs, plus every problem run of the last PROBLEM_HOURS that is older than those. One EOD writes ~300
+    `collect_broker` rows, which pushed the 18:46 `collect_index blocked` row of 3 Dec 2026 out of the newest 80, and the page then
+    said "every recent run finished ok"."""
     from ..db import connect
 
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT phase, batch_date, status, rows_affected, error, started_at, finished_at FROM run_log "
-                    "ORDER BY started_at DESC NULLS LAST, run_id DESC LIMIT %s", (int(limit),))
+                    "WHERE run_id IN (SELECT run_id FROM run_log ORDER BY started_at DESC NULLS LAST, run_id DESC LIMIT %s) "
+                    "OR (status <> ALL(%s) AND started_at > now() - make_interval(hours => %s)) "
+                    "ORDER BY started_at DESC NULLS LAST, run_id DESC", (int(limit), list(OK_STATUSES), PROBLEM_HOURS))
         return cur.fetchall()
 
 
 def _secs(a, b) -> int | None:
-    return None if a is None or b is None else max(0, round((b - a).total_seconds()))
+    # Every writer inserts finished_at only and started_at takes its DEFAULT now() in the same statement, so the two are identical:
+    # the run time was never recorded, and "0 s" would be a false figure.
+    if a is None or b is None or a == b:
+        return None
+    return max(0, round((b - a).total_seconds()))
 
 
 def view(rows: list[tuple], only: str = "all") -> dict:

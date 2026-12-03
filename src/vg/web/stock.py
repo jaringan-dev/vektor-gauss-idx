@@ -440,7 +440,9 @@ def ownership_view(rows) -> dict | None:
         row = {"label": label, "color": color, "now": fmt.pct_plain(now, 1), "then": None, "delta": None, "delta_c": ""}
         if then_g and sum(then_g.values()):
             then = then_g[key] / sum(then_g.values())
-            pts = round((now - then) * 100, 1) + 0.0                  # + 0.0 turns -0.0 into 0.0, so a flat group never prints "-0.0 pts"
+            # From the two shares as printed (one decimal), so the change always equals Now - Then on screen (67.9% - 78.6% = -10.7,
+            # not -10.8 from the unrounded shares). + 0.0 turns -0.0 into 0.0, so a flat group never prints "-0.0 pts".
+            pts = round(round(now * 100, 1) - round(then * 100, 1), 1) + 0.0
             row.update(then=fmt.pct_plain(then, 1), delta=f"{pts:+.1f} pts", delta_c="" if pts == 0 else fmt.signcls(pts))
         shift.append(row)
     return {"chart": chart, "chart_m": chart_m, "legend": legend, "shift": shift, "latest": last["d"].strftime("%b %Y"),

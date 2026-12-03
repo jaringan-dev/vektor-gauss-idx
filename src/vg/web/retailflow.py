@@ -145,7 +145,7 @@ def one(raw: dict, ticker: str) -> dict | None:
 def idr_short(x: float | None) -> str:
     """Signed rupiah, short (fmt.idr), but never a bare digit string: below Rp1M it reads +0.8M / -0.1M."""
     if x is not None and abs(x) < 1e6:
-        return f"{x / 1e6:+.1f}M"
+        return f"{fmt.signed(x / 1e6, 1)}M"
     return fmt.idr(x)
 
 

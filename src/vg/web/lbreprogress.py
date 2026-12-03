@@ -28,7 +28,8 @@ ACTIVE_MINUTES = 30                 # rows fetched within this many minutes = wo
                                     # most reports are announced on 2-3 days of the month (up to ~370), so a busy day takes ~20 minutes before its rows appear
 RECENT_LOG_MINUTES = 90             # a log event this recent also counts as "working" (a chunk takes ~1 h between two log lines)
 TAIL_BYTES = 200_000
-MIN_PACE = 300                      # reports an hour below which no estimate is made: a run that has just restarted (or was stopped) would give a silly figure
+STALE_PAUSE_MINUTES = 24 * 60        # an end-of-day pause older than this was never resumed
+MIN_PACE = 300                     # reports an hour below which no estimate is made: a run that has just restarted (or was stopped) would give a silly figure
 TYPICAL_REPORTS = 880               # reports in a normal month, used only until months have finished to measure it from
 _DONE = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d{4}-\d{2}-\d{2}) (?:skip|refetch) ok\b")
 _COUNT = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d+)\s*$")
@@ -147,6 +148,9 @@ def view(db: dict | None, files: dict | None, now: datetime) -> dict | None:
     elif last["kind"] == "stop":
         why, level = stop_reason(last["text"])
         state = "stopped"
+        if why.startswith("paused for the end-of-day window") and since_log is not None and since_log > STALE_PAUSE_MINUTES:
+            # 3 Dec 2026: the page still said "paused for the EOD window" six days after the 27 Nov stop; a pause that old is a stop.
+            why = f"stopped for the end-of-day window {_ago(since_log)} and not started again since; start it again outside the EOD window"
     elif last["kind"] == "finished":
         state, level, why = "finished", "ok", "every chunk of the plan has run"
     elif active or (since_log is not None and since_log <= RECENT_LOG_MINUTES):

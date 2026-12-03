@@ -117,7 +117,7 @@ def market_cells(raw: dict) -> list[dict]:
     b = raw.get("breadth")
     if b and b[0] is not None:
         out.append({"label": "Stocks up / down / flat", "value": f"{b[0]:,} / {b[1]:,} / {b[2]:,}",
-                    "chip": fmt.money_words(_f(b[3])), "c": ""})
+                    "chip": fmt.money_words(_f(b[3])) + " traded" if b[3] is not None else "", "c": ""})
     fr = raw.get("foreign")
     if fr and fr[0] is not None:
         net = float(fr[0])

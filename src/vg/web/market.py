@@ -124,7 +124,9 @@ def build_view(raw: dict) -> dict:
     if raw["composite"]:
         d, last = raw["composite"][0][0], float(raw["composite"][0][1])
         prev = float(raw["composite"][1][1]) if len(raw["composite"]) > 1 else None
-        comp = {"date": d, "last": last, "chg": fmt.cell((last / prev - 1) if prev else None)}
+        # stale: the index feed can fail on a day the price feed worked (3 Dec 2026: collect_index blocked), and the query takes the
+        # newest close on or before the session, so the page must say which day that close belongs to.
+        comp = {"date": d, "last": last, "chg": fmt.cell((last / prev - 1) if prev else None), "stale": d != raw["session"]}
     leaders = {k: movers.rank(raw["rows"], k, liquid=True, limit=LEADERS) for k in ("gainer", "loser", "value")}
     return {"empty": False, "session": raw["session"], "comp": comp, "breadth": b,
             "total_value": fmt.idr(b["total_value"]).lstrip("+") if b["total_value"] else "n/a", "leaders": leaders,

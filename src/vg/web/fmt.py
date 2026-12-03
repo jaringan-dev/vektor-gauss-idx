@@ -7,9 +7,16 @@ from __future__ import annotations
 import re
 
 
+def signed(v: float, dp: int = 2) -> str:
+    """A number with its sign, '+1.23' / '-1.23', but a value that rounds to zero is printed bare: '0.00', never '-0.00' (a tiny
+    negative value) or '+0.00' (it reads as a rise when nothing moved)."""
+    s = f"{v:+.{dp}f}"
+    return s[1:] if float(s) == 0 else s
+
+
 def pct(x: float | None, dp: int = 2) -> str:
-    """Signed percent: +1.23%."""
-    return f"{x * 100:+.{dp}f}%" if x is not None else "n/a"
+    """Signed percent: +1.23%; zero (after rounding) is 0.00%."""
+    return f"{signed(x * 100, dp)}%" if x is not None else "n/a"
 
 
 def pct_plain(x: float | None, dp: int = 1) -> str:
@@ -40,12 +47,12 @@ def idr(x: float | None) -> str:
         return "n/a"
     a = abs(x)
     if a >= 1e12:
-        return f"{x / 1e12:+.1f}T"
+        return f"{signed(x / 1e12, 1)}T"
     if a >= 1e9:
-        return f"{x / 1e9:+.1f}B"
+        return f"{signed(x / 1e9, 1)}B"
     if a >= 1e6:
-        return f"{x / 1e6:+.0f}M"
-    return f"{x:+.0f}"
+        return f"{signed(x / 1e6, 0)}M"
+    return signed(x, 0)
 
 
 def money_words(x: float | None) -> str:
@@ -80,5 +87,7 @@ def corp_detail(ca_type: str, exercise_ratio: str | None, proceed_ratio: str | N
     "5 : 1") is shown as KSEI wrote it."""
     detail = (proceed_ratio or exercise_ratio or "").strip()
     if ca_type == "cash_dividend" and _PLAIN_NUMBER.fullmatch(detail):
+        if float(detail.replace(",", "")) == 0:  # KSEI lists some dividends with 0 (AADI/ADRO ex Dec 2026): not a dividend of Rp 0
+            return "No rupiah amount in the schedule"
         return f"Rp {detail} per share"        # the unit spells out that the point is a decimal point, not a thousands separator
     return detail

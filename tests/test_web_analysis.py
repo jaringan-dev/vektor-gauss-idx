@@ -103,7 +103,9 @@ def test_balance_page(client, monkeypatch):  # noqa: F811
     webapp._ANALYSIS_CACHE.clear()
     monkeypatch.setattr(balance, "load", lambda t, m: months())
     r = client.get("/balance?ticker=BBCA&months=24")
-    assert r.status_code == 200 and "BBCA: ownership by month" in r.text and "held scripless" in r.text and "42.6%" in r.text
+    assert r.status_code == 200 and "BBCA: ownership by month" in r.text and "42.6%" in r.text
+    # 3 Dec 2026: the scripless share is now said the right way round ("of which 42.6% is held scripless" read as if KSEI held more)
+    assert "lots in KSEI (scripless, electronic), which is 42.6% of all listed shares" in r.text
     monkeypatch.setattr(balance, "load", lambda t, m: [])
     webapp._ANALYSIS_CACHE.clear()
     assert "No KSEI ownership detail for ZZZZ" in client.get("/balance?ticker=ZZZZ").text

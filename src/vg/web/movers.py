@@ -240,6 +240,16 @@ def tape(raw: dict, per_board: int = TAPE_PER_BOARD) -> dict:
 
 _FEED_LISTS = {("chg", "gainers"): "Top gainers", ("chg", "losers"): "Top losers", ("value", "top"): "Top value", ("lot", "top"): "Top volume (lots)",
                ("freq", "top"): "Top frequency"}
+# feed_movers_daily stores one figure per row, the traded value, whatever the list was ranked by: on the volume and frequency lists the
+# number on screen is therefore NOT the lots or the trades (3 Dec 2026 audit: "Top frequency … BBCA · 1.5T" read as 1.5T trades).
+_FEED_RANKED_BY = {("lot", "top"): "lots", ("freq", "top"): "number of trades"}
+
+
+def _feed_value(x: float | None) -> str:
+    """Traded value with its unit always written: Rp1.5T, Rp76.7B, Rp15M, and Rp300,000 below a million (fmt.idr would print a bare 300000)."""
+    if x is None:
+        return "n/a"
+    return f"Rp{x:,.0f}" if abs(x) < 1e6 else "Rp" + fmt.idr(x).lstrip("+")
 
 
 def feed_view(feed: dict | None) -> dict | None:
@@ -248,16 +258,20 @@ def feed_view(feed: dict | None) -> dict | None:
     if not feed:
         return None
     lists: dict = {}
+    ranked_by: dict = {}
     for cat, name, rank_, ticker, price, chg, value in feed.get("movers") or []:
         title = _FEED_LISTS.get((cat, name)) or f"{cat} / {name}"
+        if (cat, name) in _FEED_RANKED_BY:
+            ranked_by[title] = _FEED_RANKED_BY[(cat, name)]
         lists.setdefault(title, []).append({"rank": rank_, "ticker": ticker, "price": _int(_f(price)),
-                                            "chg": fmt.cell(None if chg is None else float(chg) / 100), "value": _money(_f(value))})
+                                            "chg": fmt.cell(None if chg is None else float(chg) / 100), "value": _feed_value(_f(value))})
     mcap = [{"rank": i, "ticker": t, "name": n or "", "close": _int(_f(c)), "market_cap": _money(_f(m)), "shares": _int(_f(sh)),
              "turn": "n/a" if tr is None else f"{float(tr) * 100:.3f}%"} for i, (t, n, c, m, sh, tr) in enumerate(feed.get("mcap") or [], start=1)]
     codes = [{"ticker": t, "name": n or ""} for t, n in feed.get("screener") or []]
     if not (lists or mcap or codes):
         return None
-    return {"movers_day": feed["movers_day"].isoformat() if feed.get("movers_day") else None, "lists": [{"title": k, "rows": v} for k, v in lists.items()],
+    return {"movers_day": feed["movers_day"].isoformat() if feed.get("movers_day") else None,
+            "lists": [{"title": k, "rows": v, "ranked_by": ranked_by.get(k)} for k, v in lists.items()],
             "mcap_day": feed["mcap_day"].isoformat() if feed.get("mcap_day") else None, "mcap_total": feed.get("mcap_total") or 0, "mcap": mcap,
             "screener_day": feed["screener_day"].isoformat() if feed.get("screener_day") else None, "screener": codes}
 

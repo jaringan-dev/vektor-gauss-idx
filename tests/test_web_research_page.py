@@ -48,11 +48,13 @@ def test_page_states_status_separates_signal_from_pays_and_flags_the_avoid_signa
     r = client.get("/research")
     assert r.status_code == 200
     for needle in ("Exploratory", "separately for every pattern", "a statistically significant edge of a tenth of a percent",
-                   "<b>Signal:</b>", "<b>Pays:</b>", "Does not pay", "Pays: ", "Avoid-signal", "reliable shortfall",
+                   "<b>Signal:</b>", "<b>Pays:</b>", "Does not pay", "Pays: ", "Reliable shortfall: ", "reliable shortfall",
                    "At least 0.5%", "retail short selling is not available", "The sector map covers about 99%"):
         if needle == "At least 0.5%":
             needle = "of at least 0.5% per trade after costs"
         assert needle in r.text, needle
+    low = r.text.lower()                                                          # AGENTS.md §5: no buy/sell/avoid advice on the web (3 Dec 2026)
+    assert "avoid-signal" not in low and "reason not to buy" not in low and "hold off" not in low
     assert "we do not have yet" not in r.text and "None" not in r.text.split("<tbody>", 1)[-1].split("</tbody>", 1)[0]
 
 
@@ -71,7 +73,7 @@ def test_a_snapshot_saved_before_the_new_fields_still_renders(client, monkeypatc
     p["params"].pop("hurdle_net")
     monkeypatch.setattr(webapp, "_research_snapshot", lambda: (p, dt.datetime(2026, 11, 3, 9, 0)))
     r = client.get("/research")
-    assert r.status_code == 200 and "Exploratory" in r.text and "<b>Signal:</b>" not in r.text and "Avoid-signal: " not in r.text
+    assert r.status_code == 200 and "Exploratory" in r.text and "<b>Signal:</b>" not in r.text and "Reliable shortfall: " not in r.text
 
 
 def test_page_shows_the_two_way_and_unclipped_columns_and_explains_them(client, monkeypatch):

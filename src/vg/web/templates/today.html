@@ -87,7 +87,9 @@
     <div class="panel">
       <h2>Foreign brokers: the data is certain about the direction</h2>
       <p class="note">Stocks where the {{ term('certain_bounds', 'certain range') }} of foreign-broker net flow is entirely above (or below) 5% of traded value
-         and the price pattern fits: {{ tag_chip('BROKER2-ASING-AKUM') }} and {{ tag_chip('BROKER2-ASING-DIST') }}. Largest by traded value. These patterns have not passed the forward test.</p>
+         and the price pattern fits: {{ tag_chip('BROKER2-ASING-AKUM') }} and {{ tag_chip('BROKER2-ASING-DIST') }}. Largest by traded value. These patterns have not passed the forward test.
+         "Weakness" and "strength" are the price over 5 sessions; the first figure is today's change only, so a stock can be down today and still
+         be on the "into strength" list.</p>
       <div class="grid">
         <div><h3 style="font-size:14px;margin:0 0 4px">Certainly buying into weakness ({{ v.certain.buy_n }} today)</h3>
           {% if v.certain.buy %}<table aria-label="Stocks the data says foreign brokers are certainly buying"><tbody>{% for r in v.certain.buy %}<tr><td style="text-align:left">{{ ticker(r.ticker) }}</td><td>{{ r.chg.t }}</td><td>{{ r.bounds or '—' }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="note">None today.</p>{% endif %}</div>

@@ -603,7 +603,7 @@
         <tbody>{% for r in h1.rows %}
           <tr><td style="text-align:left"><b>{{ r.investor }}</b></td><td><span class="h1-pct">{{ r.pct }}</span></td>
             <td>{{ r.scrip }}</td><td>{{ r.scripless }}</td><td style="text-align:left">{{ r.classification }}</td>
-            <td style="text-align:left">{{ r.origin }}</td><td style="text-align:left">{% if r.controller %}<span class="badge probation">{{ r.controller }}</span>{% endif %}</td></tr>{% endfor %}
+            <td style="text-align:left">{{ r.origin }}</td><td style="text-align:left">{% if r.controller %}<span class="badge probation">{{ r.controller }}</span>{% else %}<span class="na" title="Not reported as the controller">—</span>{% endif %}</td></tr>{% endfor %}
         </tbody>
       </table>
       </div>
@@ -683,16 +683,18 @@
         {% if ins.partial %}Older rows of this stock are not loaded yet, so this list is only its newest part, not its history.{% endif %}
         {% if ins.any_other %}Only <i>Bought</i>, <i>Sold</i> and <i>Cross</i> are trades on the market; the other kinds (rights issue, option exercise, split, transfer and so on) are corporate actions or transfers and are marked.{% endif %}
         The feed's list can also name holders who are not directors or commissioners (for example a depositary bank).
-        {% if ins.any_unnamed %}Some rows come from the feed without a name; they are shown as "(no name given)" with their date, size and price as the feed gave them.{% endif %}</p>
+        {% if ins.any_unnamed %}Some rows come from the feed without a name; they are shown as "(no name given)" with their date, size and price as the feed gave them.{% endif %}
+        {% if ins.missing %}The feed gives no {{ ins.missing|join(', ') }} for any of these rows, so {{ 'that column is' if ins.missing|length == 1 else 'those columns are' }} left out.{% endif %}</p>
       <div class="table-scroll" role="region" aria-label="Insider transactions, scrolls inside this box" tabindex="0">
       <table aria-label="Insider transactions">
-        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Who</th><th scope="col" style="text-align:left">Role</th>
+        {% set ic = ins.cols or {'role': true, 'price': true, 'broker': true} %}
+        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Who</th>{% if ic.role %}<th scope="col" style="text-align:left">Role</th>{% endif %}
           <th scope="col" style="text-align:left">Action</th><th scope="col">Shares changed</th><th scope="col">Holding after</th><th scope="col">Percent after</th>
-          <th scope="col">Price</th><th scope="col" style="text-align:left">Broker</th></tr></thead>
+          {% if ic.price %}<th scope="col">Price</th>{% endif %}{% if ic.broker %}<th scope="col" style="text-align:left">Broker</th>{% endif %}</tr></thead>
         <tbody>{% for r in ins.rows %}
-          <tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ r.name }}</td><td style="text-align:left">{{ r.role }}</td>
+          <tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ r.name }}</td>{% if ic.role %}<td style="text-align:left">{{ r.role }}</td>{% endif %}
             <td style="text-align:left">{{ r.action }}{% if not r.market %} <span class="note">not a market trade</span>{% endif %}</td><td class="{{ r.change_c }}">{{ r.change }}</td><td>{{ r.after }}</td><td>{{ r.after_pct }}</td>
-            <td>{{ r.price }}</td><td style="text-align:left">{{ r.broker }}</td></tr>{% endfor %}
+            {% if ic.price %}<td>{{ r.price }}</td>{% endif %}{% if ic.broker %}<td style="text-align:left">{{ r.broker }}</td>{% endif %}</tr>{% endfor %}
         </tbody>
       </table>
       </div>

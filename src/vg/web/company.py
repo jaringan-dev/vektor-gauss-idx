@@ -134,7 +134,11 @@ def profile_view(profile, market_cap) -> dict | None:
     out: dict = {"classification": [], "board": None, "status": None, "profile_on": None, "mcap": None}
     if profile:
         on, sector, sub, ind, subind, board, status = profile
-        out["classification"] = [x for x in (sector, sub, ind, subind) if x]
+        levels: list = []
+        for x in (sector, sub, ind, subind):            # the feed repeats a level when it has no finer one (BBCA: Bank › Bank › Bank)
+            if x and (not levels or str(x).strip().casefold() != str(levels[-1]).strip().casefold()):
+                levels.append(x)
+        out["classification"] = levels
         out["board"], out["status"], out["profile_on"] = board or None, status or None, on.isoformat() if on else None
     if market_cap:
         day, close, shares, mcap, turn = market_cap
@@ -232,8 +236,13 @@ def insiders_view(rows, total: int = 0, state=None) -> dict | None:
         headline = f"showing the {len(out)} newest of {loaded}"
     else:
         headline = f"{len(out)} rows"
+    # A column the feed left empty on every row is hidden and named in a note instead (3 Dec 2026 audit: TLKM showed 15 rows of "—"
+    # under Role, Price and Broker).
+    optional = (("role", "role"), ("price", "price"), ("broker", "broker"))
+    cols = {k: any(r[k] != "—" for r in out) for k, _w in optional}
     return {"rows": out, "shown": len(out), "loaded": loaded, "feed_total": feed_total, "partial": partial, "headline": headline,
-            "any_other": any(not r["market"] for r in out), "any_unnamed": any(r["name"] == UNNAMED for r in out)}
+            "any_other": any(not r["market"] for r in out), "any_unnamed": any(r["name"] == UNNAMED for r in out),
+            "cols": cols, "missing": [w for k, w in optional if not cols[k]]}
 
 
 def build(raw: dict | None) -> dict:

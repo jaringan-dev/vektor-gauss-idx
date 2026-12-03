@@ -31,7 +31,7 @@
         {% endif %}
       </div>
       <div class="kpi{{ ' wash' if runlog and runlog.problems else '' }}">
-        <div class="k">Problem runs (last {{ runlog.total if runlog else 0 }})</div>
+        <div class="k" title="The newest runs plus every problem run of the last 24 hours">Problem runs (last {{ runlog.total if runlog else 0 }})</div>
         {% if runlog %}<div class="v {{ 'neg' if runlog.problems else 'pos' }}">{{ runlog.problems }}</div><div class="s">{% if runlog.problems %}runs whose status is not ok{% else %}every recent run finished ok{% endif %}</div>
         {% else %}<div class="v na">N/A</div><div class="s">{{ runlog_error or 'no run_log rows' }}</div>{% endif %}
       </div>
@@ -154,10 +154,11 @@
         <a class="fchip{{ ' on' if runlog.filter == 'all' else '' }}" href="?runs=all#run-log"{% if runlog.filter == 'all' %} aria-current="true"{% endif %}>All runs ({{ runlog.total }})</a>
         <a class="fchip{{ ' on' if runlog.filter == 'problems' else '' }}" href="?runs=problems#run-log"{% if runlog.filter == 'problems' %} aria-current="true"{% endif %}>Problems only ({{ runlog.problems }})</a>
       </p>
-      <p class="note">Every collector, compute and validation step writes a row here when it ends. A status other than ok or no_data is a problem; the reason is in the last column (hover for the full text).</p>
+      <p class="note">Every collector, compute and validation step writes a row here when it ends. The list holds the newest runs plus any problem run of the last 24 hours that is older than them.
+        A status other than ok or no_data is a problem; the reason or other detail is in the last column (hover for the full text). Took is "—" when the job did not record its start time.</p>
       {% if runlog.rows %}
       <table class="cards" aria-label="Run log">
-        <thead><tr><th scope="col" style="text-align:left">Job</th><th scope="col" style="text-align:left">Day</th><th scope="col" style="text-align:left">Result</th><th scope="col">Rows</th><th scope="col" style="text-align:left">Started</th><th scope="col">Took</th><th scope="col" style="text-align:left">Error</th></tr></thead>
+        <thead><tr><th scope="col" style="text-align:left">Job</th><th scope="col" style="text-align:left">Day</th><th scope="col" style="text-align:left">Result</th><th scope="col">Rows</th><th scope="col" style="text-align:left">Started</th><th scope="col">Took</th><th scope="col" style="text-align:left">Error / detail</th></tr></thead>
         <tbody>
           {% for r in runlog.rows %}
           <tr{% if r.bad %} class="is-bad"{% endif %}><td class="key" style="text-align:left">{{ r.phase }}</td><td data-label="Day" style="text-align:left">{{ r.batch }}</td>

@@ -3,12 +3,12 @@
       {% if v.own_chart %}
       {% set oc = v.own_chart %}
       <p class="note">Who holds the shares, month-end by month-end ({{ oc.n_months }} months to {{ oc.latest }}). The top bars show shares held per holder type in lots
-        (100 shares); local holders sit at the bottom, foreign holders above in a lighter tone. The strip underneath shows the three big groups as a share of all shares.
+        (100 shares); local holders sit at the bottom, foreign holders above in a lighter tone. The strip underneath shows the three big groups as a share of the shares held in KSEI (scripless).
         Hover a slice for its exact figure. {{ term('ksei', 'KSEI data') }} is monthly and published late.</p>
       {{ chart(oc.chart, oc.chart_m) }}
       <div class="grid">
         <div>
-          <h3 style="font-size:14px;margin:12px 0 4px">Latest month ({{ oc.latest }}): share of all shares</h3>
+          <h3 style="font-size:14px;margin:12px 0 4px">Latest month ({{ oc.latest }}): share of the KSEI-held shares</h3>
           <table aria-label="Holder types, latest month">
             <thead><tr><th scope="col" style="text-align:left">Holder type</th><th scope="col">Local</th><th scope="col">Foreign</th></tr></thead>
             <tbody>{% for r in oc.legend %}<tr><td style="text-align:left"><span aria-hidden="true" style="display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:{{ r.color }}"></span>{{ r.label }}</td><td>{{ r.local }}</td><td>{{ r.foreign }}</td></tr>{% endfor %}</tbody>
@@ -22,7 +22,7 @@
           </table>
         </div>
       </div>
-      <p class="wide-note">Total held: {{ oc.total_lots }} lots{% if oc.scripless %}, of which {{ oc.scripless }} is held scripless (electronic){% endif %}. A change in these shares describes who holds the stock; it is not a prediction.</p>
+      <p class="wide-note">Total held: {{ oc.total_lots }} lots in KSEI (scripless, electronic){% if oc.scripless %}, which is {{ oc.scripless }} of all listed shares; the rest is not in this report and is not split by holder type{% endif %}. A change in these shares describes who holds the stock; it is not a prediction.</p>
       {% endif %}
 
       {% if v.holding %}

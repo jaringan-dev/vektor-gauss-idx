@@ -132,3 +132,13 @@ def test_market_page_shows_the_silent_stocks_labelled_as_an_estimate(client, mon
     raw["idle"] = []
     webapp._MARKET_CACHE.clear()
     assert "No stock in this state." in client.get("/market").text
+
+
+def test_market_page_says_which_day_the_index_close_belongs_to_when_the_index_feed_is_late(client, monkeypatch):
+    raw = _raw()
+    raw["composite"] = [(DAY - timedelta(days=1), 8900.0), (DAY - timedelta(days=2), 9000.0)]       # 3 Dec 2026: collect_index blocked
+    monkeypatch.setattr(market, "load", lambda: raw)
+    webapp._MARKET_CACHE.clear()
+    t = client.get("/market").text
+    assert "The index data for 2026-11-12 has not arrived yet" in t and "on 2026-11-11" in t and "The Jakarta Composite closed at" not in t
+    assert "The Jakarta Composite closed at" in (monkeypatch.setattr(market, "load", _raw), webapp._MARKET_CACHE.clear(), client.get("/market").text)[2]

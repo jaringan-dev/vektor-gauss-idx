@@ -10,12 +10,14 @@
     <div class="panel"><h2>No price data yet</h2><p class="note">There are no sessions with price bars. Run the end-of-day job first.</p></div>
   {% else %}
     <div class="answer"><span class="q">What happened in the market on {{ v.session }}?</span>
-      {% if v.comp %}The Jakarta Composite closed at <b>{{ '{:,.2f}'.format(v.comp.last) }}</b> (<b class="{{ v.comp.chg.c }}">{{ v.comp.chg.t }}</b>).{% endif %}
+      {% if v.comp and v.comp.stale %}The index data for {{ v.session }} has not arrived yet: the newest Jakarta Composite close we hold is
+        <b>{{ '{:,.2f}'.format(v.comp.last) }}</b> (<b class="{{ v.comp.chg.c }}">{{ v.comp.chg.t }}</b>) on {{ v.comp.date }}.
+      {% elif v.comp %}The Jakarta Composite closed at <b>{{ '{:,.2f}'.format(v.comp.last) }}</b> (<b class="{{ v.comp.chg.c }}">{{ v.comp.chg.t }}</b>).{% endif %}
       Of {{ v.breadth.n }} stocks that traded, <b class="pos">{{ v.breadth.up }} rose</b>, <b class="neg">{{ v.breadth.down }} fell</b> and {{ v.breadth.flat }} were unchanged; Rp{{ v.total_value }} changed hands.
       The lists below are descriptive facts from the exchange and from our own data. They are not signals.</div>
 
     <div class="panel">
-      <h2>Leaders of the day <span class="note" style="font-weight:400">· liquid stocks only (more than Rp5 billion traded)</span></h2>
+      <h2>Leaders of the day <span class="note" style="font-weight:400">· liquid stocks only (more than Rp5 billion traded), value from all boards including negotiated trades</span></h2>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px">
         {% for key, title in (('gainer', 'Top gainers'), ('loser', 'Top losers'), ('value', 'Most traded value')) %}
         <div>
@@ -36,14 +38,14 @@
       <h2>Corporate actions</h2>
       <h3 style="margin:0 0 6px;font-size:14px">Coming up (from {{ v.session }})</h3>
       <table class="sticky" aria-label="Upcoming corporate actions">
-        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Action</th><th scope="col" style="text-align:left">Ratio</th></tr></thead>
+        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Action</th><th scope="col" style="text-align:left">Detail (DPS / ratio)</th></tr></thead>
         <tbody>{% for r in v.upcoming %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.kind }}</td><td style="text-align:left">{{ r.ratio }}</td></tr>
         {% else %}<tr><td colspan="4" class="note">No upcoming corporate action in our data.</td></tr>{% endfor %}</tbody>
       </table>
       {% if v.recent %}
       <h3 style="margin:14px 0 6px;font-size:14px">Most recent</h3>
       <table class="sticky" aria-label="Recent corporate actions">
-        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Action</th><th scope="col" style="text-align:left">Ratio</th></tr></thead>
+        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Action</th><th scope="col" style="text-align:left">Detail (DPS / ratio)</th></tr></thead>
         <tbody>{% for r in v.recent %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.kind }}</td><td style="text-align:left">{{ r.ratio }}</td></tr>{% endfor %}</tbody>
       </table>
       {% endif %}

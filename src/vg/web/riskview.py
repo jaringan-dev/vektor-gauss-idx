@@ -23,7 +23,7 @@ def pick_r(r: str | None) -> str:
 
 
 def _rr(x: float | None) -> str:
-    return NA if x is None else f"{x:+.2f}R"
+    return NA if x is None else f"{fmt.signed(x)}R"
 
 
 def _pct(x: float | None, dp: int = 1) -> str:
@@ -112,10 +112,10 @@ def inference_view(payload: dict | None, scope: str) -> dict | None:
             n_pos += c["verdict"] == "Positive after costs"
             n_beats += c["verdict"] == "Beats the market before costs, not after"
             cells.append({"ok": True, "tested": tested, "n": c["n"], "net": _pct(net["point"], 2), "net_c": fmt.signcls(net["point"]),
-                          "net_ci": "" if net["lo"] is None else f"[{net['lo'] * 100:+.2f}, {net['hi'] * 100:+.2f}]",
+                          "net_ci": "" if net["lo"] is None else f"[{fmt.signed(net['lo'] * 100)}, {fmt.signed(net['hi'] * 100)}]",
                           "net_q": NA if net["q"] is None else f"{net['q']:.3f}",
                           "exc": _pct(exc["point"], 2), "exc_c": fmt.signcls(exc["point"]),
-                          "exc_ci": "" if exc["lo"] is None else f"[{exc['lo'] * 100:+.2f}, {exc['hi'] * 100:+.2f}]",
+                          "exc_ci": "" if exc["lo"] is None else f"[{fmt.signed(exc['lo'] * 100)}, {fmt.signed(exc['hi'] * 100)}]",
                           "exc_q": NA if exc["q"] is None else f"{exc['q']:.3f}", "verdict": c["verdict"],
                           "cls": _VERDICT_CLS.get(c["verdict"], "")})
         rows.append({"tag": tag, "n": max(v["n"] for v in by_k.values()), "cells": cells})

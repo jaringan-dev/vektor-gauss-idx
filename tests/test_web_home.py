@@ -197,7 +197,7 @@ def test_market_cells_read_the_stored_numbers_and_skip_what_is_missing():
     cells = today.market_cells(raw)
     assert [c["label"] for c in cells] == ["Jakarta Composite", "Stocks up / down / flat", "Foreign net, market"]
     assert cells[0]["value"] == "5,146" and cells[0]["chip"] == "-0.92%" and cells[0]["c"] == "neg"
-    assert cells[1]["value"] == "220 / 464 / 149" and cells[1]["chip"] == "Rp7.5 trillion"
+    assert cells[1]["value"] == "220 / 464 / 149" and cells[1]["chip"] == "Rp7.5 trillion traded"           # labelled since 3 Dec 2026: a bare amount read as nothing
     assert cells[2]["value"] == "−Rp855.0 billion" and cells[2]["chip"] == "net sellers"
     assert today.market_cells({"ihsg": None, "breadth": (None,), "foreign": (None, None)}) == []
 

@@ -43,6 +43,12 @@ NAMES = {
     "IDXCYCLIC": "Consumer Cyclicals", "IDXHEALTH": "Healthcare", "IDXFINANCE": "Financials", "IDXPROPERT": "Properties & Real Estate",
     "IDXTECHNO": "Technology", "IDXINFRA": "Infrastructures", "IDXTRANS": "Transportation & Logistics", "ECONOMIC30": "Cyclical Economy 30",
     "INFOBANK15": "15 largest banks", "MNC36": "36 stocks (MNC)", "PEFINDO25": "25 stocks (Pefindo)", "IDXVESTA28": "28 stocks (Vesta)",
+    # Added 3 Dec 2026 (the audit found 16 codes without a name). IDXCMDTY20 stays a bare code: its exact meaning is not confirmed.
+    "IDXLQ45LCL": "LQ45 Low Carbon Leaders", "Investor33": "33 stocks (Investor magazine)", "SMinfra18": "18 infrastructure stocks (SMI)",
+    "IDXMESBUMN": "Sharia state-owned stocks (IDX-MES BUMN)", "PRIMBANK10": "10 large, liquid banks", "IDXSMC-LIQ": "Small and mid caps, liquid",
+    "IDXSMC-COM": "Small and mid caps, composite", "IDXSHAGROW": "IDX Sharia Growth", "I-GRADE": "Investment-grade issuers (IDX-Pefindo)",
+    "ESGQKEHATI": "ESG Quality 45 (KEHATI)", "ESGSKEHATI": "ESG Sector Leaders (KEHATI)", "IDXESGL": "IDX ESG Leaders",
+    "MBX": "Main board", "DBX": "Development board", "ABX": "Acceleration board",
 }
 SORTS = ("default", "code", "last", "d1", "w1", "m1", "ytd", "value")
 SORT_LABEL = {"code": "Index", "last": "Last", "d1": "1 day", "w1": "1 week", "m1": "1 month", "ytd": "Year to date", "value": "Traded value"}

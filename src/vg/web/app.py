@@ -1122,7 +1122,7 @@ def _research_snapshot():
 def _ci_cell(e: dict) -> dict:
     if not e or e.get("point") is None:
         return {"t": "n/a", "ci": "", "c": ""}
-    ci = "" if e.get("lo") is None else f"[{e['lo'] * 100:+.2f}, {e['hi'] * 100:+.2f}]"
+    ci = "" if e.get("lo") is None else f"[{fmt.signed(e['lo'] * 100)}, {fmt.signed(e['hi'] * 100)}]"
     return {"t": fmt.pct(e["point"]), "ci": ci, "c": fmt.signcls(e["point"]), "sig": e.get("lo") is not None and e["lo"] > 0}
 
 

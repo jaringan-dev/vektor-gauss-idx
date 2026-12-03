@@ -66,7 +66,11 @@
             <li><a href="/stock/{{ r.ticker }}"><b>{{ r.ticker }}</b></a><span class="bar" aria-hidden="true"><i style="width:{{ r.w }}%"></i></span>
               <span class="yl"><b>{{ r.yield_t }}</b> <small>{{ r.dps_t }} · ex {{ r.ex_t }}, {{ r.when }}</small></span></li>{% endfor %}
           </ul>
-          <p class="note">{{ up.n_div }} cash dividend{{ '' if up.n_div == 1 else 's' }} ex-dated in the window, KSEI schedule; the six with the largest dividend per last close are shown. Before tax. A description of the schedule, not a forecast.</p>
+          {% set shown = up.dividends|length %}
+          <p class="note">{{ up.n_div }} cash dividend{{ '' if up.n_div == 1 else 's' }} with a rupiah amount ex-dated in the window, KSEI schedule;
+            {% if shown == up.n_div %}all are shown{% else %}the {{ shown }} with the largest dividend per last close are shown{% if up.n_div_ranked < up.n_div %} ({{ up.n_div - up.n_div_ranked }} without a last close in our price data cannot be ranked){% endif %}{% endif %}.
+            {% if up.no_amount %}The schedule gives no rupiah amount (0 or blank) for {{ up.no_amount|join(', ') }}, so {{ 'it is' if up.no_amount|length == 1 else 'they are' }} not ranked.{% endif %}
+            Before tax. A description of the schedule, not a forecast.</p>
           {% else %}<p class="note">No cash dividend with a stated amount goes ex in the next {{ up.window }} days.</p>{% endif %}
         </div>
         <div>

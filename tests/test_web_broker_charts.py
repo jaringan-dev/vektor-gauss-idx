@@ -113,7 +113,7 @@ def test_every_panel_of_the_group_chart_carries_its_own_counts_and_the_same_scal
 def test_range_summary_counts_days_and_adds_the_ranges_up():
     s = stockmod.range_summary([(2e9, 5e9), (1e9, 2e9), (-3e9, 1e9), (None, None)])
     assert s["n"] == 3 and s["buy"] == 2 and s["sell"] == 0 and s["unclear"] == 1
-    assert s["cum_lo"] == "+0" and s["cum_hi"] == "+8.0B"                                                  # 2 + 1 - 3 = 0: the low end is not above zero, so not certain
+    assert s["cum_lo"] == "0" and s["cum_hi"] == "+8.0B"                                                   # 2 + 1 - 3 = 0: the low end is not above zero, so not certain (zero carries no sign since 3 Dec 2026)
     assert s["cls"] == "" and "cannot say" in s["verdict"]
 
 

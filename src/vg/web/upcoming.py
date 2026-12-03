@@ -76,6 +76,7 @@ def build(raw: dict, today: date) -> dict:
     closed = tradeflow.non_trading_days()
     by_day: dict[date, dict[str, list[str]]] = {}
     divs: dict[tuple, float] = {}
+    no_amount: set[str] = set()
     for tk, ex, pay, typ, exr, prr in raw.get("actions") or []:
         if ex and today <= ex <= today + timedelta(days=WINDOW_DAYS):
             by_day.setdefault(ex, {}).setdefault(_TYPE_CHIP.get(typ, "div"), []).append(tk)
@@ -83,6 +84,8 @@ def build(raw: dict, today: date) -> dict:
                 dps = _dps(exr, prr)
                 if dps:
                     divs[(tk, ex)] = dps
+                else:                                  # KSEI lists it with 0 or no amount (AADI/ADRO, ex Dec 2026)
+                    no_amount.add(tk)
         if typ == "cash_dividend" and pay and today <= pay <= today + timedelta(days=WINDOW_DAYS):
             by_day.setdefault(pay, {}).setdefault("pay", []).append(tk)
 
@@ -126,6 +129,7 @@ def build(raw: dict, today: date) -> dict:
     nd = min((x for x in closed if x >= today and x.weekday() < 5), default=None)
     nxt = None if nd is None else {"d": nd, "weekday": tradingcal.WEEKDAYS[nd.weekday()], "date_t": f"{nd.day} {nd.strftime('%b')}",
                                     "name": tradingcal.HOLIDAY_NAMES.get(nd, ("Exchange closed", ""))[0], "when": _when(nd, today)}
-    return {"cards": cards, "chips": CHIPS, "dividends": ranked[:YIELD_ROWS], "n_div": n_div, "n_div_ranked": len(ranked), "new": new,
+    return {"cards": cards, "chips": CHIPS, "dividends": ranked[:YIELD_ROWS], "n_div": n_div, "n_div_ranked": len(ranked),
+            "no_amount": sorted(no_amount - {tk for tk, _ex in divs}), "new": new,
             "new_days": NEW_DAYS, "next_closed": nxt, "month": today.strftime("%Y-%m"),
             "any": any(c["chips"] for c in cards) or bool(ranked) or bool(new), "window": WINDOW_DAYS}
