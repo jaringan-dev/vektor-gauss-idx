@@ -26,7 +26,7 @@
       {% if v.chart %}
       {#- The candles with the broker lines over them (chart.js, data-src-txchart): the same chart as on /stock. Without scripts, or when the lines cannot be drawn, the line chart below is shown instead. -#}
       {{ chart_lwc('candles', '/api/chart/candles/' ~ v.ticker, v.chart, v.chart_m, 'Candlestick chart of ' ~ v.ticker ~ ' with the running net of the foreign, retail and institution brokers (and the Sultan overlay) drawn over it on a scale of their own at the left. Without scripts: a line chart of the same net, with the closing price underneath. The table below lists the same figures.',
-         none, v.ticker, {'txchart': '/api/chart/txchart/' ~ v.ticker}, none, 560) }}
+         none, v.ticker, {'txchart': '/api/chart/txchart/' ~ v.ticker, 'bpi': '/api/chart/bpi/' ~ v.ticker}, none, 560) }}
       {% endif %}
       {{ txchart_state(v) }}
       {% if v.chart %}
@@ -35,6 +35,11 @@
       <div class="tx-notes">
       {% if v.partial %}<p class="note"><b>Fewer sessions than the period name suggests:</b> {{ v.range }} means up to {{ v.requested }} sessions, but only {{ v.n_all }} have broker data for {{ v.ticker }}.</p>{% endif %}
       {{ txchart_notes(v, false) }}
+      {#- The BPI pane (chart.js, data-src-bpi): the same numbers as the bars under the candles on /stock. chart.js shows this note only when the pane is drawn. -#}
+      <p class="note" data-lwc-note="bpi" hidden><b>The pane under the candles is the Bandar Power Index (BPI) of Vektor Gauss</b>, not the index of any other site: one bar per session, the share of that day's
+        traded value bought by the three biggest buying houses minus the share sold by the three biggest selling houses (points, -100 to +100). The white line is its 5-session average;
+        dotted lines mark +10 and -10. Green: a few houses did the buying. Red: the selling was the concentrated side. No bar: no broker ladder for that day. It describes how concentrated the
+        trading was, not what comes next. <b>Not tested</b> as a predictor on this page.</p>
       </div>
       <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
       <script src="{{ static_url('js/chart.js') }}" defer></script>

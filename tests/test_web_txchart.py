@@ -140,6 +140,10 @@ def test_the_page_draws_the_chart_the_notes_and_the_gap_count(client, monkeypatc
     assert 'data-src-txchart="/api/chart/txchart/BBCA"' in t and 'data-lwc="inventory"' not in t  # no second, repeated line chart
     assert t.count("<svg") == 2 and 'data-lwc-note="txchart"' in t                              # the line charts (wide + narrow) are only the no-script fallback
     assert 'href="/transaction-chart"' in t                                # the sidebar entry
+    assert 'data-src-bpi="/api/chart/bpi/BBCA"' in t and 'data-lwc-note="bpi"' in t              # the BPI pane (the same API as the bars on /stock) and the note that names whose BPI it is
+    bpi_note = t[t.index('data-lwc-note="bpi"'):]
+    assert "of Vektor Gauss</b>, not the index of any other site" in bpi_note and "Not tested" in bpi_note
+    assert t.index('data-lwc-note="bpi"') > table_at_ if (table_at_ := t.index('aria-label="Net by broker group')) else False   # with the long notes, after the table
     chart_at, table_at, notes_at = t.index('data-lwc="candles"'), t.index('aria-label="Net by broker group'), t.index('Each line is the running net')
     assert chart_at < table_at < notes_at and t.index('Zombi is not drawn') > table_at and t.index('1 of 10 sessions are gaps') > table_at   # chart, then the table, the long notes last
     assert re.search(r'<div class="lwc" data-lwc="candles"[^>]* data-base-h="560"', t)                  # a taller chart than the 330 px of a chart without panes
