@@ -32,10 +32,10 @@
 {% macro txchart_table(v) -%}
   <table class="cards" role="table" aria-label="Net by broker group for {{ v.ticker }}">
     <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" style="text-align:left">Group</th><th scope="col" role="columnheader">Net over the period</th>
-      <th scope="col" role="columnheader" title="The group's net as a share of everything bought in the period's complete sessions">Share of traded value</th></tr></thead>
+      <th scope="col" role="columnheader" title="The group's net as a share of everything bought in the period's complete sessions">Net as share of value bought</th></tr></thead>
     <tbody role="rowgroup">{% for r in v.table %}<tr role="row">
       <td role="cell" class="key" style="text-align:left"><span aria-hidden="true" style="display:inline-block;width:22px;height:0;border-top:3px {{ 'dashed' if r.dash else 'solid' }} {{ r.color }};vertical-align:middle;margin-right:6px"></span>{{ r.label }}</td>
-      <td role="cell" data-label="Net over the period" class="{{ r.cls }}">{{ r.net }}</td><td role="cell" data-label="Share of traded value" class="{{ r.cls }}">{{ r.share }}</td></tr>{% endfor %}</tbody>
+      <td role="cell" data-label="Net over the period" class="{{ r.cls }}">{{ r.net }}</td><td role="cell" data-label="Net as share of value bought" class="{{ r.cls }}">{{ r.share }}</td></tr>{% endfor %}</tbody>
   </table>
   {% if v.sultan_table %}
   <p class="note">Sultan houses for {{ v.ticker }}, {{ v.first }} to {{ v.last }}:

@@ -18,12 +18,24 @@
   var charts = [];                                                       // mounted contexts; a theme change rebuilds them from their cached data
   var BPI_BAND = 10;
   var BPI_COLOR = "#84cc16";                                             // the BPI line over the candles on /transaction-chart (lime green: not the candles' green (--pos) and not one of the broker groups' colours)
+  var BPI_COLOR_LIGHT = "#4d7c0f";                                       // the same hue, darker, on a light panel: #84cc16 on white is 1.8:1 (a line needs 3:1, the label's white text 4.5:1)
   var AVG_N = 5;                                                         // sessions in the average line of the BPI and retail panes
 
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function palette() {                                                   // canvas cannot use var(): resolve the theme's own variables
     return { panel: css("--panel") || "#fff", fg: css("--fg") || "#111", muted: css("--muted") || "#666", border: css("--border") || "#ddd",
              pos: css("--pos") || "#15803d", neg: css("--neg") || "#b91c1c" };
+  }
+  function luminance(c) {                                                // relative luminance of "#rgb" / "#rrggbb" / "rgb(r, g, b)"; null when the colour is not one of those
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c), v;
+    if (m) { var h = m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1]; v = [0, 2, 4].map(function (i) { return parseInt(h.slice(i, i + 2), 16); }); }
+    else { var r = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(c); if (!r) return null; v = [+r[1], +r[2], +r[3]]; }
+    v = v.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  }
+  function bpiColors(p) {                                                // line colour and label text colour for the BPI, by the panel it sits on
+    var l = luminance(p.panel);
+    return l !== null && l > 0.5 ? { line: BPI_COLOR_LIGHT, text: "#ffffff" } : { line: BPI_COLOR, text: "#111827" };
   }
   function alpha(color, a) {                                             // #rgb / #rrggbb -> rgba(); anything else is returned as is
     var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color);
@@ -197,16 +209,18 @@
       var orows = d.bpi.series.bpi;
       orows.forEach(function (r) { maps.bpi[r.time] = r.value; });
       var lineOpts = { priceScaleId: "bpi", lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 1, minMove: 0.1 } };
-      var oa = chart.addSeries(LW.LineSeries, Object.assign({ color: BPI_COLOR, lineWidth: 2 }, lineOpts), 0);
+      var bpi = bpiColors(p);
+      var oa = chart.addSeries(LW.LineSeries, Object.assign({ color: bpi.line, lineWidth: 2 }, lineOpts), 0);
       var oavg = avgLine(orows, maps.bpiAvg);
       oa.setData(oavg);
       chart.priceScale("bpi").applyOptions({ visible: false, scaleMargins: { top: 0.55, bottom: 0.22 } });
       [BPI_BAND, 0, -BPI_BAND].forEach(function (v) {
-        oa.createPriceLine({ price: v, color: alpha(BPI_COLOR, v === 0 ? 0.7 : 0.45), lineWidth: 1, lineStyle: v === 0 ? LW.LineStyle.Dashed : LW.LineStyle.Dotted, axisLabelVisible: false, title: "" });
+        oa.createPriceLine({ price: v, color: alpha(bpi.line, v === 0 ? 0.7 : 0.45), lineWidth: 1, lineStyle: v === 0 ? LW.LineStyle.Dashed : LW.LineStyle.Dotted, axisLabelVisible: false, title: "" });
       });
       var tag = document.createElement("span");                         // the label of the line: "BPI" and the 5-session average on the last day on screen, at the right end of the line (the BPI scale itself is not drawn)
       tag.className = "lwc-tag";
-      tag.style.background = BPI_COLOR;
+      tag.style.background = bpi.line;
+      tag.style.color = bpi.text;
       tag.hidden = true;
       host.appendChild(tag);
       ctx.bpiTag = tag;

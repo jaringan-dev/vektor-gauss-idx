@@ -498,7 +498,7 @@ def test_chart_js_draws_the_bpi_over_the_candles_only_when_the_page_asks_and_the
     over = js.split("if (bpiOver) {")[1].split("var txLines")[0]
     assert over.count("chart.addSeries(LW.LineSeries") == 1 and "od.setData" not in over           # one line only (the 5-session average): the day's own value drawn as a line made the chart too noisy
     assert "maps.bpi[r.time] = r.value;" in over                                                   # ...but the day's own value is still in the legend
-    assert 'var BPI_COLOR = "#84cc16"' in js and "color: BPI_COLOR, lineWidth: 2" in js           # the BPI lines are lime green (not the candles' --pos, not a broker colour)
+    assert 'var BPI_COLOR = "#84cc16"' in js and "color: bpi.line, lineWidth: 2" in js           # the BPI lines are lime green (not the candles' --pos, not a broker colour)
     assert 'tag.className = "lwc-tag"' in js and '"BPI " + (row.value > 0' in js                 # a label at the right end of the line: "BPI" and its value on the last day on screen
     assert 'if (ctx.bpiTag) { ctx.bpiTag.remove(); ctx.bpiTag = null; }' in js                   # a redraw (range, theme) never leaves a second label behind
     css = (STATIC / "css" / "base.css").read_text(encoding="utf-8")
@@ -514,4 +514,34 @@ def test_chart_js_second_first_draw_applies_the_range_again_instead_of_keeping_w
     assert "build(ctx, true);" in js and js.count("build(ctx);") == 1                                               # the legend rebuild is the only 'fresh' one; the interval load keeps calling build(ctx)
     assert "settleRange" not in js and "rangeChosen" not in js                                                      # (an earlier attempt that only reacted to a width change did not fix it)
     assert 'else setRange(ctx, ctx.range, false);' in js                                                            # without `keep`, the pressed range is applied
+
+
+def _lum(hexcolor):
+    v = [int(hexcolor[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+
+
+def _contrast(a, b):
+    x, y = sorted((_lum(a), _lum(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+
+
+def test_the_bpi_line_and_label_keep_their_contrast_on_every_light_and_dark_panel():
+    """Live check 3 Dec: lime #84cc16 on the light panel was 1.8:1 (line) and its white label 2.0:1. The light themes now use the darker green; the
+    label text follows. WCAG: 3:1 for a line, 4.5:1 for text, on every panel colour the stylesheet defines."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "src" / "vg" / "web" / "static"
+    js, css = (root / "js" / "chart.js").read_text(encoding="utf-8"), (root / "css" / "base.css").read_text(encoding="utf-8")
+    light, dark = re.search(r'BPI_COLOR_LIGHT = "(#[0-9a-f]{6})"', js).group(1), re.search(r'BPI_COLOR = "(#[0-9a-f]{6})"', js).group(1)
+    assert 'l !== null && l > 0.5 ? { line: BPI_COLOR_LIGHT, text: "#ffffff" } : { line: BPI_COLOR, text: "#111827" }' in js
+    assert "var bpi = bpiColors(p);" in js and "tag.style.color = bpi.text;" in js and "alpha(bpi.line," in js
+    panels = re.findall(r"--panel:(#[0-9a-f]{6})", css)
+    assert len(panels) >= 6
+    for pn in panels:
+        if _lum(pn) > 0.5:                                                           # a light panel: darker green line, white label text
+            assert _contrast(light, pn) >= 3 and _contrast("#ffffff", light) >= 4.5, (pn, light)
+        else:                                                                        # a dark panel: lime line, dark label text
+            assert _contrast(dark, pn) >= 3 and _contrast("#111827", dark) >= 4.5, (pn, dark)
 
