@@ -142,3 +142,10 @@ def test_index_codes_found_without_a_name_now_have_one(code):
     from vg.web import indices
     assert indices.NAMES.get(code)
     assert "IDXCMDTY20" not in indices.NAMES                                        # left as a bare code until its meaning is confirmed
+
+
+def test_the_monthly_edge_chart_on_track_record_writes_a_near_zero_month_without_a_sign():
+    # Found after the deploy of 3 Dec 2026: /track-record still said "Feb 2026: -0.00% (n 3,225)" (charts.sparkline had its own format).
+    pts = [(date(2026, 1, 1), 3821, -0.0059), (date(2026, 2, 1), 3225, -0.00001), (date(2026, 3, 1), 2892, 0.004)]
+    svg = charts.sparkline(pts, y_max=0.02, small_n=30, uid="t")
+    assert "-0.00%" not in svg and "Feb 2026: 0.00% (n 3,225)" in svg and "Jan 2026 -0.59% (n 3,821)" in svg and "Mar 2026 +0.40%" in svg

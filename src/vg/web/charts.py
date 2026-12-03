@@ -428,9 +428,9 @@ def sparkline(points: list[tuple[date, int, float | None]], *, y_max: float, sma
         fill = "var(--fg)" if n >= small_n else "var(--panel)"
         note = f" (n {n:,}, small sample)" if n < small_n else f" (n {n:,})"
         body.append(f'<circle cx="{x:.1f}" cy="{yy:.1f}" r="2.6" fill="{fill}" stroke="var(--fg)" stroke-width="1.2">'
-                    f'<title>{m.strftime("%b %Y")}: {e * 100:+.2f}%{note}</title></circle>')
+                    f'<title>{m.strftime("%b %Y")}: {fmt.signed(e * 100)}%{note}</title></circle>')
     desc = ("Edge after 5 days, month by month (above the dashed line means the pattern beat the market that month; hollow dots are months with "
-            f"fewer than {small_n} occurrences; a month beyond the scale is drawn at the edge of the box, its real value is listed here). " + "; ".join(f"{m.strftime('%b %Y')} {e * 100:+.2f}% (n {n:,})" for m, n, e in pts) + ".")
+            f"fewer than {small_n} occurrences; a month beyond the scale is drawn at the edge of the box, its real value is listed here). " + "; ".join(f"{m.strftime('%b %Y')} {fmt.signed(e * 100)}% (n {n:,})" for m, n, e in pts) + ".")
     svg = _svg(uid, height, "Monthly trend of the 5-day edge", desc, "".join(body), width)
     # a percentage width collapses inside an auto-width table cell, so a sparkline gets its real pixel width
     return svg.replace('width="100%"', f'width="{width}"', 1)

@@ -199,7 +199,7 @@ def foreign_bound(lo: float | None, hi: float | None, value: float | None) -> di
     lo, hi = float(lo), float(hi)
     width = (hi - lo) / value
     mid = (lo + hi) / 2
-    text = f"{lo / value * 100:+.1f}% .. {hi / value * 100:+.1f}%"
+    text = f"{fmt.signed(lo / value * 100, 1)}% .. {fmt.signed(hi / value * 100, 1)}%"
     return {"lo": lo, "hi": hi, "share": mid / value, "width": width, "narrow": width <= FOREIGN_NARROW,
             "certain_buy": lo > 0, "certain_sell": hi < 0, "t": text,
             "c": "pos" if lo > 0 else ("neg" if hi < 0 else ""),

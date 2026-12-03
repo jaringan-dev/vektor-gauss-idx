@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from datetime import date
 from itertools import pairwise
 
+from . import fmt
+
 WINDOW = 5            # sessions the pattern is read over, ending at the screen's session
 BASE = 20             # sessions before the window that define the stock's own "normal" volume
 MIN_DAYS = 4          # sessions with broker data needed before a net-buy badge is shown
@@ -220,7 +222,7 @@ def badges(p: dict | None) -> list[dict]:
                              f"(negotiated-market trades left out). {TESTED['surge']}"})
     if c is not None and is_compression(c):
         out.append({"key": "comp", "icon": "⚡", "text": "Vol/price compression",
-                    "title": f"Last {WINDOW} sessions: high-low range {c.range_pct * 100:.1f}% of the close, close moved {c.move_pct * 100:+.1f}%, "
+                    "title": f"Last {WINDOW} sessions: high-low range {c.range_pct * 100:.1f}% of the close, close moved {fmt.signed(c.move_pct * 100, 1)}%, "
                              f"volume {c.vol_x:.1f}x its {BASE}-session average. {TESTED['comp']}"})
     if n is not None and is_persistent(n):
         out.append({"key": "net", "icon": "🏦", "text": f"{n.broker} net buy {n.days} days",

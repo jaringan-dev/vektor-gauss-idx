@@ -727,7 +727,7 @@ def zones_view(raw: dict, balance: float | None, risk_pct: float, fee: float, ev
         "vwap": [{"n": n, "price": fmt.price(vwap[n]) if vwap[n] else None} for n in zones.COST_SESSIONS],
         "band": None if band is None else {
             "lo": fmt.price(band["lo"]), "hi": fmt.price(band["hi"]), "where": band["where"], "gap": fmt.pct_plain(abs(band["gap"]), 1)},
-        "bpi5": None if bpi is None else f"{float(bpi) * 100:+.1f}%",
+        "bpi5": None if bpi is None else f"{fmt.signed(float(bpi) * 100, 1)}%",
     }
 
 
