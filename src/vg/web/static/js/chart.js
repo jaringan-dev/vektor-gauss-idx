@@ -138,7 +138,8 @@
     var daily = ctx.interval === "1d";
     var hasBpi = daily && ok(d.bpi, "bpi"), hasFlow = daily && ok(d.flow, "flow"), hasRet = daily && ok(d.retail, "retail"), hasPat = daily && ok(d.patterns, "patterns");
     var hasTx = daily && ok(d.txchart, "txchart");
-    var panesN = 1 + (hasBpi ? 1 : 0) + (hasRet ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);          // the broker lines (hasTx) share the candle pane: no pane of their own
+    var bpiOver = hasBpi && host.hasAttribute("data-bpi-over");           // /transaction-chart only: the BPI is a line over the candles (a scale of its own), not a pane under them
+    var panesN = 1 + (hasBpi && !bpiOver ? 1 : 0) + (hasRet ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);          // the broker lines (hasTx) share the candle pane: no pane of their own
     host.style.height = Math.round(((Number(host.getAttribute("data-base-h")) || 330) + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
 
     var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p, intra)));
@@ -158,7 +159,7 @@
     var maps = { bpi: {}, bpiAvg: {}, ret: {}, retAvg: {}, retRange: {}, flow: {}, pat: {}, cum: {}, vol: {}, tx: {}, txDays: [] };
     d.candles.series.volume.forEach(function (r) { maps.vol[r.time] = r.value; });
     var pane = 1, stretch = [6], cum = null;
-    if (hasBpi) {
+    if (hasBpi && !bpiOver) {
       var bs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "price", precision: 1, minMove: 0.1 }, title: "BPI", lastValueVisible: false, priceLineVisible: false }, pane);
       var brows = d.bpi.series.bpi;
       bs.setData(brows.map(function (r) {                                // bars: one per session, green above +10, red below -10, grey between (as on the gauge)
@@ -186,6 +187,19 @@
                                                  priceFormat: { type: "custom", formatter: function (v) { return fmt(v, 1) + "%"; }, minMove: 0.1 } }, pane);
       rl.setData(avgLine(rrows, maps.retAvg));
       pane++; stretch.push(2);
+    }
+    if (bpiOver) {                                                       // the BPI over the candles: the daily value (thin) and its 5-session average (thick), on a hidden scale of their own in the lower part
+      var orows = d.bpi.series.bpi;
+      orows.forEach(function (r) { maps.bpi[r.time] = r.value; });
+      var lineOpts = { priceScaleId: "bpi", lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 1, minMove: 0.1 } };
+      var od = chart.addSeries(LW.LineSeries, Object.assign({ color: alpha(p.fg, 0.35), lineWidth: 1 }, lineOpts), 0);
+      od.setData(orows.map(function (r) { return { time: r.time, value: r.value }; }));
+      var oa = chart.addSeries(LW.LineSeries, Object.assign({ color: alpha(p.fg, 0.95), lineWidth: 2 }, lineOpts), 0);
+      oa.setData(avgLine(orows, maps.bpiAvg));
+      chart.priceScale("bpi").applyOptions({ visible: false, scaleMargins: { top: 0.55, bottom: 0.22 } });
+      [BPI_BAND, 0, -BPI_BAND].forEach(function (v) {
+        oa.createPriceLine({ price: v, color: alpha(p.muted, v === 0 ? 0.9 : 0.6), lineWidth: 1, lineStyle: v === 0 ? LW.LineStyle.Dashed : LW.LineStyle.Dotted, axisLabelVisible: false, title: "" });
+      });
     }
     var txLines = [], txRows = [], txPool = {};
     if (hasTx) {                                                         // running net of each broker group, from zero at the left edge of the days on screen

@@ -479,3 +479,20 @@ def test_chart_js_adds_the_broker_groups_up_from_the_left_edge_of_the_range_on_s
     assert "function lastOnOrBefore(days, t)" in js and "maps.txDays" in js                      # the legend falls back to the last day with a complete broker table...
     assert '", as of " + tx' in js and "tx !== null && maps.tx[tx] !== undefined" in js           # ...says which day it is, and shows nothing before the first one
     assert "innerHTML" not in js and "eval(" not in js
+
+
+def test_the_stock_chart_keeps_the_bpi_as_a_pane_and_only_asks_for_the_overlay_where_a_page_says_so(client, monkeypatch):  # noqa: F811
+    webapp._STOCK_CACHE.clear()
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()))
+    t = client.get("/stock/BBCA").text
+    assert "data-bpi-over" not in re.search(r'<div class="lwc"[^>]*>', t).group(0)               # /stock: the BPI stays the pane under the candles
+
+
+def test_chart_js_draws_the_bpi_over_the_candles_only_when_the_page_asks_and_then_adds_no_pane():
+    js = (STATIC / "js" / "chart.js").read_text(encoding="utf-8")
+    assert 'host.hasAttribute("data-bpi-over")' in js and "var bpiOver = hasBpi &&" in js
+    assert "(hasBpi && !bpiOver ? 1 : 0)" in js and "if (hasBpi && !bpiOver) {" in js            # the pane (and its height) only without the overlay
+    assert 'priceScaleId: "bpi"' in js and 'chart.priceScale("bpi").applyOptions({ visible: false' in js   # a scale of its own that is not drawn...
+    assert "maps.bpi[r.time] = r.value;" in js and "avgLine(orows, maps.bpiAvg)" in js          # ...the legend still reads the day's value and the 5-session average
+    assert "parts({ bpi: hasBpi," in js                                                           # the note about the BPI shows for either form
+

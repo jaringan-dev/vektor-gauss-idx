@@ -42,14 +42,14 @@
    and only after it has drawn the chart it adds `lwc-on` to the wrapper (CSS then hides the SVG). No JS, a failed fetch or a failed library = the picture. #}
 {# The SVG is hidden (display:none) once the interactive chart is drawn, and with it its <desc> (dates, range, last value). The canvas keeps only the short
    `label`, so it points at that <desc> with aria-describedby: a screen reader reads a directly referenced hidden element (WCAG 1.1.1, 27 Nov 2026 audit). #}
-{% macro chart_lwc(kind, src, wide, narrow, label, levels=none, title=none, extra=none, data=none, base_h=none) -%}
+{% macro chart_lwc(kind, src, wide, narrow, label, levels=none, title=none, extra=none, data=none, base_h=none, bpi_over=false) -%}
 {%- set _wide = (wide or '')|string -%}
 {%- set _desc_id = _wide.split('<desc id="', 1)[1].split('"', 1)[0] if '<desc id="' in _wide else '' -%}
 <div class="lwc-wrap" data-lwc-wrap>
   {{ chart(wide, narrow) }}
   {#- `data`: the series the page's own view already holds, embedded as JSON (no second request, nothing that can drift from the SVG next to it). -#}
   {% if data %}<script type="application/json" class="lwc-data">{{ data|tojson }}</script>{% endif %}
-  <div class="lwc" data-lwc="{{ kind }}"{% if src %} data-src="{{ src }}"{% endif %}{% for k, u in (extra or {}).items() %}{% if u %} data-src-{{ k }}="{{ u }}"{% endif %}{% endfor %} role="img" aria-label="{{ label }}"{% if _desc_id %} aria-describedby="{{ _desc_id }}"{% endif %}{% if title %} data-title="{{ title }}"{% endif %}{% if base_h %} data-base-h="{{ base_h|int }}"{% endif %}{% if levels %} data-levels='{{ levels|tojson }}'{% endif %} hidden></div>
+  <div class="lwc" data-lwc="{{ kind }}"{% if src %} data-src="{{ src }}"{% endif %}{% for k, u in (extra or {}).items() %}{% if u %} data-src-{{ k }}="{{ u }}"{% endif %}{% endfor %} role="img" aria-label="{{ label }}"{% if _desc_id %} aria-describedby="{{ _desc_id }}"{% endif %}{% if title %} data-title="{{ title }}"{% endif %}{% if base_h %} data-base-h="{{ base_h|int }}"{% endif %}{% if bpi_over %} data-bpi-over{% endif %}{% if levels %} data-levels='{{ levels|tojson }}'{% endif %} hidden></div>
 </div>
 {%- endmacro %}
 
