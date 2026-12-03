@@ -364,7 +364,7 @@
           <thead><tr><th scope="col" style="text-align:left">Day</th><th scope="col" style="text-align:left">Patterns</th><th scope="col" style="text-align:left">Sample</th></tr></thead>
           <tbody>
             {% for h in v.history %}
-            <tr><td style="text-align:left">{{ h.date }}</td><td class="wrap">{% for c in h.tags %}{{ tag_chip(c) }}{% endfor %}</td><td class="note wrap" style="text-align:left">{{ h.sample }}</td></tr>
+            <tr><td style="text-align:left">{{ h.date }}</td><td class="wrap">{% for c in collapse_tags(h.tags) %}{{ tag_chip(c) }}{% endfor %}</td><td class="note wrap" style="text-align:left">{{ h.sample }}</td></tr>
             {% endfor %}
           </tbody>
         </table>

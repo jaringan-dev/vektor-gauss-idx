@@ -1060,3 +1060,14 @@ def test_stock_page_has_the_transaction_chart_panel_and_survives_its_failure(cli
     r = client.get("/stock/BBCA")
     assert r.status_code == 200 and "Transaction chart</h2>" in r.text and "Could not be read (RuntimeError)" in r.text
     assert "What happened to BBCA?" in r.text                           # the rest of the page is unaffected
+
+
+def test_pattern_history_hides_the_old_domicile_tag_next_to_a_v2_one_but_the_verdict_table_keeps_it(client, monkeypatch):
+    # TLKM, 3 Dec 2026: "disagree (old one-sided measure)" next to "agree (certain)". The chips fold; the per-pattern verdict table stays complete.
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_raw(tags=("BROKER-DOMISILI-DIVERGEN", "BROKER2-DOMISILI-KONFIRM"))) if t == "BBCA" else None)
+    t = client.get("/stock/BBCA").text
+    hist = t[t.index('aria-label="Pattern history"'):]
+    hist = hist[:hist.index("</table>")]
+    assert 'href="/pattern/BROKER2-DOMISILI-KONFIRM"' in hist and 'href="/pattern/BROKER-DOMISILI-DIVERGEN"' not in hist
+    today = t[t.index('aria-label="Patterns flagged today with their verdicts"'):]
+    assert 'href="/pattern/BROKER-DOMISILI-DIVERGEN"' in today[:today.index("</table>")]

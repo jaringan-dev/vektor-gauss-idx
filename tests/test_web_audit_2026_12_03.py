@@ -226,3 +226,13 @@ def test_the_market_filings_query_counts_over_the_whole_table(monkeypatch):
     q = next(s for s in seen if "FROM disclosure_filings f" in s)
     assert "SELECT count(*) FROM disclosure_filings g WHERE g.ticker = f.ticker AND g.filed_date = f.filed_date" in q
     assert market._PARTY_SQL.format(t="g") in q and market._PARTY_SQL.format(t="f") in q
+
+
+def test_an_old_domicile_tag_is_hidden_whenever_a_v2_domicile_tag_fires_whatever_its_answer():
+    from vg.web import glossary
+    # TLKM, 3 Dec 2026: "disagree (old)" and "agree (certain)" side by side
+    assert glossary.collapse_tags(["BROKER-DOMISILI-DIVERGEN", "BROKER2-DOMISILI-KONFIRM", "MARKUP"]) == ["BROKER2-DOMISILI-KONFIRM", "MARKUP"]
+    assert glossary.collapse_tags(["BROKER-DOMISILI-KONFIRM", "BROKER2-DOMISILI-DIVERGEN"]) == ["BROKER2-DOMISILI-DIVERGEN"]
+    assert glossary.collapse_tags(["BROKER-DOMISILI-KONFIRM", "FOREIGN-INST"]) == ["BROKER-DOMISILI-KONFIRM", "FOREIGN-INST"]   # no v2: kept
+    assert glossary.collapse_tags(["BROKER-ASING-AKUM", "BROKER2-DOMISILI-KONFIRM"]) == ["BROKER-ASING-AKUM", "BROKER2-DOMISILI-KONFIRM"]
+

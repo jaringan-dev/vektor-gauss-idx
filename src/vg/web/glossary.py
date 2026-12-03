@@ -472,12 +472,24 @@ def _successor(tag: str) -> str | None:
     return None
 
 
+# Old tags hidden whenever ANY tag of the newer family fires, not only their own successor. The two DOMISILI versions answer one question
+# (do the two foreign measures agree?) and v1's one-sided broker measure often gives the opposite answer: over the 20 sessions to 3 Dec 2026,
+# 1,439 stock-days showed "disagree" (v1) next to "agree (certain)" (v2). Display only: both are still recorded and tracked.
+_FAMILY_HIDES = {"BROKER-DOMISILI-KONFIRM": "BROKER2-DOMISILI-", "BROKER-DOMISILI-DIVERGEN": "BROKER2-DOMISILI-"}
+
+
 def collapse_tags(codes) -> list[str]:
     """Drop an older tag when its newer 'certain' version fires on the same stock, so one finding does not read as two chips
-    ('Two foreign measures disagree' next to 'Two foreign measures disagree (certain)'). Both are still recorded and tracked."""
+    ('Two foreign measures disagree' next to 'Two foreign measures disagree (certain)'), and an old DOMISILI tag whenever any v2 DOMISILI
+    tag fires. Both are still recorded and tracked."""
     codes = list(codes or [])
     have = set(codes)
-    return [c for c in codes if (_successor(c) or "") not in have]
+
+    def hidden(c: str) -> bool:
+        fam = _FAMILY_HIDES.get(c)
+        return (_successor(c) or "") in have or bool(fam and any(h.startswith(fam) for h in have))
+
+    return [c for c in codes if not hidden(c)]
 
 
 def quad_key(quadrant: str | None) -> str | None:
