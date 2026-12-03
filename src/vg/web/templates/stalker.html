@@ -63,7 +63,7 @@
     {% else %}
     {% if v.partial %}<div class="answer notice" role="status"><span class="q">Partly covered</span>
       Only {{ v.n_complete }} of {{ v.n_pairs }} stock-days in this window have a complete broker table; the others are left out.</div>{% endif %}
-    <div class="answer"><span class="q">{{ v.broker }}{% if v.broker_name %} · {{ v.broker_name }}{% endif %}</span>
+    <div class="answer"><span class="q">{{ v.broker }}{% if v.broker_name %} · {{ v.broker_name }}{% endif %}</span>{% if v.broker_note %} <span class="badge warn">{{ v.broker_note }}</span>{% endif %}
       {{ v.first }} to {{ v.last }} ({{ v.days|length }} session{{ 's' if v.days|length != 1 else '' }}): {{ v.n_stocks }} stocks traded, total net {{ v.total_net or 'n/a' }}.
       {% if v.short %}Only {{ v.days|length }} sessions of broker data exist, fewer than the {{ v.window }} asked for.{% endif %}</div>
     <div class="grid">

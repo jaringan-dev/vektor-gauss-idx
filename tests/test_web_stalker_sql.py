@@ -56,7 +56,7 @@ def test_load_brokers_uses_that_query_and_blanks_a_missing_name(monkeypatch):
             return (date(2026, 11, 20),)
 
         def fetchall(self):
-            return [("YP", True, "MIRAE ASSET"), ("MS", False, None)]
+            return [("YP", True, "MIRAE ASSET", date(2026, 12, 3)), ("MS", False, None, None)]
 
         def __enter__(self):
             return self
@@ -80,4 +80,42 @@ def test_load_brokers_uses_that_query_and_blanks_a_missing_name(monkeypatch):
     out = stalker.load_brokers()
     assert seen[0] == (stalker.NAMES_FROM_SQL, None)
     assert seen[1] == (stalker.BROKERS_SQL, (date(2026, 11, 6),))                # the cut-off goes in as a value: 20 Nov - 14 days
-    assert out == [{"code": "YP", "foreign": True, "name": "MIRAE ASSET"}, {"code": "MS", "foreign": False, "name": ""}]
+    assert out == [{"code": "YP", "foreign": True, "name": "MIRAE ASSET", "last": date(2026, 12, 3)}, {"code": "MS", "foreign": False, "name": "", "last": None}]
+
+
+def test_the_last_trade_per_code_is_one_index_probe_not_a_scan():
+    sql = _norm(stalker.BROKERS_SQL)
+    assert "(select max(f.session_date) from broker_flows_full f where f.broker_code = c.code) as last_traded" in sql
+    assert "from broker_flows_full group by" not in sql
+
+
+def test_codes_without_a_recent_name_take_the_exchange_name_and_inactive_ones_say_why():
+    from datetime import date
+    brokers = [
+        {"code": "CS", "foreign": True, "name": "CS", "last": date(2023, 10, 10)},           # feed sent the code as the name
+        {"code": "AN", "foreign": False, "name": "", "last": date(2026, 2, 20)},
+        {"code": "DM", "foreign": False, "name": "", "last": date(2025, 1, 3)},              # no name anywhere: code alone, never guessed
+        {"code": "JB", "foreign": False, "name": "JB", "last": date(2026, 12, 3)},           # still trading, no name: no note
+        {"code": "YP", "foreign": True, "name": "MIRAE ASSET SEKURITAS INDONESIA", "last": date(2026, 12, 3)},
+        {"code": "AP", "foreign": False, "name": "", "last": date(2026, 12, 2)},
+    ]
+    v = stalker.build_view({"days": [], "rows": []}, brokers, "CS", 5, False)
+    assert [b["label"] for b in v["brokers"]] == [
+        "CS · CREDIT SUISSE SEKURITAS INDONESIA (membership revoked 2023-12-08)",
+        "AN · WANTEG SEKURITAS (no trades since 2026-02-20)",
+        "DM (no trades since 2025-01-03)",
+        "JB",
+        "YP · MIRAE ASSET SEKURITAS INDONESIA",
+        "AP · PACIFIC SEKURITAS INDONESIA",
+    ]
+    assert v["broker_name"] == "CREDIT SUISSE SEKURITAS INDONESIA" and v["broker_note"] == "membership revoked 2023-12-08"
+    # a name the 14-day window does carry wins over the fixed list
+    assert stalker.describe([{"code": "AP", "foreign": False, "name": "PACIFIC 2", "last": date(2026, 12, 2)}])[0]["name"] == "PACIFIC 2"
+
+
+def test_the_stalker_header_shows_the_inactive_note():
+    from vg.web import app as webapp
+    html = webapp._TEMPLATES.env.get_template("stalker.html").render(
+        active_page="stalker", error=None, v={**stalker.build_view({"days": [__import__("datetime").date(2026, 12, 3)], "rows": [], "n_pairs": 10, "n_complete": 10}, [
+            {"code": "MK", "foreign": False, "name": "", "last": __import__("datetime").date(2023, 10, 11)}], "MK", 5, False)})
+    assert "MK · EKUATOR SWARNA SEKURITAS" in html and '<span class="badge warn">membership revoked 2024-02-27</span>' in html

@@ -38,7 +38,8 @@ _CODE = re.compile(r"^[A-Z]{2}$")
 #     it and scans the whole 3.3 GB table (10 s, measured on the VPS 21 Nov 2026).
 # Before, one aggregate over all of broker_flows (6M rows) and one over all of broker_levels (13.9M rows) took 14.5 s on the VPS
 # (EXPLAIN ANALYZE 21 Nov 2026; ±200 s with the correlated subquery it replaced on 12 Nov). The cost of the name window: a code that has not
-# appeared in any top-25 ladder for NAME_DAYS shows as its code alone (9 rare houses on 21 Nov: AN, CS, DM, GW, IP, LH, MK, PS, SC).
+# appeared in any top-25 ladder for NAME_DAYS takes its name from KNOWN below, or shows as its code alone (4 Dec 2026: DM, GW, LH, SC, JB).
+#   * last traded: the code's newest row in that same index (one probe per code), for the inactive note.
 NAME_DAYS = 14
 BROKERS_SQL = (
     "WITH RECURSIVE c AS ("
@@ -50,9 +51,27 @@ BROKERS_SQL = (
     "  WHERE session_date >= %s GROUP BY broker_code"
     ") "
     "SELECT c.code, (SELECT bool_or(z.side_flag = 'F') FROM (SELECT side_flag FROM broker_flows_full f WHERE f.broker_code = c.code "
-    "ORDER BY f.session_date DESC LIMIT 5) z) AS foreign_house, n.name "
+    "ORDER BY f.session_date DESC LIMIT 5) z) AS foreign_house, n.name, "
+    "(SELECT max(f.session_date) FROM broker_flows_full f WHERE f.broker_code = c.code) AS last_traded "
     "FROM c LEFT JOIN n ON n.broker_code = c.code WHERE c.code IS NOT NULL ORDER BY c.code"
 )
+
+# Names for codes the 14-day window does not name, from the exchange itself (read 4 Dec 2026): the member list at idx.co.id
+# (anggota-bursa-dan-partisipan/profil-anggota-bursa, 88 members) and, for a member that left, the exchange's announcement revoking its
+# membership (Pengumuman Pencabutan SPAB, which states the member code). A revoked member's profile page on idx.co.id is empty, so those
+# announcements are the source. AN is not on the member list and has no announcement we found: its name is the one our own broker_levels
+# rows carried until 20 Feb 2026, and idx.co.id still titles /profil-anggota-bursa/AN "WANTEG SEKURITAS". DM, GW, LH, SC and JB: no name
+# on idx.co.id, so none is given (never guessed). (code: (name, date the exchange revoked the membership or None, source))
+KNOWN = {
+    "AN": ("WANTEG SEKURITAS", None, "broker_levels until 2026-02-20; idx.co.id profile title"),
+    "AP": ("PACIFIC SEKURITAS INDONESIA", None, "idx.co.id member list, 4 Dec 2026"),
+    "CS": ("CREDIT SUISSE SEKURITAS INDONESIA", date(2023, 12, 8), "Peng-00061/BEI.ANG/12-2023"),
+    "IP": ("YUGEN BERTUMBUH SEKURITAS", date(2026, 3, 13), "Peng-00024/BEI.ANG/03-2026"),
+    "MK": ("EKUATOR SWARNA SEKURITAS", date(2024, 2, 27), "Peng-00015/BEI.ANG/02-2024"),
+    "PS": ("PARAMITRA ALFA SEKURITAS", date(2026, 11, 17), "Peng-00082/BEI.ANG/11-2026"),
+}
+# A code with no trade in the complete table for this many calendar days before the table's newest day is marked inactive.
+INACTIVE_DAYS = 30
 NAMES_FROM_SQL = "SELECT max(session_date) FROM broker_levels"
 # The newest `window` sessions of the complete table, by a loose index scan backwards over broker_flows_full (session_date): one probe per
 # session instead of reading every row of the window (SELECT DISTINCT ... LIMIT read 291k index entries, 447 ms; this takes ~0.2 ms).
@@ -91,7 +110,28 @@ def load_brokers() -> list[dict]:
         last = cur.fetchone()[0]
         names_from = (last - timedelta(days=NAME_DAYS)) if last else date(1900, 1, 1)
         cur.execute(BROKERS_SQL, (names_from,))
-        return [{"code": c, "foreign": bool(fh), "name": n or ""} for c, fh, n in cur.fetchall()]
+        return [{"code": c, "foreign": bool(fh), "name": n or "", "last": lt} for c, fh, n, lt in cur.fetchall()]
+
+
+def describe(brokers: list[dict]) -> list[dict]:
+    """Each broker with the name to show and, for one that no longer trades, why: the exchange revoked its membership (KNOWN), or it has
+    not traded for INACTIVE_DAYS before the newest day in the table. A name equal to the code ("JB · JB") counts as no name."""
+    newest = max((b["last"] for b in brokers if b.get("last")), default=None)
+    out = []
+    for b in brokers:
+        code, name = b["code"], (b.get("name") or "").strip()
+        known = KNOWN.get(code)
+        if not name or name.upper() == code:
+            name = known[0] if known else ""
+        last = b.get("last")
+        if known and known[1]:
+            note = f"membership revoked {known[1]}"
+        elif last and newest and (newest - last).days > INACTIVE_DAYS:
+            note = f"no trades since {last}"
+        else:
+            note = ""
+        out.append({**b, "name": name, "note": note})
+    return out
 
 
 def load(broker: str, window: int) -> dict:
@@ -149,6 +189,7 @@ def _row(r: dict) -> dict:
 
 
 def build_view(raw: dict, brokers: list[dict], broker: str | None, window: int, foreign_only: bool) -> dict:
+    brokers = describe(brokers)
     shown = [b for b in brokers if b["foreign"]] if foreign_only else brokers
     if broker and broker not in {b["code"] for b in brokers}:
         broker = None                                           # a code the table has never seen
@@ -157,11 +198,12 @@ def build_view(raw: dict, brokers: list[dict], broker: str | None, window: int, 
     sells = sorted((r for r in items if r["net"] < 0), key=lambda r: (r["net"], r["ticker"]))
     days = raw.get("days") or []
     n_pairs, n_complete = raw.get("n_pairs", 0), raw.get("n_complete", 0)
-    name = next((b["name"] for b in brokers if b["code"] == broker), "")
+    me = next((b for b in brokers if b["code"] == broker), {})
     return {
-        "broker": broker, "broker_name": name, "window": window, "foreign_only": foreign_only,
+        "broker": broker, "broker_name": me.get("name", ""), "broker_note": me.get("note", ""), "window": window, "foreign_only": foreign_only,
         "windows": [{"n": n, "label": label, "on": n == window} for n, label in WINDOWS],
-        "brokers": [{"code": b["code"], "label": f"{b['code']} · {b['name']}" if b["name"] else b["code"], "on": b["code"] == broker} for b in shown],
+        "brokers": [{"code": b["code"], "label": (f"{b['code']} · {b['name']}" if b["name"] else b["code"]) + (f" ({b['note']})" if b["note"] else ""),
+                     "on": b["code"] == broker} for b in shown],
         "n_pairs": n_pairs, "n_complete": n_complete,
         "incomplete": bool(days) and n_complete < COVERAGE_MIN * n_pairs, "partial": COVERAGE_MIN * n_pairs <= n_complete < n_pairs and n_pairs > 0,
         "days": days, "first": days[0] if days else None, "last": days[-1] if days else None,
