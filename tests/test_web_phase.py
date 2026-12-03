@@ -93,12 +93,24 @@ def _note(t):
     return re.search(r'<p class="note" data-lwc-note="phase"[^>]*>.*?</p>', t, re.S).group(0)
 
 
-def test_the_stock_page_points_the_chart_at_the_bands_and_says_what_they_are(client, monkeypatch):  # noqa: F811
+def test_the_stock_page_has_no_bands_it_keeps_the_quadrant_card_in_words(client, monkeypatch):  # noqa: F811
+    """3 Dec 2026: the bands live on /transaction-chart only. /stock is already crowded (four panes, broker lines, a long legend) and has the
+    Quadrant card in words, so it sends no phase pane: no band, no Quadrants button, no key, no note."""
     webapp._STOCK_CACHE.clear()
     monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()))
     t = client.get("/stock/BBCA").text
     box = re.search(r'<div class="lwc"[^>]*>', t).group(0)
-    assert 'data-src-phase="/api/chart/phase/BBCA"' in box
+    assert "data-src-phase" not in box and 'data-lwc-note="phase"' not in t and "/api/chart/phase/" not in t
+    assert 'data-src-patterns="/api/chart/patterns/BBCA"' in box                                # the other panes are untouched
+
+
+def test_the_transaction_chart_page_has_the_bands_and_says_what_they_are(client, monkeypatch):  # noqa: F811
+    from vg.web import txchart
+    from .test_web_txchart import DAYS, _raw as txraw
+
+    monkeypatch.setattr(txchart, "load", lambda t, r: txraw(complete=DAYS))
+    t = client.get("/transaction-chart?ticker=BBCA&range=6M").text
+    assert 'data-src-phase="/api/chart/phase/BBCA"' in re.search(r'<div class="lwc"[^>]*>', t).group(0)
     note = _note(t)
     assert " hidden" in note.split(">")[0]                                                       # shown by chart.js only once the bands are drawn
     assert "not a Wyckoff phase" in note and "Not tested" in note and "3 sessions in a row" in note
@@ -106,16 +118,6 @@ def test_the_stock_page_points_the_chart_at_the_bands_and_says_what_they_are(cli
         assert word in note
     low = note.lower()
     assert not any(bad in low for bad in ("buy now", "sell now", "you should", "recommend", "will rise", "will fall"))
-
-
-def test_the_transaction_chart_page_has_the_bands_too(client, monkeypatch):  # noqa: F811
-    from vg.web import txchart
-    from .test_web_txchart import DAYS, _raw as txraw
-
-    monkeypatch.setattr(txchart, "load", lambda t, r: txraw(complete=DAYS))
-    t = client.get("/transaction-chart?ticker=BBCA&range=6M").text
-    assert 'data-src-phase="/api/chart/phase/BBCA"' in re.search(r'<div class="lwc"[^>]*>', t).group(0)
-    assert "not a Wyckoff phase" in _note(t) and "Not tested" in _note(t)
 
 
 # ---- the script ----------------------------------------------------------------------------------------------------------------------

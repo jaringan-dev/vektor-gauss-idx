@@ -58,16 +58,13 @@
       <h2>Price, last 90 sessions</h2>
       <p class="px-line"><b>{{ v.close }}</b> <span class="{{ v.chg.c }}">{{ v.chg.t }} today</span>{% if v.sample %} · <span class="badge {{ 'probation' if v.sample.key == 'forward' else 'warn-pill' }}" title="{{ v.sample.text }}">{{ v.sample.word }}</span>{% endif %}</p>
       {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, v.charts.price, v.charts.price_m, v.lwc.price_label, v.lwc.price_levels, 'Price',
-         {'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'retail': ('/api/chart/retail/' ~ ticker) if v.charts.groups else none, 'txchart': ('/api/chart/txchart/' ~ ticker) if txv and txv.chart else none, 'patterns': '/api/chart/patterns/' ~ ticker, 'phase': '/api/chart/phase/' ~ ticker}) }}
+         {'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'retail': ('/api/chart/retail/' ~ ticker) if v.charts.groups else none, 'txchart': ('/api/chart/txchart/' ~ ticker) if txv and txv.chart else none, 'patterns': '/api/chart/patterns/' ~ ticker}) }}
       <details class="howto"><summary>How to read this chart</summary>
       <p class="note">Candles: hollow = closed above the open, solid = closed below. {% if v.zone_note.drawn %}Dashed lines are the past 10-session {{ term('excursion', 'lows') }} (red) and
          {{ term('excursion', 'highs') }} (green) of the price zones below, labelled with the share of past windows that reached them. {% endif %}Bars underneath are volume, then (grey) how many {{ term('pattern', 'patterns') }} were flagged each day.
          Hover a candle for its numbers (with scripts on, the chart has the buttons 1M to All, zoom and drag, and shows the whole history; the plain picture shows the last 90 sessions).
          Prices are adjusted for splits and bonus issues.</p>
       </details>
-      <p class="note" data-lwc-note="phase" hidden><b>Quadrant bands behind the candles:</b> the quadrant the app already stores for each day, which is the direction of the price over 5 sessions crossed with the net foreign flow of the 5 sessions before the day.
-        Blue = Accumulation, green = Markup, amber = Distribution, red = Markdown. A band is drawn only where the same quadrant held for 3 sessions in a row or more; days in shorter runs, neutral days and days without a stored quadrant have no colour.
-        It describes two numbers. It is not a Wyckoff phase and not a forecast. <span class="badge probation">Not tested</span> as a signal. The Quadrants button switches the bands off; hover a day to read its quadrant above the chart.</p>
       {{ range52_block() }}
       {% if v.charts.bpi %}
       <h3 class="subhead">{{ term('bpi', 'Bandar Power Index') }} per day</h3>
