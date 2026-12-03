@@ -495,9 +495,21 @@ def test_chart_js_draws_the_bpi_over_the_candles_only_when_the_page_asks_and_the
     assert 'priceScaleId: "bpi"' in js and 'chart.priceScale("bpi").applyOptions({ visible: false' in js   # a scale of its own that is not drawn...
     assert "maps.bpi[r.time] = r.value;" in js and "avgLine(orows, maps.bpiAvg)" in js          # ...the legend still reads the day's value and the 5-session average
     assert "parts({ bpi: hasBpi," in js                                                           # the note about the BPI shows for either form
-    assert 'var BPI_COLOR = "#a855f7"' in js and "color: BPI_COLOR, lineWidth: 2" in js           # the BPI lines are purple, not the text colour (no two lines alike)
+    assert 'var BPI_COLOR = "#84cc16"' in js and "color: BPI_COLOR, lineWidth: 2" in js           # the BPI lines are lime green (not the candles' --pos, not a broker colour)
     assert 'tag.className = "lwc-tag"' in js and '"BPI " + (row.value > 0' in js                 # a label at the right end of the line: "BPI" and its value on the last day on screen
     assert 'if (ctx.bpiTag) { ctx.bpiTag.remove(); ctx.bpiTag = null; }' in js                   # a redraw (range, theme) never leaves a second label behind
     css = (STATIC / "css" / "base.css").read_text(encoding="utf-8")
     assert ".lwc-tag { position:absolute;" in css and "pointer-events:none" in css.split(".lwc-tag {")[1].split("}")[0]   # the label never takes the pointer from the chart
+
+
+def test_chart_js_applies_the_first_range_again_when_the_width_changes_after_the_first_draw_and_never_over_a_pressed_button():
+    """3 Dec 2026: the page's layout settled after the first draw; the library keeps the width of a bar when its container is resized, so the sessions on screen
+    (107 in a 640 px window, the whole year in a 1600 px one) did not match the pressed 6M button, and the broker sums (from the left edge on screen) changed with it."""
+    js = (STATIC / "js" / "chart.js").read_text(encoding="utf-8")
+    assert "else { setRange(ctx, ctx.range, false); settleRange(ctx, chart); }" in js            # only the first draw of a daily chart (not a redraw that keeps the range on screen)
+    body = js.split("function settleRange(ctx, chart) {")[1].split("function setRange(ctx, k, press_) {")[0]
+    assert "new ResizeObserver" in body and "w === width" in body                                 # only a real change of width counts
+    assert "window.requestAnimationFrame" in body and "ctx.chart === chart && !ctx.rangeChosen" in body   # after the library's own resize; not over a newer chart or a pressed button
+    assert "ro.disconnect()" in body and "SETTLE_MS" in body and "var SETTLE_MS = 3000;" in js    # the correction only runs while the layout settles
+    assert "if (press_ !== false) ctx.rangeChosen = true;" in js                                   # a pressed range button (the callers without press_ = false) wins
 

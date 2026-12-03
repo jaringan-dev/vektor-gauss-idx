@@ -17,7 +17,8 @@
 
   var charts = [];                                                       // mounted contexts; a theme change rebuilds them from their cached data
   var BPI_BAND = 10;
-  var BPI_COLOR = "#a855f7";                                             // the BPI line over the candles on /transaction-chart (purple: not one of the broker groups' colours)
+  var BPI_COLOR = "#84cc16";                                             // the BPI line over the candles on /transaction-chart (lime green: not the candles' green (--pos) and not one of the broker groups' colours)
+  var SETTLE_MS = 3000;                                                 // how long after the first draw the range is re-applied when the width changes
   var AVG_N = 5;                                                         // sessions in the average line of the BPI and retail panes
 
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
@@ -339,7 +340,7 @@
     if (keep && keep.from && keep.to) {
       try { chart.timeScale().setVisibleRange(keep); } catch (e) { setRange(ctx, ctx.range, false); }
     } else if (intra) chart.timeScale().fitContent();                    // the newest sessions the server sent, all of them
-    else setRange(ctx, ctx.range, false);
+    else { setRange(ctx, ctx.range, false); settleRange(ctx, chart); }
     ctx.builtInterval = ctx.interval;
     if (ctx.rangeSeg) Array.prototype.forEach.call(ctx.rangeSeg.children, function (b) {       // the 1M..All ranges are for daily and weekly bars
       b.disabled = intra;
@@ -352,8 +353,29 @@
     parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx });
   }
 
+  // The first draw: the page's layout is still settling, so the container's width changes after the chart was drawn. The library keeps the width of a bar when its container
+  // is resized, so the number of sessions on screen follows that change (3 Dec 2026, BBCA: the "6M" button was pressed but the chart showed 107 sessions in a 640 px
+  // window and every session of the year in a 1600 px one) and the broker sums, which start at the left edge of what is on screen, changed with it. For the first seconds,
+  // apply the range again whenever the width really changes, unless a range button was pressed (that choice is the person's). A redraw that keeps the range on screen
+  // (theme, window resize later) never comes here.
+  function settleRange(ctx, chart) {
+    var host = ctx.host, width = host.clientWidth;
+    ctx.rangeChosen = false;
+    if (!window.ResizeObserver) return;
+    var ro = new ResizeObserver(function () {
+      var w = host.clientWidth;
+      if (!w || w === width) return;                                     // only a real change of width
+      width = w;
+      window.requestAnimationFrame(function () {                         // after the library has applied its own new size
+        if (ctx.chart === chart && !ctx.rangeChosen) setRange(ctx, ctx.range, false);
+      });
+    });
+    ro.observe(host);
+    window.setTimeout(function () { ro.disconnect(); }, SETTLE_MS);
+  }
   function setRange(ctx, k, press_) {
     ctx.range = k;
+    if (press_ !== false) ctx.rangeChosen = true;                        // the person chose it: never overwritten by the first-draw correction
     try {
       if (k === "All") ctx.chart.timeScale().fitContent();
       else ctx.chart.timeScale().setVisibleRange({ from: rangeFrom(ctx.last, k), to: ctx.last });
