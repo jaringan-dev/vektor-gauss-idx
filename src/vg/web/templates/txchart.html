@@ -36,9 +36,9 @@
       {% if v.partial %}<p class="note"><b>Fewer sessions than the period name suggests:</b> {{ v.range }} means up to {{ v.requested }} sessions, but only {{ v.n_all }} have broker data for {{ v.ticker }}.</p>{% endif %}
       {{ txchart_notes(v, false) }}
       {#- The BPI pane (chart.js, data-src-bpi): the same numbers as the bars under the candles on /stock. chart.js shows this note only when the pane is drawn. -#}
-      <p class="note" data-lwc-note="bpi" hidden><b>The green lines over the candles, labelled BPI, are the Bandar Power Index (BPI) of Vektor Gauss</b>, not the index of any other site: the share of that day's
-        traded value bought by the three biggest buying houses minus the share sold by the three biggest selling houses (points, -100 to +100). The thick line is the 5-session average, the thin line
-        the day's own value. They sit in the lower part of the chart on a scale of their own, which is not drawn: the dashed line is 0 and the dotted lines are +10 and -10; the label at the right end of the thick line gives its value on the last day on screen. Move the pointer over a day to read its BPI in the line above the chart.
+      <p class="note" data-lwc-note="bpi" hidden><b>The green line over the candles, labelled BPI, is the Bandar Power Index (BPI) of Vektor Gauss</b>, not the index of any other site: the share of that day's
+        traded value bought by the three biggest buying houses minus the share sold by the three biggest selling houses (points, -100 to +100). The line is the 5-session average of the day's value (the day's own value
+        is not drawn, it would make the chart too noisy; it is in the line above the chart). It sits in the lower part of the chart on a scale of its own, which is not drawn: the dashed line is 0 and the dotted lines are +10 and -10; the label at the right end of the line gives its value on the last day on screen. Move the pointer over a day to read its BPI, and the BPI of that day itself, in the line above the chart.
         No line: no broker ladder for that day. It describes how concentrated the trading was, not what comes next. <b>Not tested</b> as a predictor on this page.</p>
       </div>
       <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>

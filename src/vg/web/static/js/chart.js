@@ -18,7 +18,6 @@
   var charts = [];                                                       // mounted contexts; a theme change rebuilds them from their cached data
   var BPI_BAND = 10;
   var BPI_COLOR = "#84cc16";                                             // the BPI line over the candles on /transaction-chart (lime green: not the candles' green (--pos) and not one of the broker groups' colours)
-  var SETTLE_MS = 3000;                                                 // how long after the first draw the range is re-applied when the width changes
   var AVG_N = 5;                                                         // sessions in the average line of the BPI and retail panes
 
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
@@ -129,11 +128,13 @@
     });
   }
 
-  function build(ctx) {                                                  // (re)draw the whole chart from ctx.data; used for first draw, interval, theme
+  // `fresh`: the chart that is replaced was only just drawn (the first draw is built twice, so that the legend gets its first text). What it reports as its visible range at that
+  // moment is the library's default (107 sessions in a 640 px chart, 267 in a 1600 px one), not the range that was just set, so the second draw applies the range again.
+  function build(ctx, fresh) {                                           // (re)draw the whole chart from ctx.data; used for first draw, interval, theme
     var d = ctx.data, p = palette(), host = ctx.host;
     var keep = null, intra = ctx.interval === "15m" || ctx.interval === "1h";
     if (ctx.chart) {
-      try { keep = ctx.builtInterval === ctx.interval ? ctx.chart.timeScale().getVisibleRange() : null; } catch (e) { keep = null; }   // times of another interval mean nothing here
+      try { keep = !fresh && ctx.builtInterval === ctx.interval ? ctx.chart.timeScale().getVisibleRange() : null; } catch (e) { keep = null; }   // times of another interval mean nothing here
       ctx.chart.remove();
       ctx.chart = null;
     }
@@ -192,12 +193,10 @@
       rl.setData(avgLine(rrows, maps.retAvg));
       pane++; stretch.push(2);
     }
-    if (bpiOver) {                                                       // the BPI over the candles: the daily value (thin) and its 5-session average (thick), on a hidden scale of their own in the lower part
+    if (bpiOver) {                                                       // the BPI over the candles: its 5-session average as one line (the day's own value is only in the legend: drawn as a line it made the chart too noisy), on a hidden scale of its own in the lower part
       var orows = d.bpi.series.bpi;
       orows.forEach(function (r) { maps.bpi[r.time] = r.value; });
       var lineOpts = { priceScaleId: "bpi", lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 1, minMove: 0.1 } };
-      var od = chart.addSeries(LW.LineSeries, Object.assign({ color: alpha(BPI_COLOR, 0.45), lineWidth: 1 }, lineOpts), 0);
-      od.setData(orows.map(function (r) { return { time: r.time, value: r.value }; }));
       var oa = chart.addSeries(LW.LineSeries, Object.assign({ color: BPI_COLOR, lineWidth: 2 }, lineOpts), 0);
       var oavg = avgLine(orows, maps.bpiAvg);
       oa.setData(oavg);
@@ -340,7 +339,7 @@
     if (keep && keep.from && keep.to) {
       try { chart.timeScale().setVisibleRange(keep); } catch (e) { setRange(ctx, ctx.range, false); }
     } else if (intra) chart.timeScale().fitContent();                    // the newest sessions the server sent, all of them
-    else { setRange(ctx, ctx.range, false); settleRange(ctx, chart); }
+    else setRange(ctx, ctx.range, false);
     ctx.builtInterval = ctx.interval;
     if (ctx.rangeSeg) Array.prototype.forEach.call(ctx.rangeSeg.children, function (b) {       // the 1M..All ranges are for daily and weekly bars
       b.disabled = intra;
@@ -353,29 +352,8 @@
     parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx });
   }
 
-  // The first draw: the page's layout is still settling, so the container's width changes after the chart was drawn. The library keeps the width of a bar when its container
-  // is resized, so the number of sessions on screen follows that change (3 Dec 2026, BBCA: the "6M" button was pressed but the chart showed 107 sessions in a 640 px
-  // window and every session of the year in a 1600 px one) and the broker sums, which start at the left edge of what is on screen, changed with it. For the first seconds,
-  // apply the range again whenever the width really changes, unless a range button was pressed (that choice is the person's). A redraw that keeps the range on screen
-  // (theme, window resize later) never comes here.
-  function settleRange(ctx, chart) {
-    var host = ctx.host, width = host.clientWidth;
-    ctx.rangeChosen = false;
-    if (!window.ResizeObserver) return;
-    var ro = new ResizeObserver(function () {
-      var w = host.clientWidth;
-      if (!w || w === width) return;                                     // only a real change of width
-      width = w;
-      window.requestAnimationFrame(function () {                         // after the library has applied its own new size
-        if (ctx.chart === chart && !ctx.rangeChosen) setRange(ctx, ctx.range, false);
-      });
-    });
-    ro.observe(host);
-    window.setTimeout(function () { ro.disconnect(); }, SETTLE_MS);
-  }
   function setRange(ctx, k, press_) {
     ctx.range = k;
-    if (press_ !== false) ctx.rangeChosen = true;                        // the person chose it: never overwritten by the first-draw correction
     try {
       if (k === "All") ctx.chart.timeScale().fitContent();
       else ctx.chart.timeScale().setVisibleRange({ from: rangeFrom(ctx.last, k), to: ctx.last });
@@ -426,7 +404,7 @@
       ctx.legend.className = "lwc-legend";
       host.parentNode.insertBefore(tools, host);
       host.parentNode.insertBefore(ctx.legend, host);
-      build(ctx);                                                        // the legend exists now: draw again so it gets its first text
+      build(ctx, true);                                                  // the legend exists now: draw again so it gets its first text (and the range again, see build)
       var title = host.getAttribute("data-title");                       // the page's heading described the 90-session picture
       var h2 = title && host.closest(".panel") && host.closest(".panel").querySelector("h2");
       if (h2) h2.textContent = title;
