@@ -99,7 +99,7 @@ flowchart LR
 
 | Pekerjaan | Kapan | Perintah / skrip | Catatan |
 |---|---|---|---|
-| EOD | 18:45 WIB, cron tiap hari tetapi hanya berjalan di hari bursa | `scripts/eod.sh` | cron VPS (`deploy/vps/crontab`); akhir pekan dan hari libur bursa dilewati oleh `scripts/_trading_day_guard.sh` → `vg is-trading-day` (daftar libur di `tradeflow.py`, tambahan lewat `VG_EXTRA_NON_TRADING_DAYS`; `VG_EOD_FORCE=1` memaksa jalan; ping healthcheck tetap dikirim); menunggu relay rumah sampai 30 menit; kunci `flock` mencegah tumpang tindih |
+| EOD | 18:45 WIB, cron tiap hari tetapi hanya berjalan di hari bursa | `scripts/eod.sh` | cron VPS (`deploy/vps/crontab`); akhir pekan dan hari libur bursa dilewati oleh `scripts/_trading_day_guard.sh` → `vg is-trading-day` (daftar libur di `tradeflow.py`, tambahan lewat `VG_EXTRA_NON_TRADING_DAYS`; `VG_EOD_FORCE=1` memaksa jalan; ping healthcheck tetap dikirim); menunggu relay rumah sampai 30 menit; kunci `flock` mencegah tumpang tindih; sebelum baris `----- done` ada satu baris `-- EOD summary:` yang menyebut langkah INTI yang gagal (`run_or_alert`, gerbang kualitas; langkah `|| true` tidak dihitung), dan skrip keluar dengan kode 1 bila ada (setelah sinkron replika; cron mengabaikannya) |
 | Pekerjaan mingguan | 18:50 WIB, Minggu | `scripts/weekly.sh` | backup bila jatuh tempo, `risk-eval`, `research` (dulu menumpang EOD hari Minggu); hanya database, tanpa IDX dan tanpa kuota feed |
 | Kepemilikan KSEI | tiap hari, sampai file bulan lalu masuk | `vg collect-ownership --pending` (di dalam EOD) | tidak mengunduh apa pun setelah file bulan lalu tersimpan |
 | Free float (LBRE) | tiap hari | `vg collect-free-float --recent 10` (di dalam EOD) | pengumuman yang sudah tersimpan dilewati; ramai hari ke-5 s/d 12 tiap bulan |

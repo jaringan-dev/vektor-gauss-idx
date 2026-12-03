@@ -30,6 +30,7 @@ exec 9>"${VG_LOCK:-/tmp/vg-eod.lock}"
 flock -n 9 || { echo "$(date -Is) another run holds the lock; skip"; exit 0; }
 
 WINDOW="${VG_EOD_WINDOW_DAYS:-5}"
+FAILED_STEPS=""   # core steps (run_or_alert, the quality gate) that failed tonight; named in the summary line and the exit code below
 TODAY=$(date +%F)
 BACK=$(date -d "$TODAY -${WINDOW} days" +%F)
 
@@ -59,6 +60,7 @@ run_or_alert() {
   rc=$?
   if [ $rc -ne 0 ]; then
     echo "!! EOD $TODAY — ${step} GAGAL" >&2
+    FAILED_STEPS="${FAILED_STEPS}${FAILED_STEPS:+, }${step}"
     echo "$out" | grep -Ei 'http|fail|error|403|401|500|timeout|gagal' | head -n 3 >&2
     if [ -n "${VG_TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${VG_TELEGRAM_CHAT_ID:-}" ]; then
       detail=$(echo "$out" | grep -Ei 'http|fail|error|403|401|500|timeout|gagal' | head -n 1)
@@ -120,6 +122,7 @@ if [ "$GATE_OK" -eq 1 ]; then
 run_or_alert "compute (pass 1)" vg compute --backfill "$BACK" "$TODAY"   # pass 1 — produces the radar candidates
 else
   echo "!! quality gate BLOCKED — skipping compute (both passes); fix the inputs, then re-run"
+  FAILED_STEPS="${FAILED_STEPS}${FAILED_STEPS:+, }quality gate BLOCKED (compute skipped)"
 fi
 # Broker summary (vektorgauss, Tier 3) for watchlist + holdings + EVERY liquid name
 # (> Rp5B traded) + today's radar extras, then recompute so the broker signals + the RADAR
@@ -208,6 +211,9 @@ if [ -n "${VG_HEALTHCHECK_URL:-}" ] && [ "$MODE" != shadow ]; then
   curl -fsS -m 10 --retry 2 "$VG_HEALTHCHECK_URL" >/dev/null 2>&1 || true
 fi
 
+# One line for whoever reads the log (and a non-zero exit at the very end, after the replica sync): which CORE steps failed tonight.
+# The best-effort steps (`|| true`) are not counted: they are allowed to fail without stopping EOD. The "done" line below is unchanged.
+if [ -n "$FAILED_STEPS" ]; then echo "-- EOD summary: FAILED core steps: $FAILED_STEPS --"; else echo "-- EOD summary: all core steps ok --"; fi
 echo "----- done $(date -Is) -----"
 
 # After "done" on purpose: while the PC is the master, the VPS is a read-only copy for the public dashboard (scripts/sync_replica.sh).
@@ -217,3 +223,5 @@ if [ -n "${VG_REPLICA_SSH:-}" ] && [ "$MODE" != shadow ]; then
   echo "-- replica sync (PC -> VPS) --"
   bash scripts/sync_replica.sh || echo "replica sync FAILED (the VPS keeps its previous copy)"
 fi
+
+[ -z "$FAILED_STEPS" ] || exit 1   # a core step failed (see the summary line above): the exit code says so to a wrapper; cron ignores it
