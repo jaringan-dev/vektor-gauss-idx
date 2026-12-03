@@ -16,6 +16,17 @@ from datetime import date, timedelta
 
 from .. import tradeflow
 
+# KSEI's corporate-action schedule covers every security KSEI holds, not only stocks traded on the exchange: crowdfunding issuers
+# ("GGSGECF" = PT Generasi Sejahtera Gizi, an equity-crowdfunding issuer, shown on /market as a dividend on 3 Dec 2026), funds and
+# ETFs (XCID, XISB, R-LQ45X). 272 of 4,939 rows had a code that never appears in price_bars. Every page that lists the schedule as
+# market events keeps only codes the exchange has priced (one probe on idx_price_bars_ticker_date per row).
+def listed_only(col: str = "corp_actions.ticker") -> str:
+    """SQL condition: `col` is a code that has at least one price bar. `col` is a column name written in code, never user input.
+    It must name its table: a bare `ticker` inside the subquery resolves to pb_l.ticker and the test is always true (found on the real
+    database on 4 Dec 2026, before this was deployed)."""
+    return f"EXISTS (SELECT 1 FROM price_bars pb_l WHERE pb_l.ticker = {col})"
+
+
 # Names of the closed days, from the government's three-minister decree (national holidays and joint leave) and the exchange's own
 # closed day. The DATES come from the exchange announcement in `tradeflow.NON_TRADING_DAYS`; the NAMES are added here for display only,
 # so a date without a name here is still shown as closed (as "Exchange closed").
@@ -95,7 +106,7 @@ def load(since: date) -> dict:
         cur.execute("SELECT session_date FROM trading_calendar WHERE session_date >= %s ORDER BY session_date", (since,))
         traded = [r[0] for r in cur.fetchall()]
         cur.execute("SELECT ex_date, ticker FROM corp_actions WHERE ex_date >= %s AND source = 'ksei_ca_schedule' "
-                    "AND type IN ('cash_dividend', 'rights', 'stock_dividend', 'bonus')", (since,))
+                    "AND type IN ('cash_dividend', 'rights', 'stock_dividend', 'bonus') AND " + listed_only(), (since,))
         actions = cur.fetchall()
     events: list[tuple] = []
     try:                                       # the announcements table comes with `vg init-db`: the calendar opens without it

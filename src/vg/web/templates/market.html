@@ -56,7 +56,7 @@
       <h3 style="margin:0 0 6px;font-size:14px">Ownership filings</h3>
       <table class="sticky" aria-label="Latest ownership filings">
         <thead><tr><th scope="col" style="text-align:left">Filed</th><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Filing</th></tr></thead>
-        <tbody>{% for r in v.filings %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.party or r.title }}</td></tr>
+        <tbody>{% for r in v.filings %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.party or r.title }}{% if r.n > 1 %} <span class="note">({{ r.n }} filings that day)</span>{% endif %}</td></tr>
         {% else %}<tr><td colspan="3" class="note">No filings collected yet.</td></tr>{% endfor %}</tbody>
       </table>
       <h3 style="margin:14px 0 6px;font-size:14px">Trading halts and suspensions</h3>

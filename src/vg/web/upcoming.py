@@ -40,7 +40,7 @@ def load(today: date) -> dict:
     end = today + timedelta(days=WINDOW_DAYS)
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT ticker, ex_date, distribution_date, type, exercise_ratio, proceed_ratio FROM corp_actions "
-                    "WHERE source = 'ksei_ca_schedule' AND type = ANY(%s) AND ((ex_date >= %s AND ex_date <= %s) "
+                    "WHERE source = 'ksei_ca_schedule' AND " + tradingcal.listed_only() + " AND type = ANY(%s) AND ((ex_date >= %s AND ex_date <= %s) "
                     "OR (distribution_date >= %s AND distribution_date <= %s AND type = 'cash_dividend'))",
                     (list(_ACTION_TYPES), today, end, today, end))
         actions = cur.fetchall()

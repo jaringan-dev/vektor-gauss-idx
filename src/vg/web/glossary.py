@@ -380,11 +380,13 @@ _TAGS = [
             "Same as the old version but with certain bounds: the whole range of possibilities is below −5%.",
             "Upper bound of foreign broker net flow at most −5% of traded value and 5-day price up.", "broker",
             "New pattern (2 Nov 2026); its direction is not yet proven and past results were computed backwards."),
-    TagInfo("BROKER-DOMISILI-KONFIRM", "Two foreign measures agree",
+    # The v1 names say "old one-sided measure" since 4 Dec 2026: over the 20 sessions to 3 Dec, 1,439 stock-days carried a v1 tag and the
+    # opposite v2 tag together (all of them v1 vs v2, never one version against itself), and the pages read as if the data contradicted itself.
+    TagInfo("BROKER-DOMISILI-KONFIRM", "Two foreign measures agree (old one-sided measure)",
             "Foreign flow by broker and foreign flow by IDX account domicile move the same way.",
             "Both measures at least 1% of traded value with the same sign.", "broker",
             "Old version: the broker side counts net buyers only, so it is almost never negative. See BROKER2-DOMISILI-KONFIRM."),
-    TagInfo("BROKER-DOMISILI-DIVERGEN", "Two foreign measures disagree",
+    TagInfo("BROKER-DOMISILI-DIVERGEN", "Two foreign measures disagree (old one-sided measure)",
             "Foreign flow by broker and by IDX account domicile contradict each other: the data sources do not agree.",
             "Both measures at least 1% of traded value with opposite signs.", "broker",
             "Old version: one-sided broker measure, so it mostly fires when domicile flow is negative. See BROKER2-DOMISILI-DIVERGEN."),

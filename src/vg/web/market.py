@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from . import fmt, movers
+from . import fmt, movers, tradingcal
 
 LEADERS = 5
 FEED = 10
@@ -45,9 +45,9 @@ def load() -> dict:
         out["filings"] = cur.fetchall()
         cur.execute("SELECT ticker, filed_date, title, is_halt FROM trading_halts ORDER BY filed_at DESC LIMIT %s", (FEED,))
         out["halts"] = cur.fetchall()
-        cur.execute("SELECT ticker, ex_date, type, exercise_ratio, proceed_ratio FROM corp_actions WHERE ex_date >= %s ORDER BY ex_date, ticker LIMIT %s", (session, UPCOMING * 3))
+        cur.execute("SELECT ticker, ex_date, type, exercise_ratio, proceed_ratio FROM corp_actions WHERE ex_date >= %s AND " + tradingcal.listed_only() + " ORDER BY ex_date, ticker LIMIT %s", (session, UPCOMING * 3))
         out["upcoming"] = cur.fetchall()
-        cur.execute("SELECT ticker, ex_date, type, exercise_ratio, proceed_ratio FROM corp_actions WHERE ex_date < %s ORDER BY ex_date DESC, ticker LIMIT %s", (session, RECENT * 3))
+        cur.execute("SELECT ticker, ex_date, type, exercise_ratio, proceed_ratio FROM corp_actions WHERE ex_date < %s AND " + tradingcal.listed_only() + " ORDER BY ex_date DESC, ticker LIMIT %s", (session, RECENT * 3))
         out["recent"] = cur.fetchall()
         cur.execute("SELECT ticker, action, event_at, description FROM hsc_events ORDER BY event_at DESC LIMIT %s", (FEED,))
         out["hsc"] = cur.fetchall()
@@ -116,6 +116,22 @@ def idle_view(rows: list[tuple]) -> dict:
     return {"min": IDLE_MIN, "rows": listed[:IDLE_SHOWN], "more": max(len(listed) - IDLE_SHOWN, 0), "older": older}
 
 
+def group_filings(rows: list[tuple]) -> list[dict]:
+    """One line per stock, day and reporting party, with how many filings it stands for. Each filing is its own announcement (INPS on
+    3 Dec 2026: ten numbers, LK/03122026/0006 .. 0016, all from GRAHA INTI GUNA PERSADA), so nothing is dropped, only folded. Newest
+    first, in the order the rows came."""
+    out: list[dict] = []
+    seen: dict[tuple, dict] = {}
+    for tk, d, t, p in rows:
+        key = (tk, d, (p or t or "").strip().upper())
+        if key in seen:
+            seen[key]["n"] += 1
+            continue
+        seen[key] = {"ticker": tk, "date": d, "title": t or "", "party": p or "", "n": 1}
+        out.append(seen[key])
+    return out
+
+
 def build_view(raw: dict) -> dict:
     if raw["session"] is None:
         return {"empty": True}
@@ -130,7 +146,7 @@ def build_view(raw: dict) -> dict:
     leaders = {k: movers.rank(raw["rows"], k, liquid=True, limit=LEADERS) for k in ("gainer", "loser", "value")}
     return {"empty": False, "session": raw["session"], "comp": comp, "breadth": b,
             "total_value": fmt.idr(b["total_value"]).lstrip("+") if b["total_value"] else "n/a", "leaders": leaders,
-            "filings": [{"ticker": tk, "date": d, "title": t or "", "party": p or ""} for tk, d, t, p in raw["filings"]],
+            "filings": group_filings(raw["filings"]),
             "halts": [{"ticker": tk, "date": d, "title": t or "", "halt": bool(h)} for tk, d, t, h in raw["halts"]],
             "idle": idle_view(raw.get("idle", [])),
             "upcoming": _dedupe(raw["upcoming"], UPCOMING), "recent": _dedupe(raw["recent"], RECENT),

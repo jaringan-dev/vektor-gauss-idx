@@ -149,3 +149,60 @@ def test_the_monthly_edge_chart_on_track_record_writes_a_near_zero_month_without
     pts = [(date(2026, 1, 1), 3821, -0.0059), (date(2026, 2, 1), 3225, -0.00001), (date(2026, 3, 1), 2892, 0.004)]
     svg = charts.sparkline(pts, y_max=0.02, small_n=30, uid="t")
     assert "-0.00%" not in svg and "Feb 2026: 0.00% (n 3,225)" in svg and "Jan 2026 -0.59% (n 3,821)" in svg and "Mar 2026 +0.40%" in svg
+
+
+# ---- 4 Dec 2026: crowdfunding codes, folded filings, labels ------------------------------------------------------------------------
+
+class _SqlCur:
+    def __init__(self, seen):
+        self.seen = seen
+
+    def execute(self, sql, params=None):
+        self.seen.append(sql)
+
+    def fetchall(self):
+        return []
+
+    def fetchone(self):
+        return (None,)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class _SqlConn(_SqlCur):
+    def cursor(self):
+        return _SqlCur(self.seen)
+
+
+def test_schedule_queries_keep_only_codes_the_exchange_has_priced(monkeypatch):
+    # GGSGECF (PT Generasi Sejahtera Gizi, equity crowdfunding) was shown on /market as a 3 Dec dividend: KSEI's schedule also lists
+    # crowdfunding issuers and funds that never trade on the exchange.
+    import vg.db
+    from vg.web import tradingcal
+    seen: list[str] = []
+    monkeypatch.setattr(vg.db, "connect", lambda: _SqlConn(seen))
+    monkeypatch.setattr(movers, "load", lambda want=None: {"session_date": date(2026, 12, 3), "rows": []})
+    market.load()
+    upcoming.load(date(2026, 12, 3))
+    tradingcal.load(date(2026, 12, 1))
+    ca = [s for s in seen if "FROM corp_actions" in s]
+    assert len(ca) == 4 and all(tradingcal.listed_only() in s for s in ca)
+    assert tradingcal.listed_only() == "EXISTS (SELECT 1 FROM price_bars pb_l WHERE pb_l.ticker = corp_actions.ticker)"   # a bare "ticker" binds to pb_l
+
+
+def test_filings_from_one_party_on_one_day_are_folded_into_one_line_with_a_count():
+    d = date(2026, 12, 3)
+    rows = [("INPS", d, "LAPORAN KEPEMILIKAN", "GRAHA INTI GUNA PERSADA")] * 10 + [("BBCA", d, "LAPORAN", "FUND X"), ("INPS", date(2026, 12, 2), "LAPORAN", "GRAHA INTI GUNA PERSADA")]
+    g = market.group_filings(rows)
+    assert [(r["ticker"], r["date"], r["n"]) for r in g] == [("INPS", d, 10), ("BBCA", d, 1), ("INPS", date(2026, 12, 2), 1)]
+
+
+def test_the_old_one_sided_domicile_tags_say_so_in_their_name():
+    from vg.web import glossary
+    assert glossary.TAGS["BROKER-DOMISILI-KONFIRM"].name.endswith("(old one-sided measure)")
+    assert glossary.TAGS["BROKER-DOMISILI-DIVERGEN"].name.endswith("(old one-sided measure)")
+    assert glossary.TAGS["BROKER2-DOMISILI-KONFIRM"].name == "Two foreign measures agree (certain)"
