@@ -41,7 +41,11 @@ def load() -> dict:
         cur.execute("SELECT session_date, close FROM index_bars WHERE index_code = 'COMPOSITE' AND session_date <= %s AND close > 0 "
                     "ORDER BY session_date DESC LIMIT 2", (session,))
         out["composite"] = cur.fetchall()
-        cur.execute("SELECT ticker, filed_date, title, party FROM disclosure_filings ORDER BY filed_at DESC LIMIT %s", (FEED,))
+        # The last column counts every filing of that stock, day and party in the whole table, not only the ones in this short list
+        # (4 Dec 2026: the folded line said "7 filings that day" for INPS, which filed 10). One probe on idx_disclosure_ticker_date per row.
+        cur.execute(f"SELECT f.ticker, f.filed_date, f.title, f.party, (SELECT count(*) FROM disclosure_filings g WHERE g.ticker = f.ticker "
+                    f"AND g.filed_date = f.filed_date AND {_PARTY_SQL.format(t='g')} = {_PARTY_SQL.format(t='f')}) "
+                    f"FROM disclosure_filings f ORDER BY f.filed_at DESC LIMIT %s", (FEED,))
         out["filings"] = cur.fetchall()
         cur.execute("SELECT ticker, filed_date, title, is_halt FROM trading_halts ORDER BY filed_at DESC LIMIT %s", (FEED,))
         out["halts"] = cur.fetchall()
@@ -116,18 +120,30 @@ def idle_view(rows: list[tuple]) -> dict:
     return {"min": IDLE_MIN, "rows": listed[:IDLE_SHOWN], "more": max(len(listed) - IDLE_SHOWN, 0), "older": older}
 
 
+# Who a filing is from, for folding: the parsed party, or the title when no party was parsed. The SQL and _party() must agree.
+_PARTY_SQL = "upper(coalesce(nullif(btrim({t}.party), ''), btrim({t}.title), ''))"
+
+
+def _party(title, party) -> str:
+    return ((party or "").strip() or (title or "").strip()).upper()
+
+
 def group_filings(rows: list[tuple]) -> list[dict]:
     """One line per stock, day and reporting party, with how many filings it stands for. Each filing is its own announcement (INPS on
     3 Dec 2026: ten numbers, LK/03122026/0006 .. 0016, all from GRAHA INTI GUNA PERSADA), so nothing is dropped, only folded. Newest
-    first, in the order the rows came."""
+    first, in the order the rows came. A row may carry a fifth field, the count of that stock, day and party in the whole table
+    (load() adds it); without it the rows in the list are counted."""
     out: list[dict] = []
     seen: dict[tuple, dict] = {}
-    for tk, d, t, p in rows:
-        key = (tk, d, (p or t or "").strip().upper())
+    for row in rows:
+        tk, d, t, p = row[:4]
+        total = int(row[4]) if len(row) > 4 and row[4] is not None else None
+        key = (tk, d, _party(t, p))
         if key in seen:
-            seen[key]["n"] += 1
+            if total is None:
+                seen[key]["n"] += 1
             continue
-        seen[key] = {"ticker": tk, "date": d, "title": t or "", "party": p or "", "n": 1}
+        seen[key] = {"ticker": tk, "date": d, "title": t or "", "party": p or "", "n": total if total is not None else 1}
         out.append(seen[key])
     return out
 

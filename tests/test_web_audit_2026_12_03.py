@@ -206,3 +206,23 @@ def test_the_old_one_sided_domicile_tags_say_so_in_their_name():
     assert glossary.TAGS["BROKER-DOMISILI-KONFIRM"].name.endswith("(old one-sided measure)")
     assert glossary.TAGS["BROKER-DOMISILI-DIVERGEN"].name.endswith("(old one-sided measure)")
     assert glossary.TAGS["BROKER2-DOMISILI-KONFIRM"].name == "Two foreign measures agree (certain)"
+
+
+def test_the_folded_filing_line_uses_the_count_from_the_whole_table_not_from_the_short_list():
+    # 4 Dec 2026: /market said "GRAHA INTI GUNA PERSADA (7 filings that day)": 7 of INPS's 10 filings fell inside the newest-20 list.
+    d = date(2026, 12, 3)
+    rows = [("INPS", d, "LAPORAN KEPEMILIKAN", "GRAHA INTI GUNA PERSADA", 10)] * 7 + [("BBCA", d, "LAPORAN", " ", 1)]
+    g = market.group_filings(rows)
+    assert [(r["ticker"], r["n"]) for r in g] == [("INPS", 10), ("BBCA", 1)]
+    assert market._party("LAPORAN", " ") == "LAPORAN" and market._party("x", "Fund Y ") == "FUND Y"     # blank party: the title, as in the SQL
+
+
+def test_the_market_filings_query_counts_over_the_whole_table(monkeypatch):
+    import vg.db
+    seen: list[str] = []
+    monkeypatch.setattr(vg.db, "connect", lambda: _SqlConn(seen))
+    monkeypatch.setattr(movers, "load", lambda want=None: {"session_date": date(2026, 12, 3), "rows": []})
+    market.load()
+    q = next(s for s in seen if "FROM disclosure_filings f" in s)
+    assert "SELECT count(*) FROM disclosure_filings g WHERE g.ticker = f.ticker AND g.filed_date = f.filed_date" in q
+    assert market._PARTY_SQL.format(t="g") in q and market._PARTY_SQL.format(t="f") in q
