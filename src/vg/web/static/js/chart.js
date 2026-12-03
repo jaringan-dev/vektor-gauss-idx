@@ -37,6 +37,9 @@
     var l = luminance(p.panel);
     return l !== null && l > 0.5 ? { line: BPI_COLOR_LIGHT, text: "#ffffff" } : { line: BPI_COLOR, text: "#111827" };
   }
+  function layoutTables(host) {                                          // the library lays its panes out in unnamed <table>s: layout, not data (the a11y audit flagged them)
+    host.querySelectorAll("table").forEach(function (t) { t.setAttribute("role", "presentation"); });
+  }
   function alpha(color, a) {                                             // #rgb / #rrggbb -> rgba(); anything else is returned as is
     var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color);
     if (!m) return color;
@@ -160,6 +163,8 @@
     host.style.height = Math.round(((Number(host.getAttribute("data-base-h")) || 330) + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
 
     var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p, intra)));
+
+    layoutTables(host);
     if (hasTx) chart.applyOptions({ leftPriceScale: { visible: true, borderColor: p.border, scaleMargins: { top: 0.08, bottom: 0.12 } } });   // the brokers' running net has a scale of its own, on the left
     var cs = chart.addSeries(LW.CandlestickSeries, candleOptions(p));
     cs.setData(d.candles.series.candles);
@@ -364,7 +369,6 @@
     showNewest();
     if (ctx.bpiUpdate) { ctx.bpiUpdate(); window.requestAnimationFrame(ctx.bpiUpdate); }   // once now, once after the scales have settled
     parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx });
-    host.querySelectorAll("table").forEach(function (t) { t.setAttribute("role", "presentation"); });   // the library lays its panes out in unnamed <table>s: layout, not data (the a11y audit flagged them)
   }
 
   function setRange(ctx, k, press_) {
@@ -456,6 +460,7 @@
       var p = palette();
       sizeHost(host, 260);
       var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p)));
+      layoutTables(host);
       var s = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "price", precision: 0, minMove: 1 }, color: alpha(p.fg, 0.6), lastValueVisible: false, priceLineVisible: false });
       s.setData(d.points);
       function show(t) { ctx.legend.textContent = t + "  " + (d.label || "Value") + " " + fmt(m[t], 0); }
@@ -519,6 +524,7 @@
       ctx.p = p;
       sizeHost(host, 320);
       var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p)));
+      layoutTables(host);
       ctx.series = chart.addSeries(LW.AreaSeries, { lineColor: p.pos, topColor: alpha(p.pos, 0.18), bottomColor: alpha(p.pos, 0), lineWidth: 2,
                                                     priceFormat: { type: "price", precision: 2, minMove: 0.01 }, lastValueVisible: true, priceLineVisible: false });
       ctx.series.setData(pts);
@@ -554,6 +560,7 @@
       var p = palette();
       sizeHost(host, hasClose ? 420 : 340);
       var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p)));
+      layoutTables(host);
       d.lines.forEach(function (ln) {
         var s = chart.addSeries(LW.LineSeries, { color: ln.color, lineWidth: 2, lineStyle: ln.dash ? LW.LineStyle.Dashed : LW.LineStyle.Solid,
                                                  priceFormat: { type: "custom", formatter: fv, minMove: 1 }, lastValueVisible: false, priceLineVisible: false }, 0);
