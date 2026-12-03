@@ -364,6 +364,7 @@
     showNewest();
     if (ctx.bpiUpdate) { ctx.bpiUpdate(); window.requestAnimationFrame(ctx.bpiUpdate); }   // once now, once after the scales have settled
     parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx });
+    host.querySelectorAll("table").forEach(function (t) { t.setAttribute("role", "presentation"); });   // the library lays its panes out in unnamed <table>s: layout, not data (the a11y audit flagged them)
   }
 
   function setRange(ctx, k, press_) {

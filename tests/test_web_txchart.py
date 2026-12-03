@@ -140,6 +140,7 @@ def test_the_page_draws_the_chart_the_notes_and_the_gap_count(client, monkeypatc
     assert 'data-src-txchart="/api/chart/txchart/BBCA"' in t and 'data-lwc="inventory"' not in t  # no second, repeated line chart
     assert t.count("<svg") == 2 and 'data-lwc-note="txchart"' in t                              # the line charts (wide + narrow) are only the no-script fallback
     assert 'href="/transaction-chart"' in t                                # the sidebar entry
+    assert '<option value="3M">3M (63 sessions)</option>' in t and 'value="ALL">ALL</option>' in t and "calendar months back from the latest day" in t   # the form's 3M is 63 sessions, the chart's 3M button is calendar months: said, so two different sums are not read as a contradiction
     assert "Net as share of value bought" in t and "Share of traded value" not in t   # the column is net / value BOUGHT (it was labelled as a share of traded value: a net of -10.7% looked like a negative share)
     assert 'data-src-bpi="/api/chart/bpi/BBCA"' in t and 'data-lwc-note="bpi"' in t              # the BPI pane (the same API as the bars on /stock) and the note that names whose BPI it is
     assert re.search(r'<div class="lwc" data-lwc="candles"[^>]* data-bpi-over', t)                    # the BPI is a line over the candles on this page, not a pane

@@ -178,7 +178,7 @@ def build_view(raw: dict, ticker: str, rng: str, *, proprietary: frozenset[str] 
     prop = PROPRIETARY_BROKERS if proprietary is None else proprietary
     period, complete = raw.get("period") or [], raw.get("complete") or []
     has_prop = bool(prop)
-    view = {"ticker": ticker, "range": rng, "ranges": [{"key": k, "on": k == rng} for k, _n in RANGES], "n_all": len(period),
+    view = {"ticker": ticker, "range": rng, "ranges": [{"key": k, "n": n, "on": k == rng} for k, n in RANGES], "n_all": len(period),
             "n_days": len(complete), "n_gap": len(period) - len(complete), "has_data": bool(complete),
             "incomplete": not complete and bool(period), "zombie_defined": has_prop, "requested": dict(RANGES).get(rng),
             "first": period[0] if period else None, "last": period[-1] if period else None,

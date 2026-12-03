@@ -157,6 +157,9 @@ def test_stock_page_renders_the_explanations_the_plan_calls_for(client, monkeypa
         assert needle in r.text, needle
     assert "buy now" not in r.text.lower()
     assert 'id="gl-data"' in r.text                          # popover data shipped with the page
+    zones = r.text[r.text.index('aria-label="Price levels this stock reached'):]
+    zones = zones[:zones.index("</thead>")]
+    assert len(re.findall(r"<th[ >]", zones)) == 4 and zones.count('<th scope="col">') == 4          # a11y audit 3 Dec: the four column headers had no scope
 
 
 def test_unknown_or_malformed_tickers_are_404_not_500(client, monkeypatch):

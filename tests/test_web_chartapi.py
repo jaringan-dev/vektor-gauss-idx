@@ -545,3 +545,12 @@ def test_the_bpi_line_and_label_keep_their_contrast_on_every_light_and_dark_pane
         else:                                                                        # a dark panel: lime line, dark label text
             assert _contrast(dark, pn) >= 3 and _contrast("#111827", dark) >= 4.5, (pn, dark)
 
+
+def test_chart_js_marks_the_librarys_layout_tables_as_presentation():
+    """The a11y audit (3 Dec, /stock and /transaction-chart) flagged the library's own <table> pane layout as unnamed data tables."""
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "src" / "vg" / "web" / "static" / "js" / "chart.js").read_text(encoding="utf-8")
+    end = js.split("function build(ctx, fresh) {")[1].split("\n  function ")[0]
+    assert 'host.querySelectorAll("table").forEach(function (t) { t.setAttribute("role", "presentation"); });' in end
+    assert end.rindex('setAttribute("role", "presentation")') > end.rindex("parts({ bpi: hasBpi")      # after the last pane is added, at the end of every (re)draw
+

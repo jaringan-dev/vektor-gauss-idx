@@ -489,7 +489,7 @@
          reached in 10% of those past windows. Windows overlap, so the number of independent windows is about the count divided by the horizon.
          It is a description of the past, not a prediction, and price can gap through any level. Auto-rejection limits are not modelled.</p>
       <table aria-label="Price levels this stock reached in past 5- and 10-session windows">
-        <thead><tr><th>Horizon</th><th>Windows (independent)</th><th>Lows reached in</th><th>Highs reached in</th></tr></thead>
+        <thead><tr><th scope="col">Horizon</th><th scope="col">Windows (independent)</th><th scope="col">Lows reached in</th><th scope="col">Highs reached in</th></tr></thead>
         <tbody>
         {% for z in v.zones.horizons %}{% if z %}
         <tr><td>{{ z.h }} sessions</td><td>{{ z.n }} ({{ z.independent }})<br><span class="note">{{ z.first }} to {{ z.last }}</span></td>
