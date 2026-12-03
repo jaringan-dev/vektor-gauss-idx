@@ -730,6 +730,9 @@ footer { font-size:12.5px; line-height:1.55; }
 .lwc-key i { display:inline-block; width:16px; height:0; border-top:3px solid currentColor; }
 .lwc-key i.dash { border-top-style:dashed; }
 .lwc-tag { position:absolute; z-index:3; transform:translateY(-50%); padding:1px 6px; border-radius:3px; font-size:11px; line-height:1.4; font-weight:600; color:#fff; pointer-events:none; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.lwc-phasekey { margin:6px 0 0; font-size:12px; line-height:1.6; color:var(--muted); }
+.lwc-phaseitem { display:inline-flex; align-items:center; gap:5px; margin:0 12px 0 0; white-space:nowrap; color:var(--fg); }
+.lwc-phaseitem i { display:inline-block; width:14px; height:14px; border-radius:3px; border:1px solid var(--border); }
 .lwc-legend { margin:6px 0 0; min-height:1.4em; font-size:12px; line-height:1.4; color:var(--fg); font-variant-numeric:tabular-nums; }
 @media (pointer:coarse) { .lwc-tools button { min-width:44px; min-height:44px; font-size:13px; } }
 @media (max-width:640px) { .lwc { height:280px; } .lwc-legend { min-height:2.8em; } }

@@ -37,6 +37,9 @@
     var l = luminance(p.panel);
     return l !== null && l > 0.5 ? { line: BPI_COLOR_LIGHT, text: "#ffffff" } : { line: BPI_COLOR, text: "#111827" };
   }
+  var PHASE_ORDER = ["AKUMULASI", "MARKUP", "DISTRIBUSI", "MARKDOWN"];       // the engine's quadrant words, in the order the key lists them
+  var PHASE_COLORS = { AKUMULASI: "#3b82f6", MARKUP: "#22c55e", DISTRIBUSI: "#f59e0b", MARKDOWN: "#ef4444" };    // blue, green, amber, red: bands behind the candles, kept faint (alpha below)
+  function phaseAlpha(p) { var l = luminance(p.panel); return l !== null && l > 0.5 ? 0.2 : 0.16; }   // a light panel needs a little more tint to read
   function layoutTables(host) {                                          // the library lays its panes out in unnamed <table>s: layout, not data (the a11y audit flagged them)
     host.querySelectorAll("table").forEach(function (t) { t.setAttribute("role", "presentation"); });
   }
@@ -158,6 +161,7 @@
     var daily = ctx.interval === "1d";
     var hasBpi = daily && ok(d.bpi, "bpi"), hasFlow = daily && ok(d.flow, "flow"), hasRet = daily && ok(d.retail, "retail"), hasPat = daily && ok(d.patterns, "patterns");
     var hasTx = daily && ok(d.txchart, "txchart");
+    var hasPhase = daily && ok(d.phase, "phase") && ctx.phaseOn !== false;   // the quadrant bands behind the candles (the button can switch them off)
     var bpiOver = hasBpi && host.hasAttribute("data-bpi-over");           // /transaction-chart only: the BPI is a line over the candles (a scale of its own), not a pane under them
     var panesN = 1 + (hasBpi && !bpiOver ? 1 : 0) + (hasRet ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);          // the broker lines (hasTx) share the candle pane: no pane of their own
     host.style.height = Math.round(((Number(host.getAttribute("data-base-h")) || 330) + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
@@ -166,6 +170,18 @@
 
     layoutTables(host);
     if (hasTx) chart.applyOptions({ leftPriceScale: { visible: true, borderColor: p.border, scaleMargins: { top: 0.08, bottom: 0.12 } } });   // the brokers' running net has a scale of its own, on the left
+    var maps = { bpi: {}, bpiAvg: {}, ret: {}, retAvg: {}, retRange: {}, flow: {}, pat: {}, cum: {}, vol: {}, tx: {}, txDays: [], phase: {} };
+    if (hasPhase) {                                                      // one full-height column per drawn day on a hidden scale of its own, added BEFORE the candles so it is painted behind them
+      var phs = chart.addSeries(LW.HistogramSeries, { priceScaleId: "phase", lastValueVisible: false, priceLineVisible: false, base: 0,
+                                                       autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 1 } }; } }, 0);
+      chart.priceScale("phase").applyOptions({ visible: false, scaleMargins: { top: 0, bottom: 0 } });
+      var pa = phaseAlpha(p), prow = d.phase.series.phase, pruns = d.phase.runs || [], ri = 0;
+      phs.setData(prow.map(function (r) {
+        while (ri < pruns.length - 1 && r.time > pruns[ri].to) ri++;     // days and runs are both oldest first: the run that holds this day
+        maps.phase[r.time] = pruns[ri] || null;
+        return { time: r.time, value: 1, color: alpha(PHASE_COLORS[r.phase] || p.muted, pa) };
+      }));
+    }
     var cs = chart.addSeries(LW.CandlestickSeries, candleOptions(p));
     cs.setData(d.candles.series.candles);
     var vs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "", lastValueVisible: false, priceLineVisible: false });
@@ -178,7 +194,6 @@
       });
     } catch (e) { /* a malformed level list only costs the lines */ }
 
-    var maps = { bpi: {}, bpiAvg: {}, ret: {}, retAvg: {}, retRange: {}, flow: {}, pat: {}, cum: {}, vol: {}, tx: {}, txDays: [] };
     d.candles.series.volume.forEach(function (r) { maps.vol[r.time] = r.value; });
     var pane = 1, stretch = [6], cum = null;
     if (hasBpi && !bpiOver) {
@@ -331,6 +346,8 @@
       if (!c) { ctx.legend.textContent = ""; return; }
       var line = label(t) + "  O " + fmt(c.open) + "  H " + fmt(c.high) + "  L " + fmt(c.low) + "  C " + fmt(c.close);
       if (maps.vol[t] !== undefined) line += "  Vol " + compact(maps.vol[t]);
+      var ph = maps.phase[t];                                            // the quadrant of the run this day belongs to (a day outside every drawn run has none)
+      if (ph) line += "  Quadrant " + ph.word + " (" + ph.from + " to " + ph.to + ", " + ph.n + " sessions)";
       if (maps.bpi[t] !== undefined) line += "  BPI " + (maps.bpi[t] > 0 ? "+" : "") + fmt(maps.bpi[t], 1) + (maps.bpiAvg[t] !== undefined ? " (" + AVG_N + "d avg " + (maps.bpiAvg[t] > 0 ? "+" : "") + fmt(maps.bpiAvg[t], 1) + ")" : "");
       if (maps.retRange[t] !== undefined) {
         var rr = maps.retRange[t], sg = function (v) { return (v > 0 ? "+" : "") + fmt(v, 1) + "%"; };
@@ -368,7 +385,34 @@
     updateTx();
     showNewest();
     if (ctx.bpiUpdate) { ctx.bpiUpdate(); window.requestAnimationFrame(ctx.bpiUpdate); }   // once now, once after the scales have settled
-    parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx });
+    parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx, phase: hasPhase });
+    phaseKey(ctx, p, hasPhase);
+    if (ctx.phaseSeg) ctx.phaseSeg.firstChild.disabled = !daily;           // the bands are for daily candles
+  }
+
+  function phaseKey(ctx, p, on) {                                        // "Quadrant bands: [swatch] Accumulation ...": the words carry the meaning, the colour only helps
+    var el = ctx.phaseKeyEl, d = ctx.data.phase;
+    if (!on) { if (el) el.hidden = true; return; }
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "lwc-phasekey";
+      ctx.host.parentNode.insertBefore(el, ctx.host.nextSibling);
+      ctx.phaseKeyEl = el;
+    }
+    while (el.firstChild) el.removeChild(el.firstChild);
+    var head = document.createElement("span");
+    head.textContent = "Quadrant bands (" + ((d && d.min_run) || 3) + "+ sessions in a row): ";
+    el.appendChild(head);
+    PHASE_ORDER.forEach(function (k) {
+      var item = document.createElement("span"), sw = document.createElement("i");
+      item.className = "lwc-phaseitem";
+      sw.setAttribute("aria-hidden", "true");
+      sw.style.background = alpha(PHASE_COLORS[k], Math.min(1, phaseAlpha(p) * 3));      // the band's colour, a little stronger so the swatch can be seen
+      item.appendChild(sw);
+      item.appendChild(document.createTextNode((d && d.words && d.words[k]) || k));
+      el.appendChild(item);
+    });
+    el.hidden = false;
   }
 
   function setRange(ctx, k, press_) {
@@ -380,7 +424,7 @@
     if (press_ !== false && ctx.rangeSeg) press(ctx.rangeSeg, k);
   }
 
-  var PANES = ["bpi", "flow", "retail", "txchart", "patterns"];                          // the extra panes the page can point at (data-src-<name>)
+  var PANES = ["bpi", "flow", "retail", "txchart", "patterns", "phase"];                          // the extra panes the page can point at (data-src-<name>)
   function getJson(url) {
     return fetch(url, { credentials: "same-origin" }).then(function (r) { return r.json(); }).catch(function () { return null; });
   }
@@ -419,6 +463,14 @@
       ctx.rangeSeg = group("Range", ["1M", "3M", "6M", "YTD", "1Y", "All"].map(function (k) { return { k: k }; }), ctx.range, function (k) { setRange(ctx, k); });
       tools.appendChild(ctx.intervalSeg);
       tools.appendChild(ctx.rangeSeg);
+      if (ok(ctx.data.phase, "phase")) {                                 // one button: the quadrant bands on or off (on by default); the range on screen stays
+        ctx.phaseSeg = group("Quadrant bands", [{ k: "Quadrants" }], "Quadrants", function () {
+          ctx.phaseOn = ctx.phaseOn === false;
+          ctx.phaseSeg.firstChild.setAttribute("aria-pressed", ctx.phaseOn === false ? "false" : "true");
+          build(ctx, false);                                             // not 'fresh': the range on screen is kept
+        });
+        tools.appendChild(ctx.phaseSeg);
+      }
       ctx.legend = document.createElement("div");                        // above the chart (not over it): it must never cover the price axis
       ctx.legend.className = "lwc-legend";
       host.parentNode.insertBefore(tools, host);
