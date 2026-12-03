@@ -386,23 +386,23 @@ def build_weekly_eval() -> str:
         )
     parts = [
         "\U0001F4C8 <b>VEKTOR GAUSS — EVAL MINGGUAN</b>",
-        "<b>in-sample (seluruh riwayat)</b>",
+        "<b>in-sample (seluruh riwayat) — BRUTO, sebelum biaya</b>",
         f"<pre>{_eval_table(stats)}</pre>",
     ]
     if CONFIG.forward_since:
         fwd = engine.eval_tags(CONFIG.forward_since)
         if fwd:
-            parts.append(f"<b>forward (sejak {CONFIG.forward_since})</b>")
+            parts.append(f"<b>forward (sejak {CONFIG.forward_since}) — BRUTO, sebelum biaya</b>")
             parts.append(f"<pre>{_eval_table(fwd)}</pre>")
         else:
             parts.append(
                 f"<i>forward (sejak {CONFIG.forward_since}): belum ada baris matang.</i>"
             )
     parts.append(
-        "<i>edgeH5 = return 5 hari tag minus rata-rata universe hari yang sama. "
+        "<i>Semua angka tabel BRUTO (sebelum biaya): edgeH5 = return 5 hari tag minus rata-rata universe hari yang sama. "
         "hit/uHit = % positif tag vs universe. nLiq/edgeH5L = idem untuk saham "
         "&gt;Rp5B/hari. 'Lulus' ke lapis berbobot butuh n≥50, ≥2 bulan, edge jelas "
-        "setelah biaya (~150-190bp).</i>"
+        "SETELAH biaya (~150-190bp).</i>"
     )
 
     paper_rows = paper.report()

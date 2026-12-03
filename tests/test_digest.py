@@ -149,4 +149,5 @@ def test_weekly_eval_forward_block(monkeypatch):
     out = digest.build_weekly_eval()
     assert seen == [None, date(2026, 9, 4)]          # in-sample call, then forward call
     assert "in-sample" in out and "forward (sejak 2026-09-04)" in out
+    assert out.count("BRUTO, sebelum biaya</b>") == 2 and "Semua angka tabel BRUTO (sebelum biaya)" in out and "SETELAH biaya" in out   # the table is gross: said above both tables and in the footnote
     assert out.count("<pre>") == 2

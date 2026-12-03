@@ -16,6 +16,8 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev,web]"
       - run: pytest -q
-      # ruff is not wired as a gate yet — the tree has pre-existing lint debt.
+      # Gate: only the rules that find real bugs (syntax errors, undefined names, broken comparisons). The tree passes them with 0 findings
+      # (3 Dec 2026), so a new one fails the build. The rest of ruff's default set still has debt (227 findings of E4/E7/F, more outside it): report only.
+      - run: ruff check . --select E9,F63,F7,F82 --output-format=github
       - run: ruff check . --output-format=github
         continue-on-error: true
