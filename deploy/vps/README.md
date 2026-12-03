@@ -2,7 +2,7 @@
 
 The VPS (Helipod VPS B Jakarta, 2 vCPU / 4 GB, Ubuntu 24.04, user `ubuntu`) is the MASTER. IDX blocks every datacenter IP, so the five
 IDX requests a day (price, index, disclosure, halts, HSC) go out through the home PC: its Windows Task `VektorGauss-Relay`
-(`C:\Users\NUC 11ATKC4\vg-relay\relay.ps1`, weekdays 19:00-22:30) opens `ssh -R 127.0.0.1:1080` to this VPS and the VPS uses
+(`C:\Users\NUC 11ATKC4\vg-relay\relay.ps1`, weekdays 18:30-21:00, from `relay.conf` on the PC) opens `ssh -R 127.0.0.1:1080` to this VPS and the VPS uses
 `VG_IDX_PROXY=socks5h://127.0.0.1:1080`. The feed (arjum), KSEI, Telegram and GitHub are reached directly.
 
 | File | What |

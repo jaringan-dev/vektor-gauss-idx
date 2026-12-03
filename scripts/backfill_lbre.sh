@@ -4,7 +4,7 @@
 # Jul 2023 (IDX has LBRE announcements back to 2023-07; 2023-06-07 had none). Plan and estimates: RENCANA-BACKFILL-LBRE.md.
 #
 # Reads IDX only (no arjum feed quota). IDX is reached through the home relay (VG_IDX_PROXY, a SOCKS port on the VPS opened by `ssh -R`
-# from a home machine). The EOD relay (Windows Task, port 1080) only runs 19:00-22:30 on trading days, so this script uses ITS OWN port
+# from a home machine). The EOD relay (Windows Task, port 1080) only runs 18:30-21:00 on trading days, so this script uses ITS OWN port
 # (LBRE_PROXY, default socks5h://127.0.0.1:1081): it never touches the EOD relay.
 #
 #   LBRE_FROM          first day (default 2023-07-01)
@@ -89,7 +89,7 @@ days_covered() {
   done
 }
 
-# On a trading day the EOD window opens at 19:00 (relay) / 19:15 (EOD): do not start a chunk that could run into it.
+# On a trading day the relay opens at 18:30 and the EOD starts at 18:45: do not start a chunk that could run into it (none starts before 23:00).
 window_ok() {
   vg is-trading-day >/dev/null 2>&1 || return 0                        # weekend / holiday: no EOD tonight
   local now cutoff reopen
@@ -107,7 +107,7 @@ while read -r S E MODE; do
   if [ "$MAX_CHUNKS" -gt 0 ] && [ "$n" -ge "$MAX_CHUNKS" ]; then log "LBRE_MAX_CHUNKS=$MAX_CHUNKS reached; stopping"; break; fi
   if grep -qE "^$S $E $MODE ok" "$DONE" 2>/dev/null && [ "$MODE" = skip ]; then continue; fi     # a finished skip-chunk has nothing left
   flock -n /tmp/vg-eod.lock true || { log "STOP: eod.sh is running (it holds /tmp/vg-eod.lock); re-run later"; exit 3; }
-  window_ok || { log "STOP: the EOD window (19:00-22:30 WIB) is near; re-run after it (or on a weekend)"; exit 4; }
+  window_ok || { log "STOP: the EOD window (from 18:45 WIB; no chunk starts again before 23:00) is near; re-run after it (or on a weekend)"; exit 4; }
   [ "$(today_count)" -lt "$DAILY_CAP" ] || { log "STOP: today's cap of $DAILY_CAP announcements is reached ($(today_count)); continue tomorrow (resumes)"; exit 8; }
   relay_up || { log "STOP: relay ${RHOST}:${RPORT} is DOWN. Open it from the home machine (see RENCANA-BACKFILL-LBRE.md), then re-run; it resumes"; exit 5; }
   extra=""; [ "$MODE" = refetch ] && extra="--refetch"

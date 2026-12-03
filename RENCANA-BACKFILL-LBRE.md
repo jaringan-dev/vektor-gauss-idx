@@ -12,13 +12,13 @@ return per sinyal yang dijalankan sebelum aturan dibekukan di `CHECKPOINT.md`.
 - Sekitar 3% laporan tidak punya tabel yang dikenali (`no_table`: 22-24 per jendela 10 hari di log EOD; contoh LIVE, Jun 2026). Itu celah yang sudah ada, bukan akibat backfill.
 - Baris yang sudah tersimpan (Agu-Nov 2026) punya `holders_sid` tetapi `holders`, `holders_prev`, `holders_basis` masih kosong; hanya 67 dari 1.849 baris yang PDF-nya ada di arsip,
   jadi satu-satunya jalan mengisinya adalah mengunduh ulang (`--refetch`).
-- Relay IDX dari VPS = SOCKS di `127.0.0.1:1080`, dibuka `ssh -R` oleh Task Windows `VektorGauss-Relay` **hanya hari bursa 19:00-22:30** (jendela EOD). Di luar itu port 1080 mati.
+- Relay IDX dari VPS = SOCKS di `127.0.0.1:1080`, dibuka `ssh -R` oleh Task Windows `VektorGauss-Relay` **hanya hari bursa 18:30-21:00** (jendela EOD; 19:00-22:30 saat rencana ini ditulis 18 Nov, diubah 19 Nov). Di luar itu port 1080 mati.
   VPS (IP pusat data) tidak bisa menjangkau IDX tanpa relay.
 
 ## 2. Pendekatan
 - **Relay tambahan di port 1081**, dibuka dari PC rumah ini (IP rumah yang sama dengan relay Windows): `ssh -i ~/.ssh/vg_helipod -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes
   -o ServerAliveInterval=30 -N -R 127.0.0.1:1081 ubuntu@<VPS-IP>` (dibungkus loop agar tersambung ulang). Port berbeda dari 1080 supaya tidak pernah bentrok dengan relay EOD
-  yang bisa naik jam 19:00. Skrip memakai `VG_IDX_PROXY=socks5h://127.0.0.1:1081` hanya untuk prosesnya sendiri.
+  yang naik jam 18:30. Skrip memakai `VG_IDX_PROXY=socks5h://127.0.0.1:1081` hanya untuk prosesnya sendiri.
 - **Skrip `scripts/backfill_lbre.sh`**, memanggil `vg collect-free-float --backfill A B [--refetch]` per bulan pengumuman, bulan terbaru dulu (jika berhenti di tengah jalan,
   bulan paling relevan sudah masuk). 41 chunk. Chunk yang berakhir pada/sesudah 25 Sep 2026 memakai `--refetch` (isi `holders*` pada baris lama); chunk lama melewati
   pengumuman yang sudah tersimpan, jadi menjalankan ulang hanya memakai satu permintaan daftar per hari.
@@ -77,6 +77,6 @@ Hanya sesudah itu `vg research-holders` boleh dijalankan.
   default 7000 pengumuman per tanggal kalender (exit 8; hitungan di `lbre-backfill.count`); `LBRE_CHUNK_MINUTES` default 50.
 - Estimasi laju baru (BELUM terukur): ±2,8 detik per pengumuman (1,6 dari kerja CPU + 1,2 tambahan jeda) = ±1.300 per jam; 31 chunk x ±900 = ±27 ribu = ±21 jam kerja,
   yaitu 4 hari dengan batas 7000 per hari. Ukur pada chunk pertama dan koreksi angka ini.
-- Relay: jalur ini butuh relay SOCKS ke IP rumah selama berjam-jam. Relay EOD (Task Windows) hanya 19:00-22:30 hari bursa; di luar itu perlu relay tambahan (PC Ubuntu port 1081)
+- Relay: jalur ini butuh relay SOCKS ke IP rumah selama berjam-jam. Relay EOD (Task Windows) hanya 18:30-21:00 hari bursa; di luar itu perlu relay tambahan (PC Ubuntu port 1081)
   atau jadwal Task Windows diperpanjang (akhir pekan paling aman, tidak ada EOD).
 - Jika 429 kembali: jangan dipaksa. Tunggu minimal sehari, uji SATU permintaan ringan, dan turunkan laju lagi (`LBRE_DELAY=3`, `LBRE_DAILY_CAP=4000`).

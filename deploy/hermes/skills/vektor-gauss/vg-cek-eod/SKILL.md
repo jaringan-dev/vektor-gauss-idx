@@ -17,7 +17,7 @@ Pakai saat pemilik bertanya "EOD jalan?", "kenapa digest belum datang?", "kenapa
 ## Yang perlu diketahui
 
 - EOD berjalan lewat cron pukul 18:45 WIB dan biasanya selesai sekitar 21:30. Digest dikirim di akhir.
-- Data IDX (harga, indeks, pengumuman) lewat relay PC rumah, yang hanya hidup di hari kerja 19:00-22:30. Feed arjum (broker, done
+- Data IDX (harga, indeks, pengumuman) lewat relay PC rumah, yang hanya hidup di hari kerja 18:30-21:00. Feed arjum (broker, done
   details) tidak butuh relay tetapi memakai kuota.
 - Gerbang kualitas bisa MEMBLOKIR perhitungan sinyal bila data harga hari itu rusak atau kurang. Itu perlindungan, bukan galat.
 - Di akhir pekan atau hari libur bursa tidak ada data baru; itu wajar.
