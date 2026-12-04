@@ -38,3 +38,19 @@ def test_no_description_is_a_usage_error_and_writes_nothing(tmp_path):
     r = _run(tmp_path)
     assert r.returncode == 2 and "usage" in r.stderr and not (tmp_path / "notes").exists()
     assert _run(tmp_path, "").returncode == 2
+
+
+def test_date_and_time_are_wib_even_without_a_tz_database(tmp_path):
+    """Git Bash on Windows has no /usr/share/zoneinfo: TZ=Asia/Jakarta became UTC there (08:38 WIB written as 01:39, 4 Dec 2026).
+    An empty TZDIR reproduces that on Linux too; the entry must still carry UTC+7 date and time."""
+    from datetime import datetime, timedelta, timezone
+    (tmp_path / "nozones").mkdir()
+    wib = timezone(timedelta(hours=7))
+    before = datetime.now(wib)
+    r = _run(tmp_path, "cek jam", env_extra={"TZDIR": str(tmp_path / "nozones"), "TZ": "UTC"})
+    after = datetime.now(wib)
+    assert r.returncode == 0, r.stderr
+    notes = list((tmp_path / "notes").glob("*.md"))
+    assert [n.stem for n in notes] in ([before.strftime("%Y-%m-%d")], [after.strftime("%Y-%m-%d")])
+    hhmm = re.search(r"- Waktu: (\d\d:\d\d) WIB", notes[0].read_text(encoding="utf-8")).group(1)
+    assert hhmm in {before.strftime("%H:%M"), after.strftime("%H:%M")}, hhmm

@@ -12,12 +12,15 @@ set -u
 
 DIR="${VG_NOTES_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/daily-notes}"
 [ $# -ge 1 ] && [ -n "$1" ] || { echo "usage: $0 \"<description of the change>\"" >&2; exit 2; }
-DAY=$(TZ=Asia/Jakarta date +%F)
+# WIB = UTC+7 all year (no daylight saving). A POSIX TZ string needs no tz database; "Asia/Jakarta" does, and Git Bash on Windows has none,
+# so there it silently fell back to UTC (4 Dec 2026: an 08:38 WIB entry was written as 01:39).
+WIB_TZ="WIB-7"
+DAY=$(TZ=$WIB_TZ date +%F)
 FILE="$DIR/$DAY.md"
 mkdir -p "$DIR"
 [ -s "$FILE" ] || printf '# Catatan harian - %s (WIB)\n' "$DAY" > "$FILE"
 {
   printf '\n---\n- Waktu: %s WIB\n- Pembuat: %s\n- Perubahan: %s\n\n## Hasil\n- belum diisi\n\n## Catatan tambahan\n- belum diisi\n' \
-    "$(TZ=Asia/Jakarta date +%H:%M)" "$(whoami)" "$1"
+    "$(TZ=$WIB_TZ date +%H:%M)" "$(whoami)" "$1"
 } >> "$FILE"
 echo "Logged to $FILE"
