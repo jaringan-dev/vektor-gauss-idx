@@ -66,7 +66,8 @@ tidak tersedia. Setiap butir berasal dari kejadian 22-24 Nov.
 - **Rahasia (melengkapi bagian 6).** Jangan `cat`/`head`/`grep` file kunci (`~/.ssh/*`), `.env`, `~/.vg_*pass`. Nilai yang dibutuhkan
   dibaca ke variabel shell tanpa dicetak, misalnya login curl:
   `A=$(.venv/bin/python -c "from vg.config import CONFIG as C; print(C.web_user+':'+C.web_password)")`. SSH ke VPS memakai
-  `-i ~/.ssh/vg_helipod -o IdentitiesOnly=yes`, tidak dengan `StrictHostKeyChecking=no`. Jangan menambah `known_hosts` atau mencoba
+  `-i <kunci> -o IdentitiesOnly=yes`, tidak dengan `StrictHostKeyChecking=no`. Kuncinya beda per shell di PC: WSL `~/.ssh/vg_helipod`,
+  Windows (Git Bash/PowerShell) `~/.ssh/helipod_ed25519` (dicek 4 Des 2026). Jangan menambah `known_hosts` atau mencoba
   login ke server lain tanpa diminta; pekerjaan untuk repo lain tidak memakai akses vektor-gauss.
 - **Laporan ke pemilik.** Bahasa Indonesia, singkat, mulai dari hasil: apa yang berubah, apa yang dicek dan bagaimana, apa yang
   belum dicek atau masih menunggu keputusan. Setiap perubahan dicatat lewat `scripts/log_change.sh`, lalu bagian Hasil diisi dari
