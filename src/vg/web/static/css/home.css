@@ -1,4 +1,4 @@
-/* Compact screener. A market line, the overlap table, a tight toolbar, and a table that scrolls inside its own box under a sticky header, so the page itself
+/* Compact screener. The hub (search, market, top movers), a tight toolbar, and a table that scrolls inside its own box under a sticky header, so the page itself
    does not need scrolling. Colours, blur and radii come from the shared tokens (glass look unchanged); no rule here removes a focus outline. */
 /* Hub (22 Nov 2026, after chartloom.com/c): a big search box, the market in three numbers, every screen as a card. Chips are neutral on
    purpose: green is kept for patterns that passed the forward test, and none has. */
@@ -14,61 +14,32 @@
 .market-sum { padding:10px 14px; margin-bottom:14px; }
 .ms-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px; }
 .ms-head .eyebrow { margin:0; }
-.market-sum ul.ms-cells { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.market-sum ul.ms-cells { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+@media (max-width:1100px) { .market-sum ul.ms-cells { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:760px) { .market-sum ul.ms-cells { grid-template-columns:minmax(0,1fr); } }
 .panel > ul.ms-cells, .panel > ul.tool-grid { max-width:none; }   /* grids, not text: exempt from the 72ch reading width */
 .ms-cells li { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--prob-bg); }
 .ms-l { flex-basis:100%; font-size:11px; color:var(--muted); }
 .ms-cells b { font:700 17px var(--font-head); font-variant-numeric:tabular-nums; }
 .ms-chip { font-size:12px; font-weight:600; }
+/* Second line of a cell: longer changes (a sign is always printed, colour is extra) and the up / flat / down bar. */
+.ms-subs { flex-basis:100%; display:flex; flex-wrap:wrap; gap:2px 12px; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
+.ms-bar { flex-basis:100%; display:flex; height:6px; border-radius:999px; overflow:hidden; background:var(--border); }
+.ms-bar i { display:block; height:100%; }
+.ms-bar .up { background:var(--pos); } .ms-bar .down { background:var(--neg); } .ms-bar .flat { background:var(--muted); opacity:.5; }
 .tools .note { margin:2px 0 10px; }
 .tool-grid { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; }
 .tool-grid a { display:block; height:100%; padding:10px 12px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--prob-bg);
                color:var(--fg); text-decoration:none; }
 .tool-grid a:hover { border-color:var(--accent); }
 .tg-h { display:block; font-weight:600; } .tg-d { display:block; margin-top:2px; font-size:12px; color:var(--muted); line-height:1.45; }
-.overlap { margin-bottom:12px; }
-.overlap > p { margin:2px 0 8px; }
-.ovtable { width:100%; border-collapse:collapse; font-size:13px; }
-.ovtable th, .ovtable td { padding:4px 8px; border-bottom:1px solid var(--border); text-align:right; vertical-align:middle; }
-.ovtable th.t-left, .ovtable td.t-left { text-align:left; }
-.ovtable td:nth-child(4) { white-space:normal; min-width:0; }                        /* chips wrap to the next line on a narrow screen */
-.ovtable td:nth-child(1), .ovtable td:nth-child(2) { white-space:nowrap; }
-.ochip { display:inline-block; margin:1px 4px 1px 0; padding:1px 7px; border-radius:999px; font-size:11px; line-height:1.5;
-         border:1px solid var(--border); background:var(--prob-bg); color:var(--prob-fg); white-space:nowrap; }
-.ochip.warn { background:var(--warn-bg); color:var(--warn-fg); border-color:var(--warn-fg); }
 .qtag { font-size:11px; color:var(--muted); text-decoration:none; border-bottom:1px dotted var(--border); white-space:nowrap; }
 .qtag:hover { color:var(--fg); }
 .qtag.none { border-bottom:0; }
 .cluster li.ccard a.qtag { font-weight:400; min-width:0; color:var(--muted); }   /* beats the card link rule below */
-.overlap details summary { cursor:pointer; margin:6px 0; font-size:12px; }
-.ov-watch { margin:8px 0 0; font-size:13px; line-height:1.9; }
-.ovw { margin-right:12px; white-space:nowrap; }
-@media (max-width:760px) {
-  .ovtable th:nth-child(5), .ovtable td:nth-child(5), .ovtable th:nth-child(6), .ovtable td:nth-child(6) { display:none; }
-}
-
-/* Top movers: a moving tape (pauses on hover, on keyboard focus and with its button; still for reduced motion) + five small cards. */
-.tape { background:var(--glass); border:1px solid var(--glass-edge); border-radius:var(--r-sm); margin:0 0 8px; overflow:hidden; }
-.tape-head { display:flex; align-items:center; gap:10px; padding:4px 10px 0; font-size:12px; }
-.tape-head .note { margin:0; font-size:11px; }
-.tape-pause { margin-left:auto; padding:1px 8px; font-size:11px; border:1px solid var(--glass-edge); border-radius:999px;
-              background:var(--panel); color:var(--fg); cursor:pointer; }
-.tape-viewport { overflow:hidden; padding:4px 0 6px; }
-.tape-track { display:flex; width:max-content; animation:tape-scroll var(--dur, 60s) linear infinite; }
-.tape:hover .tape-track, .tape:focus-within .tape-track, .tape.paused .tape-track { animation-play-state:paused; }
-.tape-run { display:flex; gap:18px; margin:0; padding:0 18px 0 0; list-style:none; white-space:nowrap; font-size:13px; }
-.tape-run a { display:inline-block; line-height:24px; color:var(--fg); text-decoration:none; font-variant-numeric:tabular-nums; }   /* 24 px tall (WCAG 2.5.8): a ticker was 17 px next to the board label; inline-block keeps the space between the ticker and its figure */
-.tape-run a:hover b { text-decoration:underline; }
-.tape-run .m { color:var(--muted); font-size:12px; }
-.tape-board a { font-weight:700; color:var(--accent-text); padding-left:6px; border-left:2px solid var(--accent-text); }
-@keyframes tape-scroll { from { transform:translateX(0); } to { transform:translateX(-50%); } }
-@media (prefers-reduced-motion: reduce) {
-  .tape-track { animation:none; }
-  .tape-viewport { overflow-x:auto; }
-  .tape-copy { display:none; }
-  .tape-pause { display:none; }
-}
+/* Top movers: five small cards under the Market summary (the moving tape that repeated them was removed 6 Dec 2026). */
+.mv-wrap { margin:0 0 10px; }
+.mv-wrap .ms-head { padding:0 2px; }
 .mv-cards { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:0 0 10px; }
 .mv-card { background:var(--glass); border:1px solid var(--glass-edge); border-radius:var(--r-sm); padding:6px 10px; font-size:12px; min-width:0; }
 .mv-h { display:flex; justify-content:space-between; gap:6px; font-weight:600; margin-bottom:2px; }

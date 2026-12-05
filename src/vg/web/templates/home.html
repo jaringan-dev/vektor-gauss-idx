@@ -42,10 +42,35 @@
         <span class="badge {{ 'ready' if eod.state == 'scored' else ('warn-pill' if eod.state in ('behind', 'computed') else 'probation') }}" title="{{ eod.sub }}">{{ eod.word }}</span>
         <span class="note">session {{ session_date }} · <a href="/market">Market</a></span></div>
       {% if v.market_cells %}
-      <ul class="ms-cells">{% for c in v.market_cells %}<li><span class="ms-l">{{ c.label }}</span><b>{{ c.value }}</b> <span class="ms-chip {{ c.c }}">{{ c.chip }}</span></li>{% endfor %}</ul>
+      <ul class="ms-cells">{% for c in v.market_cells %}<li><span class="ms-l">{{ c.label }}</span><b>{{ c.value }}</b> <span class="ms-chip {{ c.c }}">{{ c.chip }}</span>
+        {%- if c.bar %}<span class="ms-bar" role="img" aria-label="{{ c.bar.label }}" title="{{ c.bar.label }}"><i class="up" style="width:{{ c.bar.up }}%"></i><i class="flat" style="width:{{ c.bar.flat }}%"></i><i class="down" style="width:{{ c.bar.down }}%"></i></span>{% endif %}
+        {%- if c.subs %}<span class="ms-subs">{% for s in c.subs %}<span class="ms-sub {{ s.c }}" title="{{ s.title }}">{{ s.t }}</span>{% endfor %}</span>{% endif %}</li>{% endfor %}</ul>
       {% elif v.market_error %}<p class="note">The market numbers could not be read ({{ v.market_error }}); the rest of the page is unaffected.</p>
       {% else %}<p class="note">No market numbers for this session.</p>{% endif %}
     </section>
+    {#- Top movers, right under the Market summary (6 Dec 2026, owner's request). Five cards; the moving tape that repeated the same boards is gone.
+        home.js is loaded here, not inside the movers block: it also drives the Rp / % buttons of the two retail boxes below. -#}
+    <script src="{{ static_url('js/home.js') }}" defer></script>
+    {% if tape and tape.boards %}
+    <section class="mv-wrap" aria-label="Top movers, end of day {{ tape.session_date }}">
+      <div class="ms-head"><span class="eyebrow">Top movers</span><span class="note">EOD {{ tape.session_date }} · not live · <a href="/movers">All rankings</a></span></div>
+      <div class="mv-cards">
+        {%- for b in tape.boards %}
+        <div class="mv-card">
+          <div class="mv-h"><span>{{ b.icon }} {{ b.label }}</span><a href="{{ b.href }}" aria-label="All {{ b.label|lower }}" title="{{ b.note }}">all ›</a></div>
+          <ol>
+            {%- for it in b.entries[:tape.preview] %}
+            <li><a href="/stock/{{ it.ticker }}">{{ it.ticker }}</a>{{ hsc_badge(it.ticker) }}<span class="{{ it.chg.c }}">{{ it.chg.t }}</span>{% if b.key not in ('gainer', 'loser') %}<span class="m">{{ it.metric }}</span>{% endif %}</li>
+            {%- endfor %}
+          </ol>
+          <div class="mv-rule">{{ b.rule }}</div>
+        </div>
+        {%- endfor %}
+      </div>
+    </section>
+    {% elif tape_error %}
+    <p class="note">Top movers could not be loaded ({{ tape_error }}); see <a href="/movers">Top movers</a>.</p>
+    {% endif %}
     {#- Coming up (upcoming.py): ex-dates and payments from the KSEI schedule, announcements from the IDX feed. A description of dates, not a signal. -#}
     {% if up and up.any %}
     <section class="panel upcoming" id="coming-up" aria-labelledby="up-h">
@@ -86,45 +111,6 @@
     </section>
     {% endif %}
   {% endif %}
-  {% if tape and tape.boards %}
-    
-    <section class="tape" aria-label="Top movers, end of day {{ tape.session_date }}" style="--dur:{{ tape.seconds }}s">
-      <div class="tape-head">
-        <b>Top movers</b><span class="note">EOD {{ tape.session_date }} · not live</span>
-        <button type="button" class="tape-pause" aria-pressed="false" aria-label="Pause the moving ticker tape">❚❚ Pause</button>
-      </div>
-      <div class="tape-viewport">
-        <div class="tape-track">
-          {%- for copy in [0, 1] %}
-          <ul class="tape-run{{ ' tape-copy' if copy else '' }}"{% if copy %} aria-hidden="true"{% endif %}>
-            {%- for b in tape.boards %}
-            <li class="tape-board"><a href="{{ b.href }}"{% if copy %} tabindex="-1"{% endif %} title="{{ b.note }} ({{ b.rule }})">{{ b.icon }} {{ b.label }}</a></li>
-            {%- for it in b.entries %}
-            <li><a href="/stock/{{ it.ticker }}"{% if copy %} tabindex="-1"{% endif %}><b>{{ it.ticker }}</b> <span class="{{ it.chg.c }}">{{ it.chg.t }}</span>{% if b.key not in ('gainer', 'loser') %} <span class="m">{{ it.metric }}</span>{% endif %}</a></li>
-            {%- endfor %}
-            {%- endfor %}
-          </ul>
-          {%- endfor %}
-        </div>
-      </div>
-    </section>
-  <script src="{{ static_url('js/home.js') }}" defer></script>
-    <section class="mv-cards" aria-label="Top movers by board, end of day {{ tape.session_date }}">
-      {%- for b in tape.boards %}
-      <div class="mv-card">
-        <div class="mv-h"><span>{{ b.icon }} {{ b.label }}</span><a href="{{ b.href }}" aria-label="All {{ b.label|lower }}">all ›</a></div>
-        <ol>
-          {%- for it in b.entries[:tape.preview] %}
-          <li><a href="/stock/{{ it.ticker }}">{{ it.ticker }}</a>{{ hsc_badge(it.ticker) }}<span class="{{ it.chg.c }}">{{ it.chg.t }}</span>{% if b.key not in ('gainer', 'loser') %}<span class="m">{{ it.metric }}</span>{% endif %}</li>
-          {%- endfor %}
-        </ol>
-        <div class="mv-rule">{{ b.rule }}</div>
-      </div>
-      {%- endfor %}
-    </section>
-  {% elif tape_error %}
-    <p class="note">Top movers could not be loaded ({{ tape_error }}); see <a href="/movers">Top movers</a>.</p>
-  {% endif %}
   {% if error %}
     {{ db_error(error) }}
   {% elif not session_date %}
@@ -133,40 +119,13 @@
       <p class="note">There are no rows in <code>signal_log</code>. Run <code>vg compute</code> first.</p>
     </div>
   {% else %}
-    {#- Market line + where the quick-scan lists meet (home.overlap, 22 Nov 2026; replaced the four header cards). -#}
+    {#- Where the quick-scan boxes start. The "In several lists" table was taken off the home page on 6 Dec 2026 (owner's request): its own note says the combinations were tested and not supported. -#}
     {% set eod = v.eod %}
-
-    {% set ov = v.overlap %}
     {#- The stored quadrant (5-session price direction x 5-session foreign net) next to every stock shown above the table. -#}
     {% macro qtag(t) -%}
       {%- set q = v.quad.get(t) -%}
       {%- if q %}<a class="qtag" href="/guide#{{ q.key }}" data-term="{{ q.key }}" title="Quadrant: 5-session price direction and foreign net">{{ q.word }}</a>{% else %}<span class="qtag none" title="No quadrant: no weekly foreign net for this stock">—</span>{% endif -%}
     {%- endmacro %}
-    {% macro ov_chips(e) -%}
-      {%- for c in e.chips %}<span class="ochip{{ ' warn' if c.warn else '' }}">{{ c.t }}</span>{% endfor -%}
-    {%- endmacro %}
-    {% macro ov_row(e) -%}
-      <tr><td class="t-left">{{ ticker(e.ticker) }}</td><td>{{ e.price }} <span class="{{ e.chg.c }}">{{ e.chg.t }}</span></td>
-        <td class="t-left">{{ qtag(e.ticker) }}</td><td class="t-left">{{ ov_chips(e) }}</td><td title="{{ e.n }} lists from {{ e.groups }} of 3 sources">{{ e.n }} / {{ e.groups }}</td><td>{{ e.avg_value_t }}</td></tr>
-    {%- endmacro %}
-    <section class="panel overlap" id="overlap" aria-label="Stocks in several lists">
-      <h2>In several lists <span class="note">{{ ov.n }}</span> <span class="badge probation" title="{{ v.overlap_note }}">Not tested</span></h2>
-      <p>Liquid stocks that appear in 3 or more of the lists below, most lists first. Open a stock to read its page.</p>
-      {% if ov.rows %}
-      <table class="ovtable" aria-label="Stocks in several lists">
-        <thead><tr><th scope="col" class="t-left">Stock</th><th scope="col">Price</th><th scope="col" class="t-left"><a class="t" href="/guide#q_accumulation" data-term="q_accumulation">Quadrant</a></th><th scope="col" class="t-left">Lists</th><th scope="col" title="How many lists, and how many of the 3 sources they come from (engine signs, foreign flow, retail brokers). Lists from one source move together">Lists / sources</th><th scope="col">Avg value / session</th></tr></thead>
-        <tbody>{% for e in ov.rows[:v.overlap_show] %}{{ ov_row(e) }}{% endfor %}</tbody>
-      </table>
-      {% if ov.n > v.overlap_show %}
-      <details><summary>Show all {{ ov.n }}</summary>
-        <table class="ovtable" aria-label="Stocks in several lists, the rest"><tbody>{% for e in ov.rows[v.overlap_show:] %}{{ ov_row(e) }}{% endfor %}</tbody></table>
-      </details>{% endif %}
-      {% else %}<p class="note">No liquid stock appears in 3 or more lists today.</p>{% endif %}
-      <p class="ov-watch"><b>Watchlist today:</b>
-        {% if ov.watch %}{% for e in ov.watch %}<span class="ovw">{{ ticker(e.ticker) }} {{ qtag(e.ticker) }} {% if e.chips %}{{ ov_chips(e) }}{% else %}<span class="note">—</span>{% endif %}</span>{% endfor %}
-        {% elif public_mode() %}<span class="note">not shown on the public site.</span>{% else %}<span class="note">empty. <a href="/today#watchlist">Add stocks</a></span>{% endif %}</p>
-      <p class="foot ov-foot">{{ v.overlap_note }}</p>
-    </section>
 
     {% if v.notice %}<div class="answer notice" role="status"><span class="q">Scores for this session</span>{{ v.notice }}</div>{% endif %}
 

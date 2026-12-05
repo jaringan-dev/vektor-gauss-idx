@@ -297,13 +297,13 @@ def test_a_day_without_data_gives_an_empty_tape():
     assert movers.tape({"session_date": None, "rows": []})["boards"] == []
 
 
-def test_the_home_page_shows_the_tape_and_cards_and_survives_a_movers_failure(page, monkeypatch):
+def test_the_home_page_shows_the_five_cards_under_the_market_summary_and_survives_a_movers_failure(page, monkeypatch):
     t = page.get("/").text
-    assert 'class="tape"' in t and "not live" in t and 'class="tape-pause"' in t and 'aria-pressed="false"' in t
-    assert t.count('class="mv-card"') == 5 and 'href="/stock/UPA"' in t
-    assert 'class="tape-run tape-copy" aria-hidden="true"' in t                 # the duplicate run for the seamless loop is hidden from AT
-    copy = re.search(r'class="tape-run tape-copy".*?</ul>', t, re.DOTALL).group(0)
-    assert 'tabindex="-1"' in copy and copy.count("<a ") == copy.count('tabindex="-1"')
+    assert 'class="tape' not in t and "tape-pause" not in t and "Pause the moving ticker tape" not in t   # the moving tape was removed 6 Dec 2026
+    assert t.count('class="mv-card"') == 5 and 'href="/stock/UPA"' in t and "not live" in t
+    assert t.index('class="panel market-sum"') < t.index('class="mv-wrap"') < t.index('class="mv-cards"')   # right under the Market summary
+    assert t.index('class="mv-cards"') < t.index('id="stocks"')
+    assert '<script src="' in t and "home.js" in t                              # the retail Rp / % buttons need it with or without movers
     webapp._MOVERS_CACHE.clear()
 
     def boom(want=None):
@@ -311,7 +311,8 @@ def test_the_home_page_shows_the_tape_and_cards_and_survives_a_movers_failure(pa
 
     monkeypatch.setattr(movers, "load", boom)
     r = page.get("/")
-    assert r.status_code == 200 and 'class="tape"' not in r.text and "Top movers could not be loaded" in r.text
+    assert r.status_code == 200 and 'class="mv-cards"' not in r.text and "Top movers could not be loaded" in r.text
+    assert "home.js" in r.text                                                     # still loaded: it is not part of the movers block
 
 
 # ---- the arjum-feed block (feed_movers_daily, market_cap_daily, feed_screener_daily) ---------------------------------------------

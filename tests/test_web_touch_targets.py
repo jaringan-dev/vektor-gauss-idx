@@ -96,7 +96,7 @@ def test_the_movers_card_titles_and_leader_tickers_are_24_px_tall(page, tmp_path
     assert all(h >= 24 for sel in got.values() for _w, h in sel), got               # was 14 px
 
 
-def test_the_home_cluster_card_tickers_and_the_tape_links_are_24_px_tall(page, tmp_path):  # noqa: F811
-    got = _measure(page.get("/").text, [".cluster li.ccard > a", ".tape-run a"], 1280, tmp_path)
-    assert len(got[".cluster li.ccard > a"]) >= 1 and len(got[".tape-run a"]) >= 3, got      # both exist on the page (the fixture has one card); else this proves nothing
-    assert all(h >= 24 for sel in got.values() for _w, h in sel), got                       # were 20.8 px and 17 px
+def test_the_home_cluster_card_tickers_are_24_px_tall(page, tmp_path):  # noqa: F811
+    got = _measure(page.get("/").text, [".cluster li.ccard > a"], 1280, tmp_path)
+    assert len(got[".cluster li.ccard > a"]) >= 1, got                                       # the fixture has one card; else this proves nothing
+    assert all(h >= 24 for sel in got.values() for _w, h in sel), got                       # was 20.8 px (the moving tape was removed 6 Dec 2026)

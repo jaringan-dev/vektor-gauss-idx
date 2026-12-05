@@ -2,9 +2,8 @@
 
 One row per stock that has a pattern OR a Bandar Power Index on the latest signalled session, with the broker-scoring
 numbers next to the price (BPI, how many houses sit on both sides, Aggressor Ratio) and the wash flag as a badge. Above it: one
-market line (`today.market_sentences`), the "In several lists" table (`overlap`: liquid stocks that appear in three or more of the
-quick-scan lists, with a chip per list, so the owner sees where the lists meet without matching eight boxes by eye; 22 Nov 2026,
-replaced the four header cards), the watchlist's chips, and the eight short boxes. Every stock shown above the table carries its
+market line (`today.market_sentences`), the eight short boxes and the watchlist's chips in the hero. (The "In several lists" table, added 22 Nov 2026, was taken off on 6 Dec 2026: its own note said the combinations were tested and not supported.)
+Every stock shown above the table carries its
 stored quadrant (`quadrant_map`).
 
 `load()` is the only part that touches the database (psycopg, read-only, two or three small queries); `clean`, `apply`,
@@ -48,9 +47,7 @@ ACCUMULATION_TAGS = frozenset(
 # The broker-scoring columns this screen reads. They are created by `vg init-db`; until it has run, each one is
 # selected as NULL so the page still renders (everything shows N/A) instead of failing.
 SCORE_COLS = ("bpi3", "bpi_overlap3", "aggr_haka_share", "aggr_ratio", "aggr_coverage", "retail_div_state")
-CLUSTER_MAX = 5           # cards in each of the four clusters above the table (8 until 22 Nov 2026; the overlap table now leads)
-OVERLAP_MIN = 3           # lists a stock must appear in to enter the "In several lists" table (2 gave 138 stocks on 20 Nov 2026: too many to scan)
-OVERLAP_SHOW = 15         # rows shown before "show all"
+CLUSTER_MAX = 5           # cards in each of the four clusters above the table
 POPULAR_MAX = 6           # codes under the big search box: the watchlist first, then the session's most traded
 NA = "N/A"
 BAR_FULL = 0.5            # a BPI of +/-50 points fills the little bar; larger values are clipped
@@ -309,21 +306,6 @@ def clusters(rows: list[dict], n: int = CLUSTER_MAX) -> dict:
     return out
 
 
-# The "In several lists" table: one chip per quick-scan list, in this order. key -> (chip text, warning style).
-OVERLAP_LISTS = (("agree", "Signs agree", False), ("warn", "Warning", True), ("surge", "Volume surge", False),
-                 ("net", "Broker net buy", False), ("fbuy", "Foreign buy", False), ("fsell", "Foreign sell", False),
-                 ("nonretail", "Non-retail", False), ("rbuy", "Retail buy", False))
-# Where each list comes from. Lists from the same source move together by construction, so the table also shows how many different
-# sources a stock appears in. A count of facts, not a weight: no list counts for more than another.
-OVERLAP_GROUPS = {"agree": "engine", "warn": "engine", "surge": "engine", "net": "engine",
-                  "fbuy": "foreign", "fsell": "foreign", "nonretail": "retail", "rbuy": "retail"}
-OVERLAP_NOTE = ("Where the quick-scan lists meet: a stock enters with 3 or more lists and at least Rp1B traded a session on average. "
-                "Some lists move together by construction (when foreign accounts sell, retail brokers are often the buyers), so the "
-                "count is not independent evidence. It is a way to choose which stock pages to open, not a signal. Not tested: "
-                "combinations of broker signs were tested (20 Nov 2026) and were not supported, and each list on its own showed no "
-                "edge after costs.")
-
-
 def quadrant_map(raw_rows: list[dict], foreign_raw: dict | None) -> dict[str, dict]:
     """Pure. ticker -> {key, word, code}: the engine's stored quadrant for the session (signal_components.quadrant: 5-session price
     direction x 5-session foreign net). The foreign-flow rows cover every stock with a weekly foreign net (the quadrant needs one);
@@ -339,67 +321,6 @@ def quadrant_map(raw_rows: list[dict], foreign_raw: dict | None) -> dict[str, di
             if glossary.quad_key(q)}
 
 
-def overlap(rows: list[dict], cl: dict, foreign_raw: dict | None, retail_view: dict | None, watchlist=(),
-            min_lists: int = OVERLAP_MIN, quadrants: dict | None = None) -> dict:
-    """Pure. Which liquid stocks appear in `min_lists` or more of the eight lists, built from the COMPLETE lists (not the boxes' top 5).
-
-    `rows`: `_row` output; `cl`: `clusters(rows)` (its `all_*` lists); `foreign_raw`: `foreignflow.load` output (its rows also give the
-    5-session average value used for the liquidity rule); `retail_view`: `retailflow.build` output (complete lists).
-    Each entry carries the stock's quadrant (`quadrants`, see `quadrant_map`). Returns {rows, n, watch}; `watch` lists every
-    watchlist stock with its chips, liquid or not."""
-    chips: dict[str, list[str]] = {}
-
-    def add(key: str, tickers) -> None:
-        for t in tickers:
-            chips.setdefault(t, [])
-            if key not in chips[t]:
-                chips[t].append(key)
-
-    for key in ("agree", "warn", "surge", "net"):
-        add(key, (r["ticker"] for r in cl.get("all_" + key, [])))
-    ff = foreignflow.build(foreign_raw, n=10**9) if foreign_raw else {"buy": [], "sell": []}
-    add("fbuy", (r["ticker"] for r in ff["buy"]))
-    add("fsell", (r["ticker"] for r in ff["sell"]))
-    if retail_view:
-        add("nonretail", (r["ticker"] for r in retail_view["sell"]))
-        add("rbuy", (r["ticker"] for r in retail_view["buy"]))
-
-    by_row = {r["ticker"]: r for r in rows}
-    fraw = {r["ticker"]: r for r in (foreign_raw or {}).get("rows") or []}
-
-    def avg_value(t: str) -> float | None:
-        f = fraw.get(t)
-        if f and f.get("val") and f.get("n"):
-            return f["val"] / f["n"]
-        r = by_row.get(t)
-        return r["value_raw"] if r else None
-
-    def price(t: str) -> tuple[str, dict]:
-        r = by_row.get(t)
-        if r:
-            return r["price"], r["chg"]
-        f = fraw.get(t) or {}
-        c, p = f.get("close"), f.get("prev")
-        return (fmt.price(c) if c else NA), fmt.cell(c / p - 1 if c and p else None, 1)
-
-    order = {k: i for i, (k, _, _) in enumerate(OVERLAP_LISTS)}
-    label = {k: (txt, warn) for k, txt, warn in OVERLAP_LISTS}
-
-    def entry(t: str) -> dict:
-        keys = sorted(chips.get(t, []), key=order.get)
-        px, chg = price(t)
-        av = avg_value(t)
-        return {"ticker": t, "price": px, "chg": chg, "n": len(keys), "groups": len({OVERLAP_GROUPS[k] for k in keys}), "avg_value": av, "quad": (quadrants or {}).get(t),
-                "avg_value_t": retailflow.rp(av) if av is not None else NA,
-                "chips": [{"key": k, "t": label[k][0], "warn": label[k][1]}
-                          for k in keys]}
-
-    out = [entry(t) for t, keys in chips.items()
-           if len(keys) >= min_lists and (avg_value(t) or 0) >= foreignflow.MIN_AVG_VALUE]
-    out.sort(key=lambda e: (-e["n"], -(e["avg_value"] or 0), e["ticker"]))
-    return {"rows": out, "n": len(out), "watch": [entry(t) for t in watchlist]}
-
-
 def popular(rows: list[dict], watchlist=(), n: int = POPULAR_MAX) -> list[str]:
     """Pure. The codes under the search box on `/`: the user's watchlist in its own order, then the session's most traded stocks
     (traded value) until `n`, without repeats. A shortcut to open pages, not a selection."""
@@ -413,7 +334,7 @@ def popular(rows: list[dict], watchlist=(), n: int = POPULAR_MAX) -> list[str]:
 
 
 def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
-    """Rows, the market line, the overlap table, the boxes, and an honest notice when the scores are missing for this session."""
+    """Rows, the market line, the boxes, and an honest notice when the scores are missing for this session."""
     wl, held = set(watchlist), set(holdings)
     rows = [_row(r, wl, held) for r in raw["rows"]]
     scored = [r for r in rows if r["bpi_raw"] is not None]
@@ -438,7 +359,7 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
         try:
             market = today.market_sentences(raw["market"])
             cells = today.market_cells(raw["market"])
-        except (TypeError, IndexError, ValueError) as exc:     # malformed numbers: say so on the line, never break the page
+        except (TypeError, IndexError, ValueError, AttributeError) as exc:     # malformed numbers: say so on the line, never break the page
             market, cells, market_error = [], [], type(exc).__name__
     return {
         "session_date": raw["session_date"], "rows": rows, "n_rows": len(rows), "notice": notice,
@@ -448,9 +369,7 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
         "market": market, "market_cells": cells, "market_error": market_error,
         "popular": popular(rows, watchlist),
         "eod": eod_card(raw, bool(scored)),
-        "overlap": overlap(rows, cl, raw.get("foreign"), retail_full, watchlist=list(watchlist), quadrants=quads),
         "quad": quads,
-        "overlap_note": OVERLAP_NOTE, "overlap_show": OVERLAP_SHOW,
         # A column that is N/A on (nearly) every row is noise: hide it and say why in the note under the table instead.
         "n_aggr": n_aggr, "show_aggr": bool(rows) and n_aggr / len(rows) >= AGGR_MIN_SHARE,
         "retail": retailflow.boxes(retail_full) if retail_full else None,

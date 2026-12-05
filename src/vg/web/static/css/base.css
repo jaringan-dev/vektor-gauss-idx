@@ -513,10 +513,9 @@ details > summary { cursor:pointer; color:var(--muted); font-size:13px; margin:8
   table.cards td.rankcell { display:none; }
   table.cards .rk { display:inline; color:var(--muted); margin-right:6px; font-weight:400; }
   table.cards #nomatch td, table.cards td.note { grid-column:1 / -1; }
-  /* Touch targets: links inside tables, cards, the ticker tape and the strip are at least 24px tall (the tape and card links were 15-18px). */
-  td a, th a, a.tk, a.sortlink, a.kpi-link, .ccard > a, .mv-card li a, .mv-h a, .tape-run a, .strip a, .cluster h2 a.note, .wide-note a, .wl-chips a
+  /* Touch targets: links inside tables, cards and the strip are at least 24px tall (the card links were 15-18px). */
+  td a, th a, a.tk, a.sortlink, a.kpi-link, .ccard > a, .mv-card li a, .mv-h a, .strip a, .cluster h2 a.note, .wide-note a, .wl-chips a
     { display:inline-flex !important; align-items:center; min-height:24px !important; min-width:24px; }
-  .tape-pause { min-height:24px; }
   table.cards.cards3 tr { grid-template-columns:repeat(3,minmax(0,1fr)); }                      /* number-heavy tables: three values per row */
   table.cards.sticky th:first-child, table.cards.sticky td:first-child { position:static; width:auto; max-width:none; min-width:0; }
   table.cards td { overflow-wrap:anywhere; }

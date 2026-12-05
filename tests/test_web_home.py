@@ -85,69 +85,6 @@ def test_notice_states_whether_scores_are_missing_and_where_they_stop():
     assert "vg init-db" in absent
 
 
-# ---- "In several lists" (home.overlap) ----------------------------------------------------------------------
-
-def _ov_row(t, value=10e9):
-    return {"ticker": t, "value_raw": value, "price": "1,000", "chg": {"t": "+1.0%", "c": "pos"}}
-
-
-def _ff(*rows, days=5):
-    """foreignflow.load shape: (ticker, net, avg value a session, 5-session price change)."""
-    return {"days": [date(2026, 11, d) for d in range(1, days + 1)],
-            "rows": [{"ticker": t, "net": net, "val": avg * days, "n": days, "chg5": chg, "close": 500.0, "prev": 495.0}
-                     for t, net, avg, chg in rows]}
-
-
-def test_overlap_counts_lists_from_the_complete_lists_and_orders_most_lists_first():
-    nine = [{"ticker": f"N{i}"} for i in range(8)] + [{"ticker": "NINTH"}]        # 9th of a box: past the box's top 5, still a chip
-    cl = {"all_agree": [{"ticker": "AAA"}], "all_warn": [], "all_surge": [{"ticker": "AAA"}, {"ticker": "BBB"}],
-          "all_net": nine + [{"ticker": "AAA"}]}
-    ff = _ff(("AAA", 5e9, 20e9, 0.05), ("BBB", 3e9, 10e9, 0.00), ("NINTH", 2e9, 5e9, -0.03), ("ONE", 9e9, 30e9, 0.0))
-    retail = {"sell": [{"ticker": "NINTH"}], "buy": []}
-    rows = [_ov_row(t) for t in ("AAA", "BBB", "NINTH", "ONE")]
-    ov = home.overlap(rows, cl, ff, retail, min_lists=2)
-    got = [(e["ticker"], e["n"]) for e in ov["rows"]]
-    assert got == [("AAA", 4), ("NINTH", 3), ("BBB", 2)]                           # ONE is in one list only: not listed
-    aaa = ov["rows"][0]
-    assert [c["t"] for c in aaa["chips"]] == ["Signs agree", "Volume surge", "Broker net buy", "Foreign buy"]
-    ninth = ov["rows"][1]
-    assert [c["t"] for c in ninth["chips"]] == ["Broker net buy", "Foreign buy", "Non-retail"]
-    bbb = ov["rows"][2]
-    assert bbb["chips"][-1]["t"] == "Foreign buy" and bbb["avg_value_t"] == "Rp10.0B"            # a size, so unsigned
-    assert aaa["quad"] is None                                                    # no quadrants passed: none made up
-
-
-def test_overlap_leaves_out_thin_stocks_and_ties_go_to_the_more_traded_one():
-    cl = {"all_agree": [{"ticker": "THIN"}, {"ticker": "BIG"}, {"ticker": "MID"}], "all_warn": [],
-          "all_surge": [{"ticker": "THIN"}, {"ticker": "BIG"}, {"ticker": "MID"}], "all_net": []}
-    ff = _ff(("THIN", 0.0, 0.5e9, 0.0), ("BIG", 0.0, 50e9, 0.0), ("MID", 0.0, 2e9, 0.0))
-    ov = home.overlap([_ov_row("THIN", 0.5e9), _ov_row("BIG"), _ov_row("MID")], cl, ff, None, min_lists=2)
-    assert [e["ticker"] for e in ov["rows"]] == ["BIG", "MID"]                    # THIN: Rp0.5B a session, under the Rp1B rule
-    # no 5-session row: today's value decides (here enough)
-    ov2 = home.overlap([_ov_row("NEW", 3e9)], {"all_agree": [{"ticker": "NEW"}], "all_surge": [{"ticker": "NEW"}]}, None, None,
-                       min_lists=2)
-    assert [e["ticker"] for e in ov2["rows"]] == ["NEW"]
-
-
-def test_overlap_warning_chip_is_styled_and_the_watchlist_shows_every_stock_with_or_without_chips():
-    cl = {"all_agree": [], "all_warn": [{"ticker": "WWW"}], "all_surge": [{"ticker": "WWW"}], "all_net": []}
-    ov = home.overlap([_ov_row("WWW")], cl, None, None, watchlist=["WWW", "QUIET"], min_lists=2)
-    assert ov["rows"][0]["chips"][0] == {"key": "warn", "t": "Warning", "warn": True}
-    assert [(e["ticker"], len(e["chips"])) for e in ov["watch"]] == [("WWW", 2), ("QUIET", 0)]
-    assert ov["watch"][1]["price"] == "N/A"                                       # not in today's rows: no number is made up
-
-
-def test_the_overlap_note_is_descriptive_says_not_tested_and_has_no_advice_words():
-    from vg.web.narrative import FORBIDDEN
-
-    note = home.OVERLAP_NOTE.lower()
-    assert "not tested" in note and "not a signal" in note and "not supported" in note and "move together" in note
-    assert home.OVERLAP_MIN == 3                                                  # the default the page uses
-    two = {"all_agree": [{"ticker": "TWO"}], "all_surge": [{"ticker": "TWO"}]}
-    assert home.overlap([_ov_row("TWO")], two, None, None)["n"] == 0             # two lists: under the default
-    assert not any(w in note for w in FORBIDDEN)
-
-
 def test_malformed_market_numbers_name_the_error_on_the_line_and_keep_the_page():
     v = home.build_view({**_raw(), "market": {"ihsg": (date(2026, 9, 3),), "breadth": (date(2026, 9, 3),), "foreign": (None,)}})
     assert v["market"] == [] and v["market_error"] in ("IndexError", "TypeError", "ValueError") and v["rows"]
@@ -162,13 +99,6 @@ def test_quadrant_map_reads_the_stored_quadrant_foreign_rows_first_and_skips_unk
     assert q["CCC"]["word"] == "Neutral" and q["DDD"]["word"] == "Distribution"
     assert "BBB" not in q and "EEE" not in q
     assert home.quadrant_map([], None) == {}
-
-
-def test_overlap_rows_and_watchlist_carry_the_quadrant():
-    cl = {"all_agree": [{"ticker": "AAA"}], "all_surge": [{"ticker": "AAA"}], "all_net": [{"ticker": "AAA"}]}
-    quads = home.quadrant_map([{"ticker": "AAA", "quadrant": "MARKDOWN"}], None)
-    ov = home.overlap([_ov_row("AAA")], cl, None, None, watchlist=["AAA", "ZZZ"], quadrants=quads)
-    assert ov["rows"][0]["quad"]["word"] == "Markdown" and ov["watch"][0]["quad"]["word"] == "Markdown" and ov["watch"][1]["quad"] is None
 
 
 def test_home_filter_chips_mark_the_current_view_with_aria_current(client):
@@ -195,11 +125,109 @@ def test_market_cells_read_the_stored_numbers_and_skip_what_is_missing():
     from vg.web import today
     raw = {"ihsg": (Decimal(5146), Decimal(5194)), "breadth": (220, 464, 149, Decimal(7.5e12)), "foreign": (Decimal(-855e9), Decimal(-835e9))}
     cells = today.market_cells(raw)
-    assert [c["label"] for c in cells] == ["Jakarta Composite", "Stocks up / down / flat", "Foreign net, market"]
-    assert cells[0]["value"] == "5,146" and cells[0]["chip"] == "-0.92%" and cells[0]["c"] == "neg"
+    assert [c["label"] for c in cells] == ["Jakarta Composite", "Stocks up / down / flat", "Foreign net, market"]   # no history stored: no longer view
+    assert cells[0]["value"] == "5,146" and cells[0]["chip"] == "-0.92%" and cells[0]["c"] == "neg" and cells[0]["subs"] == []
     assert cells[1]["value"] == "220 / 464 / 149" and cells[1]["chip"] == "Rp7.5 trillion traded"           # labelled since 3 Dec 2026: a bare amount read as nothing
-    assert cells[2]["value"] == "−Rp855.0 billion" and cells[2]["chip"] == "net sellers"
+    assert cells[2]["value"] == "−Rp855.0 billion" and cells[2]["chip"] == "net sellers" and cells[2]["subs"] == []
     assert today.market_cells({"ihsg": None, "breadth": (None,), "foreign": (None, None)}) == []
+
+
+def _closes(n, last=6000.0, step=-10.0):
+    """`n` Composite closes, newest first, ending today; each session back is `step` lower (so a rise by -step a session)."""
+    return [(SD - timedelta(days=i), Decimal(last + step * i)) for i in range(n)]
+
+
+def test_the_composite_cell_adds_the_five_session_and_one_month_change_from_the_stored_closes():
+    from vg.web import today
+    hist = _closes(22)                                                              # 6000 today, 5950 five sessions back, 5790 twenty-one back
+    raw = {"ihsg": (Decimal(6000), Decimal(5990)), "breadth": (None,), "foreign": (None, None), "ihsg_hist": hist}
+    subs = today.market_cells(raw)[0]["subs"]
+    assert [s["t"] for s in subs] == ["5 sessions +0.8%", "1 month +3.6%"]          # 6000/5950 and 6000/5790
+    assert all(s["c"] == "pos" for s in subs) and hist[5][0].isoformat() in subs[0]["title"] and hist[21][0].isoformat() in subs[1]["title"]
+    short = today.market_cells({**raw, "ihsg_hist": _closes(8)})[0]["subs"]
+    assert [s["t"] for s in short] == ["5 sessions +0.8%"]                         # 8 closes: the month base is missing, so it is left out, not estimated
+    assert today.market_cells({**raw, "ihsg_hist": _closes(3)})[0]["subs"] == []
+    down = today.market_cells({**raw, "ihsg_hist": _closes(8, step=10.0)})[0]["subs"]
+    assert down[0]["t"].startswith("5 sessions -") and down[0]["c"] == "neg"        # a fall prints its minus sign
+
+
+def test_the_breadth_cell_has_a_bar_with_the_shares_and_a_text_label():
+    from vg.web import today
+    raw = {"ihsg": None, "breadth": (280, 570, 150, Decimal(7.5e12)), "foreign": (None, None)}
+    bar = today.market_cells(raw)[0]["bar"]
+    assert (bar["up"], bar["down"], bar["flat"]) == (28.0, 57.0, 15.0)
+    assert bar["label"] == "280 up (28%), 570 down (57%), 150 unchanged (15%)"
+    assert today.market_cells({**raw, "breadth": (0, 0, 0, None)})[0]["bar"] is None   # nothing traded: no bar
+
+
+def test_the_foreign_cell_adds_five_sessions_only_when_all_five_have_data():
+    from vg.web import today
+    raw = {"ihsg": None, "breadth": (None,), "foreign": (Decimal(-855e9), Decimal(-835e9)), "foreign_5d": (5, Decimal(2.1e12))}
+    c = today.market_cells(raw)[0]
+    assert c["subs"] == [{"t": "5 sessions +Rp2.1 trillion", "c": "pos", "title": c["subs"][0]["title"]}]
+    assert c["value"] == "−Rp855.0 billion"                                          # the day keeps its own sign
+    assert today.market_cells({**raw, "foreign_5d": (4, Decimal(2.1e12))})[0]["subs"] == []      # one session without data: no sum is shown
+    assert today.market_cells({**raw, "foreign_5d": None})[0]["subs"] == []
+
+
+def test_the_value_cell_compares_today_with_the_average_of_the_sessions_before_it():
+    from vg.web import today
+    hist = [(SD, Decimal(9e12))] + [(SD - timedelta(days=i), Decimal(6e12)) for i in range(1, 21)]
+    c = today.market_cells({"ihsg": None, "breadth": (None,), "foreign": (None, None), "value_hist": hist})[0]
+    assert c["label"] == "Traded value vs usual" and c["value"] == "1.50x" and c["chip"] == "average of 20 sessions: Rp6.0 trillion"
+    few = today.market_cells({"ihsg": None, "breadth": (None,), "foreign": (None, None), "value_hist": hist[:9]})
+    assert few == []                                                                 # 8 earlier sessions: under the 10 needed, no cell
+    assert today.market_cells({"ihsg": None, "breadth": (None,), "foreign": (None, None), "value_hist": []}) == []
+
+
+class _MktCur:
+    """Answers the Market summary's queries (today.market_raw) in the order they are asked; remembers the SQL."""
+
+    def __init__(self, newest):
+        self.sql, self.newest = [], newest
+
+    def execute(self, sql, params=None):
+        self.sql.append((sql, params))
+        self._sql = sql
+
+    def fetchone(self):
+        if "FROM index_bars" in self._sql and "LIMIT" not in self._sql:
+            return (Decimal(6000), Decimal(5990))
+        if "count(DISTINCT session_date)" in self._sql:
+            return (5, Decimal(1e12))
+        return (200, 300, 100, Decimal(7e12)) if "count(*) FILTER" in self._sql else (Decimal(-1e9), Decimal(-2e9))
+
+    def fetchall(self):
+        if "FROM index_bars" in self._sql:
+            return [(self.newest - timedelta(days=i), Decimal(6000 - 10 * i)) for i in range(22)]
+        return [(self.newest - timedelta(days=i), Decimal(6e12)) for i in range(21)]
+
+
+def test_market_raw_reads_stored_rows_only_and_keeps_the_history_only_when_it_ends_today():
+    from vg.web import today
+    cur = _MktCur(SD)
+    raw = today.market_raw(cur, SD)
+    assert all(q.lstrip().upper().startswith("SELECT") for q, _ in cur.sql)
+    assert len(raw["ihsg_hist"]) == 22 and len(raw["value_hist"]) == 21 and raw["foreign_5d"] == (5, Decimal(1e12))
+    five = next(p for q, p in cur.sql if "count(DISTINCT session_date)" in q)[0]
+    assert five == [SD - timedelta(days=i) for i in range(5)]                        # the Composite's own newest 5 sessions
+    assert "nff_w1" not in " ".join(q for q, _ in cur.sql)                           # that column is the 5 sessions BEFORE the day
+    old = today.market_raw(_MktCur(SD - timedelta(days=3)), SD)                      # newest stored row is an older day: nothing is compared
+    assert old["ihsg_hist"] == [] and old["value_hist"] == [] and old["foreign_5d"] is None
+
+
+def test_the_market_summary_draws_the_longer_changes_the_bar_and_the_value_cell(client, monkeypatch):
+    market = {"ihsg": (Decimal(6000), Decimal(5990)), "breadth": (280, 570, 150, Decimal(7.5e12)),
+              "foreign": (Decimal(-855e9), Decimal(-835e9)), "ihsg_hist": _closes(22), "foreign_5d": (5, Decimal(2.1e12)),
+              "value_hist": [(SD, Decimal(9e12))] + [(SD - timedelta(days=i), Decimal(6e12)) for i in range(1, 21)]}
+    monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "market": market})
+    t = client.get("/?fresh=1").text
+    line = re.search(r'<section class="panel market-sum".*?</section>', t, re.DOTALL).group(0)
+    assert line.count("<li>") == 4                                                    # Composite, breadth, foreign, traded value
+    assert '<span class="ms-sub pos" title=' in line and ">5 sessions +0.8%</span>" in line and ">1 month +3.6%</span>" in line
+    assert '<span class="ms-sub pos" title="The day&#39;s market-wide foreign net added over the last 5 sessions.">5 sessions +Rp2.1 trillion</span>' in line
+    assert 'role="img" aria-label="280 up (28%), 570 down (57%), 150 unchanged (15%)"' in line and 'class="up" style="width:28.0%"' in line
+    assert "Traded value vs usual" in line and "<b>1.50x</b>" in line and "average of 20 sessions: Rp6.0 trillion" in line
 
 
 def test_the_hub_has_a_labelled_search_box_the_market_summary_and_every_tool(client):
@@ -216,8 +244,8 @@ def test_the_hub_has_a_labelled_search_box_the_market_summary_and_every_tool(cli
         assert not any(w in it["desc"].lower() for w in FORBIDDEN), it["key"]
         if it["key"] != "home":
             assert f'href="{it["href"]}"' in tools and it["desc"] in tools, it["key"]
-    assert t.index('class="hero"') < t.index("market-sum") < t.index('class="panel overlap"') < t.index('class="clusters"') \
-        < t.index('class="panel tools"') < t.index('id="stocks"')
+    assert t.index('class="hero"') < t.index("market-sum") < t.index('class="clusters"') < t.index('class="panel tools"') < t.index('id="stocks"')
+    assert 'class="panel overlap"' not in t and "In several lists" not in t       # taken off 6 Dec 2026: tested, not supported
 
 
 def test_the_boxes_show_five_cards():
@@ -228,7 +256,7 @@ def test_the_boxes_show_five_cards():
 
 def test_an_empty_session_still_builds():
     v = home.build_view(_raw([]))
-    assert v["rows"] == [] and v["overlap"] == {"rows": [], "n": 0, "watch": []}
+    assert v["rows"] == [] and "overlap" not in v
 
 
 # ---- filter / sort / paging --------------------------------------------------------------------------------
@@ -443,9 +471,9 @@ def test_home_is_the_screener_with_three_header_cards_and_the_scored_table(clien
     assert r.status_code == 200
     t = r.text
     for needle in ("session 2026-11-05", 'aria-label="Stock screener"', "+30.0 pts", "-18.0 pts", 'href="/stock/BBCA"',
-                   "Not investment advice", "In several lists"):
+                   "Not investment advice"):
         assert needle in t, needle
-    for gone in ("Total accumulation", "Wash trading alert", "Average BPI, watchlist", '<section class="grid kpis"'):
+    for gone in ("In several lists", 'class="panel overlap"', "Watchlist today", "Total accumulation", "Wash trading alert", "Average BPI, watchlist", '<section class="grid kpis"'):
         assert gone not in t, gone
     line = re.search(r'<section class="panel market-sum".*?</section>', t, re.DOTALL).group(0)
     assert ">Scored<" in line and "No market numbers for this session." in line          # the EOD state sits in the Market summary
@@ -480,12 +508,6 @@ def test_home_hides_the_aggressor_column_when_almost_no_stock_has_order_flow(cli
     t = client.get("/?fresh=1").text
     assert 'data-label="Aggressor ratio"' not in t and "Sort by aggressor ratio" not in t
     assert "column is hidden: only 0 of 20 stocks have order-flow data" in t and 'href="/today#watchlist"' in t
-
-
-def test_home_empty_watchlist_line_links_to_where_stocks_are_added(client, monkeypatch):
-    monkeypatch.setattr(webapp, "_watchlist", list)
-    ov = re.search(r'<section class="panel overlap".*?</section>', client.get("/?fresh=1").text, re.DOTALL).group(0)
-    assert 'empty. <a href="/today#watchlist">Add stocks</a>' in ov
 
 
 def test_home_filters_and_sorting_work_through_the_address(client):
@@ -672,9 +694,9 @@ def test_inventory_says_when_the_period_holds_fewer_sessions_than_its_name():
     assert not inventory.build_view(raw, "BBCA", "1M", "value", "all")["partial"]       # 21 sessions asked, 24 held
 
 
-def test_phone_touch_targets_for_table_card_tape_and_strip_links(client):
+def test_phone_touch_targets_for_table_card_and_strip_links(client):
     t = inline_assets(client.get("/").text)
-    assert "td a, th a, a.tk, a.sortlink, a.kpi-link, .ccard > a, .mv-card li a" in t and ".tape-pause { min-height:24px; }" in t
+    assert "td a, th a, a.tk, a.sortlink, a.kpi-link, .ccard > a, .mv-card li a" in t and ".tape-pause" not in t and ".tape-run" not in t
 
 
 def test_long_track_record_tables_fold_on_a_phone_without_splitting_a_pattern(client):
@@ -690,8 +712,7 @@ def test_the_search_hub_is_the_first_thing_on_the_page_and_carries_the_only_titl
     t = client.get("/?fresh=1").text
     main = t[t.index('<main id="main"'):]
     assert main.index('class="hero"') < main.index("market-sum")
-    if 'class="tape"' in main:
-        assert main.index("market-sum") < main.index('class="tape"')
+    assert 'class="tape' not in main                                              # the moving tape is gone (6 Dec 2026)
     assert main.count("<h1") == 1 and '<h1 class="hero-title">What are you researching today?</h1>' in main
     assert '<header class="pagehead">' not in main
 
@@ -731,25 +752,3 @@ def test_ctrl_k_falls_back_to_the_hub_box_when_the_page_has_no_top_box():
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "src" / "vg" / "web" / "static" / "js" / "base.js").read_text(encoding="utf-8")
     assert 'document.getElementById("q-global") || document.getElementById("q-hero")' in js
-
-
-def test_overlap_counts_how_many_different_sources_the_lists_come_from():
-    cl = {"all_agree": [{"ticker": "SAME"}, {"ticker": "MIXED"}], "all_warn": [], "all_surge": [{"ticker": "SAME"}, {"ticker": "MIXED"}],
-          "all_net": [{"ticker": "SAME"}]}
-    ff = _ff(("MIXED", 5e9, 20e9, 0.05))
-    ov = home.overlap([_ov_row("SAME"), _ov_row("MIXED")], cl, ff, None, min_lists=2)
-    by = {e["ticker"]: e for e in ov["rows"]}
-    assert (by["SAME"]["n"], by["SAME"]["groups"]) == (3, 1)                      # three engine lists: one source
-    assert (by["MIXED"]["n"], by["MIXED"]["groups"]) == (3, 2)                    # two engine lists + foreign flow: two sources
-    assert [e["ticker"] for e in ov["rows"]] == ["MIXED", "SAME"] or {e["ticker"] for e in ov["rows"]} == {"SAME", "MIXED"}
-    assert set(home.OVERLAP_GROUPS) == {k for k, _, _ in home.OVERLAP_LISTS}      # every list belongs to a source
-
-
-def test_home_overlap_table_shows_lists_and_sources(client, monkeypatch):
-    e = {"ticker": "BBCA", "price": "9,000", "chg": {"t": "+1.0%", "c": "pos"}, "n": 3, "groups": 2, "avg_value": 5e9,
-         "avg_value_t": "Rp5.0B", "quad": None,
-         "chips": [{"key": "agree", "t": "Signs agree", "warn": False}, {"key": "surge", "t": "Volume surge", "warn": False},
-                   {"key": "fbuy", "t": "Foreign buy", "warn": False}]}
-    monkeypatch.setattr(home, "overlap", lambda *a, **k: {"rows": [e], "n": 1, "watch": []})
-    ov = re.search(r'<section class="panel overlap".*?</section>', client.get("/?fresh=1").text, re.DOTALL).group(0)
-    assert "Lists / sources" in ov and "<td title=\"3 lists from 2 of 3 sources\">3 / 2</td>" in ov

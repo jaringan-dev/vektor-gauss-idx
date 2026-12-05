@@ -203,7 +203,7 @@ def _href(board: str, liquid: bool, regular: bool, session: date | None, latest:
     return "/movers?" + "&".join(q)
 
 
-# Home-page tape (`tape()`): each board with the switch that keeps one odd stock off it, printed next to the board's name.
+# Home-page cards (`tape()`): each board with the switch that keeps one odd stock off it, printed next to the board's name.
 # Gainers/losers: liquid only (a Rp50 stock that moved 30% on a few trades is not news). Value/volume/frequency: regular board only
 # (one negotiated block deal is not "the most traded").
 TAPE_RULES = {"gainer": (True, False, "liquid"), "loser": (True, False, "liquid"),
@@ -218,8 +218,8 @@ def _tape_metric(board: str, r: dict) -> str:
 
 
 def tape(raw: dict, per_board: int = TAPE_PER_BOARD) -> dict:
-    """The home page's moving ticker tape and its five small cards, from the same stored end-of-day summary as /movers.
-    Empty `boards` when there is no session yet. Every item links to its stock page; the change is always printed with its sign."""
+    """The home page's five small cards (the moving ticker tape that shared this data was removed 6 Dec 2026), from the same stored
+    end-of-day summary as /movers. Empty `boards` when there is no session yet. Every item links to its stock page; the change is always printed with its sign."""
     session = raw.get("session_date")
     rows = raw.get("rows") or []
     boards = []
@@ -234,8 +234,7 @@ def tape(raw: dict, per_board: int = TAPE_PER_BOARD) -> dict:
             # "entries", not "items": in a template `b.items` would be the dict's own .items method
             "entries": [{"ticker": r["ticker"], "chg": r["chg"], "metric": _tape_metric(key, r), "price": r["price"]} for r in top],
         })
-    n = sum(len(b["entries"]) + 1 for b in boards)            # tape length in items (+1 per board label): sets the scroll speed
-    return {"session_date": session, "boards": boards, "preview": PREVIEW, "seconds": max(30, round(n * 2.4))}
+    return {"session_date": session, "boards": boards, "preview": PREVIEW}
 
 
 _FEED_LISTS = {("chg", "gainers"): "Top gainers", ("chg", "losers"): "Top losers", ("value", "top"): "Top value", ("lot", "top"): "Top volume (lots)",
