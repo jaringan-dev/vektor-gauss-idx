@@ -1,9 +1,12 @@
-"""Foreign flow boxes on `/` (17 Nov 2026): which stocks foreign accounts bought or sold most, on balance, over the last week.
+"""Foreign flow boxes on `/` (17 Nov 2026): which stocks foreign accounts bought or sold most, on balance, over the week before the session.
 
-The number is `signal_components.nff_w1`: IDX's own foreign buy minus foreign sell over the last 5 sessions, in rupiah (the engine
+The number is `signal_components.nff_w1`: IDX's own foreign buy minus foreign sell over the 5 sessions BEFORE the session (the engine's
+wsum(1, 5); the session's own flow, nff_d0, is not in it, and the box text says so since 5 Dec 2026), in rupiah (the engine
 computes it from `price_bars.foreign_buy_vol` / `foreign_sell_vol`; the same column the Foreign-flow screener sorts on). It counts
-every foreign account as IDX reports it, not broker codes. The share is that net against the stock's traded value in the same 5
-sessions (`price_bars.value`).
+every foreign account as IDX reports it, not broker codes. The share is that net against the stock's traded value (`price_bars.value`)
+summed over the 5 latest sessions INCLUDING the session: one session later than the net's window. Found 5 Dec 2026 and reported to
+the owner (session 4 Dec: same top 5, 3-4 stocks a side in or out at the listing threshold, some shares off by up to 28 points);
+not changed yet.
 
 Same listing rules as the retail-flow boxes (retailflow.py), so the two rows read alike: at least Rp1B traded a session on average,
 and a net of at least 5% of traded value OR at least Rp50B; largest rupiah first. Descriptive only.

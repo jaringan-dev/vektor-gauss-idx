@@ -256,6 +256,11 @@ def test_home_shows_the_foreign_boxes_and_says_when_they_could_not_be_read(clien
     assert "Foreign net buy" in t and "BIGB" in t and "+120.0B net" in t and 'href="/screener?sort=foreign_1w&amp;dir=desc"' in t
     assert '<span class="px">3,100 <span class="pos">+3.3%</span></span>' in t                 # last close + today's change on the card
     assert "No stock where the foreign net reached" in t                                   # the selling side is empty
+    # 5 Dec 2026: the net is nff_w1 = the 5 sessions BEFORE the latest one (engine wsum(1, 5)); the text said "over the last 5 sessions"
+    box = t.split("cluster-foreign-buy", 1)[1].split("</div>", 1)[0]
+    assert "Foreign net bought in the 5 sessions before the latest one" in box
+    assert "in the 5 sessions before the latest one; the flow on the latest session itself is not counted here" in t
+    assert "over the last 5 sessions. A large share" not in t and "sold over the last 5 sessions" not in t
     webapp._HOME_CACHE.clear()
     monkeypatch.setattr(home, "load", lambda sd: {**_raw(), "retail": None, "retail_error": None, "foreign": None, "foreign_error": "UndefinedColumn"})
     assert "Foreign flow could not be read (UndefinedColumn)" in client.get("/").text

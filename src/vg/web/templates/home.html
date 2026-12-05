@@ -203,19 +203,19 @@
         {% else %}<p class="note">{{ empties[key] }}</p>{% endif %}
       </div>
       {% endfor %}
-      {#- Second row: who moved money. Foreign accounts (foreignflow.py, IDX foreign buy - sell, 5 sessions) and the retail-app
+      {#- Second row: who moved money. Foreign accounts (foreignflow.py, IDX foreign buy - sell over the 5 sessions BEFORE the latest one: nff_w1) and the retail-app
           brokers (retailflow.py, 15 sessions). Same listing rules on both (>= 5% of traded value or >= Rp50B, >= Rp1B a session),
           largest rupiah first. Each box ends with a short "how to read" line. Descriptive; retail tested 17 Nov 2026, no edge. -#}
       {% set ff = v.foreign %}
       {% for side, title, word, href, foot in (
            ('buy', 'Foreign net buy', 'bought', '/screener?sort=foreign_1w&dir=desc',
-            'Foreign accounts (all of them, as IDX reports it) bought more than they sold over the last 5 sessions. A large share of value means foreign money dominated the trading, not that the price follows.'),
+            'Foreign accounts (all of them, as IDX reports it) bought more than they sold in the 5 sessions before the latest one; the flow on the latest session itself is not counted here. A large share of value means foreign money dominated the trading, not that the price follows.'),
            ('sell', 'Foreign net sell', 'sold', '/screener?sort=foreign_1w&dir=asc',
-            'Foreign accounts sold more than they bought over the last 5 sessions. Selling can be profit-taking or index rebalancing as much as a negative view.')) %}
+            'Foreign accounts sold more than they bought in the 5 sessions before the latest one; the flow on the latest session itself is not counted here. Selling can be profit-taking or index rebalancing as much as a negative view.')) %}
       <div class="panel cluster cluster-foreign-{{ side }}">
         <h2>{{ title }} <span class="note">{{ ff['n_' ~ side] if ff else '' }}</span>
           {% if ff and ff['n_' ~ side] %}<a class="note" href="{{ href }}">see all</a>{% endif %}</h2>
-        <p>Foreign net {{ word }}, {{ ff.n_sessions if ff else 5 }} sessions, largest rupiah first</p>
+        <p>Foreign net {{ word }} in the {{ ff.n_sessions if ff else 5 }} sessions before the latest one, largest rupiah first</p>
         {% if ff and ff[side] %}
         <ul class="ccards">
           {% for r in ff[side] %}
