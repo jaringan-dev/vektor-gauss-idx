@@ -106,7 +106,12 @@
 .home-toolbar p.chips { margin:0; gap:4px; flex:1 1 auto; }
 .home-toolbar a.fchip { padding:2px 9px; font-size:12px; }
 .home-panel > .note { margin:0 0 6px; font-size:11px; line-height:1.35; }
+.home-panel > p.note { max-width:none; }   /* one- or two-line status notes above the wide table: no 72ch reading width (it left the right half empty) */
 .home-panel .wide-note { margin-top:4px; font-size:11px; }
+.home-panel .tbl-key { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:6px 18px; margin:8px 0 0;
+  font-size:11px; line-height:1.4; color:var(--muted); }   /* column notes: fill the panel's width, one column on a phone */
+.home-panel .tbl-key dt { font-weight:600; color:var(--fg); }
+.home-panel .tbl-key dd { margin:2px 0 0; }
 .home-panel .pager { margin:6px 0 0; }
 
 .table-scroll { overflow-x:auto; }

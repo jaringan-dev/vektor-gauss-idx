@@ -298,8 +298,8 @@
       {% if p.view == 'fbound' %}<p class="note" role="status">{{ v.n_fbound }} stock{{ '' if v.n_fbound == 1 else 's' }} where even the lower bound of the foreign houses' net is a net buy and the interval is at most {{ v.foreign_narrow }} of the day's traded value wide. It describes this session's flow; it has not been tested as a signal.</p>{% endif %}
       <p class="note">
         {% if pg.total %}Showing {{ pg.start + 1 }}–{{ pg.end }} of {{ pg.total }}{% if filtered %} (filtered from {{ v.n_rows }}){% endif %}.{% else %}No stock matches these filters.{% endif %}
-        <span aria-hidden="true">★</span> = on your watchlist · <span aria-hidden="true">📌</span> = currently held.
         Default order: {{ term('bpi', 'BPI') }}, highest first; stocks without a score come last.
+        <span aria-hidden="true">★</span> on your watchlist · <span aria-hidden="true">📌</span> currently held.
       </p>
       <div class="table-scroll" role="region" aria-label="Stock screener table, scrolls inside this box" tabindex="0">
       <table id="screener" class="cards" role="table" aria-label="Stock screener">
@@ -359,19 +359,24 @@
         {% if pg_next %}<a class="fchip" href="{{ pg_next }}" rel="next">Next →</a>{% else %}<span class="fchip off">Next →</span>{% endif %}
       </nav>
       {% endif %}
-      <p class="wide-note">
-        <b>Foreign net (bounds)</b>: the foreign houses' net as a share of the day's traded value; only the top 25 houses a side are stored, so it is an
-        interval, "certain" when even its lower bound is a net buy and it is at most {{ v.foreign_narrow }} wide.
-        <b>Est. cost</b>: one round trip (buy, then sell) of a {{ v.cost_order }} order by the cost model every edge verdict uses (commission and tax,
-        one tick, market impact); an estimate, not an order-book quote. Hover a cell for the breakdown.
-      </p>
-      <p class="wide-note">
-        <a class="t" href="/guide#bpi" data-term="bpi">BPI</a> compares how concentrated the buying and the selling were: positive means a few houses bought while many sold.
-        {% if v.show_aggr %}{{ term('aggressor', 'Aggressor ratio') }} is N/A when no order-flow data was collected for the stock (it is collected for watchlist stocks only).
-        {% else %}The {{ term('aggressor', 'Aggressor ratio') }} column is hidden: only {{ v.n_aggr }} of {{ v.n_rows }} stocks have order-flow data this session
-        (it is collected for <a href="/today#watchlist">watchlist</a> stocks only). It still shows on each stock's page.{% endif %}
-        {% if computed_at %}Built at {{ computed_at }}{% if cache_hit %}, kept for up to 5 minutes{% endif %}.{% endif %}
-      </p>
+      {#- The column notes sit side by side in a grid that fills the panel; as two paragraphs they stopped at the 72ch reading width
+          (base.css `.panel > p`) and left the right half of the wide table empty (5 Dec 2026). -#}
+      <dl class="tbl-key" aria-label="About the columns">
+        <div><dt>Foreign net (bounds)</dt>
+          <dd>Net buying by foreign houses as a share of the day's traded value. Only the top 25 houses on each side are stored, so it is a
+            range. "Certain" means even the low end is a net buy and the range is at most {{ v.foreign_narrow }} wide.</dd></div>
+        <div><dt>Est. cost</dt>
+          <dd>One round trip (buy, then sell) of a {{ v.cost_order }} order, from the cost model every edge verdict uses: commission and tax,
+            one tick, market impact. An estimate, not an order-book quote. Hover a cell for the breakdown.</dd></div>
+        <div><dt><a class="t" href="/guide#bpi" data-term="bpi">BPI</a></dt>
+          <dd>How concentrated the buying was compared with the selling. Positive means a few houses bought while many sold.</dd></div>
+        <div><dt>{{ term('aggressor', 'Aggressor ratio') }}</dt>
+          {% if v.show_aggr %}<dd>N/A when no order-flow data was collected for the stock. It is collected for
+            <a href="/today#watchlist">watchlist</a> stocks only.</dd>
+          {% else %}<dd>The column is hidden: only {{ v.n_aggr }} of {{ v.n_rows }} stocks have order-flow data this session. It is collected for
+            <a href="/today#watchlist">watchlist</a> stocks only, and still shows on each stock's page.</dd>{% endif %}</div>
+      </dl>
+      {% if computed_at %}<p class="wide-note">Built at {{ computed_at }}{% if cache_hit %}, kept for up to 5 minutes{% endif %}.</p>{% endif %}
     </div>
   {% endif %}
 {% endblock %}

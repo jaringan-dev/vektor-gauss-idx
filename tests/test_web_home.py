@@ -590,6 +590,18 @@ def test_home_hides_the_aggressor_column_when_almost_no_stock_has_order_flow(cli
     assert "column is hidden: only 0 of 20 stocks have order-flow data" in t and 'href="/today#watchlist"' in t
 
 
+def test_the_column_notes_are_a_grid_of_terms_not_paragraphs_held_to_the_reading_width(client, monkeypatch):
+    # As <p> under the panel they took base.css's 72ch reading width and left the right side of the wide table empty.
+    monkeypatch.setattr(home, "load", lambda sd: _raw([_raw_row("BBCA", "MARKUP")]))
+    t = client.get("/?fresh=1").text
+    key = re.search(r'<dl class="tbl-key".*?</dl>', t, re.DOTALL)
+    assert key, "the column notes are not in the grid"
+    dts = [re.sub(r"<[^>]+>", "", d).strip() for d in re.findall(r"<dt>(.*?)</dt>", key.group(0), re.DOTALL)]
+    assert dts == ["Foreign net (bounds)", "Est. cost", "BPI", "Aggressor ratio"]
+    assert "Only the top 25 houses on each side are stored" in key.group(0) and "not an order-book quote" in key.group(0)
+    assert not re.search(r'<p class="wide-note">\s*<b>Foreign net', t)        # no longer a paragraph
+
+
 def test_home_filters_and_sorting_work_through_the_address(client):
     wash = client.get("/?view=wash").text
     body = re.search(r"<tbody.*?</tbody>", wash, re.DOTALL).group(0)
