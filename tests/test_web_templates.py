@@ -336,6 +336,7 @@ def test_tracker_states_the_rule_and_when_it_was_computed():
     assert "n &lt; 50" in out and "always sorted" in out       # the rule is explained on the page
     assert "50 occurrences on at least 60 different days" in out  # the bar counts signal days (FORWARD-REGISTER.md §5)
     assert "This Pass/Fail is a screen, not the final verdict." in out and "FORWARD-REGISTER.md" in out
+    assert "proven" not in out          # the screen must not call a pass "proven" next to the note saying it is not the verdict
     assert "at the earliest 15 Feb 2027" in _tracker(first_eval_t="15 Feb 2027")
     seg = next(r for r in out.split("<tr>") if "/pattern/BROKER-ASING-AKUM" in r)
     assert '<td data-label="Signal days">27</td>' in seg and 'data-term="signal_days"' in out
