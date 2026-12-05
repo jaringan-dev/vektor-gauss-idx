@@ -67,7 +67,8 @@ bisa diaudit**.
 - **Weighted (bobot > 0):** tag yang sudah membuktikan edge forward. Baru boleh memicu
   alert aksi.
 - **Promosi:** forward n≥50, ≥2 bulan, edge vs universe equal-weight searah in-sample,
-  lolos biaya ~150–190 bp. **Demosi:** edge forward meluruh → turun lagi ke probation.
+  lolos biaya ~150–190 bp. *(5 Des 2026: sampel minimum diganti ≥300 sinyal pada ≥60 hari bersinyal, sama dengan
+  `FORWARD-REGISTER.md` §5; `src/vg/web/status.py`.)* **Demosi:** edge forward meluruh → turun lagi ke probation.
 - Belum ada kode 'weighted' (`engine.py:525` menulis `'probation'` hardcoded). Promosi =
   tambahan kecil saat data membenarkan.
 

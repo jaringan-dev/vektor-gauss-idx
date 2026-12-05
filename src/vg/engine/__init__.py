@@ -1506,6 +1506,8 @@ def eval_tags(since: date | None = None) -> list[dict]:
             f"""
             SELECT s.tag,
                    count(*)                                        AS n,
+                   -- sessions with at least one matured signal: FORWARD-REGISTER.md §5 asks for >= 60 of them (web/status.py)
+                   count(DISTINCT s.session_date)                  AS n_days,
                    min(s.session_date)                             AS first_date,
                    max(s.session_date)                             AS last_date,
                    avg(s.ret2_h5)                                  AS avg_h5,

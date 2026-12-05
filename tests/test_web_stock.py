@@ -359,7 +359,10 @@ def _pattern_raw():
 
 
 def _fwd_row(code="probation"):
-    status = type("S", (), {"code": code, "label": code.upper()})()
+    from vg.web import status as gate
+
+    # the real verdict object for a sample below the minimum, so the page shows the label the gate really gives
+    status = gate.classify({"n": 0}) if code == "probation" else type("S", (), {"code": code, "label": code.upper()})()
     cell = lambda t, c="": {"t": t, "c": c}  # noqa: E731
     return {"tag": "BROKER2-ASING-AKUM", "n": 1105, "span_days": 59, "edge_h1": cell("-0.07%", "neg"), "edge_h5": cell("+0.15%", "pos"),
             "edge_h10": cell("-0.24%", "neg"), "hit": "34%", "univ_hit": "31%", "n_liquid": 887, "edge_h5_liquid": cell("+0.79%", "pos"),
@@ -391,11 +394,13 @@ def test_pattern_page_states_the_verdict_the_rule_and_the_evidence(client, monke
     r = client.get("/pattern/broker2-asing-akum")
     assert r.status_code == 200
     for needle in ("What does this pattern say?", "The exact rule", "Lower bound of foreign broker net buying", "Track record",
-                   "Forward test since 2026-09-04", "PROBATION", "Month by month", "small n", "Flagged on the latest session",
+                   "Forward test since 2026-09-04", "Inconclusive", "Month by month", "small n", "Flagged on the latest session",
                    "77 stocks flagged", 'href="/stock/BBCA"', "How often it fires", "Related patterns", "Not investment advice"):
         assert needle in r.text, needle
     assert "BROKER2-ASING-AKUM" in r.text and "It is not a trade instruction" in r.text
-    assert r.text.count(">PROBATION<") == 2 and "context only" in r.text     # the full history never gets a verdict
+    assert r.text.count(">Inconclusive<") == 2 and "context only" in r.text
+    # the screen is told apart from the register's verdict, with the date counted from the exchange calendar (home.forward_status)
+    assert "This Pass/Fail is a screen" in r.text and "(at the earliest 15 Feb 2027)" in r.text     # the full history never gets a verdict
 
 
 def test_unknown_pattern_is_404(client):

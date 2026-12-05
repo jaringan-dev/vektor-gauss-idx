@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from .status import MIN_SIGNAL_DAYS, MIN_SIGNALS
+
 
 @dataclass(frozen=True)
 class Term:
@@ -143,8 +145,11 @@ _T = [
          "looking at that data, so it is context only and never used to judge a pass.", "report"),
     Term("n", "Number of occurrences (n)", "How many times the pattern has appeared. The fewer, the more likely the result is luck.", "report",
          caveat="Occurrences on the same day are related, so the number of truly independent observations is smaller than n."),
-    Term("span", "Time span", "Calendar days between the pattern's first and last occurrence. A pattern needs at least 60 days so it is not "
-         "tested in only one market mood.", "report"),
+    Term("signal_days", "Signal days", "How many different sessions the pattern appeared on. Signals on the same day move together, so a "
+         f"pattern needs at least {MIN_SIGNAL_DAYS} of them (and {MIN_SIGNALS} signals) before it is judged.", "report",
+         how="FORWARD-REGISTER.md §5: below either minimum the result is Inconclusive."),
+    Term("span", "Time span", "Calendar days between the pattern's first and last occurrence. Context only: the minimum that counts is "
+         "signal days.", "report"),
     Term("edge", "Edge", "The average result of stocks that triggered the pattern minus the average result of all stocks on the same days. "
          "Positive means the pattern did better than the average stock.", "report",
          caveat="Not yet reduced by trading costs; see 'edge after costs'."),
@@ -168,10 +173,14 @@ _T = [
          "report", caveat="The yardstick differs from the all-stock 5-day edge, so the two columns cannot be compared directly."),
     Term("edge_after_cost", "Edge after costs", "5-day edge minus the round-trip trading cost of about 1.7% (commission, tax, bid-ask spread). "
          "A pattern only passes if this stays positive.", "report"),
-    Term("status_pass", "Pass", "Enough data (n ≥ 50 and span ≥ 60 days) and a positive edge after costs. No pattern has reached this yet.", "report"),
+    Term("status_pass", "Pass", f"Enough data (n ≥ {MIN_SIGNALS} on at least {MIN_SIGNAL_DAYS} signal days) and a positive edge after costs. No pattern has reached this yet.", "report",
+         caveat="A screen on this site, not the forward register's verdict: the register uses a matched benchmark, a block bootstrap and a "
+                "correction for testing 17 patterns, and is worked out once at the first forward evaluation."),
     Term("status_fail", "Fail", "Enough data to judge, but the edge after costs is not positive. Shown just as prominently as a pass.", "report"),
-    Term("status_probation", "Probation", "Not enough data yet to call it a pass or a fail. Neutral; not a proven signal.", "report"),
-    Term("small_n", "Small n", "Fewer than 50 occurrences, too few to judge. A good-looking number from a sample this small is easy luck, "
+    Term("status_probation", "Inconclusive", f"Fewer than {MIN_SIGNALS} signals or fewer than {MIN_SIGNAL_DAYS} signal days, so neither a pass "
+         "nor a fail is given. Neutral; not a proven signal.", "report", how="FORWARD-REGISTER.md §5 and §6 use the same word for a sample "
+         "below the minimum."),
+    Term("small_n", "Small n", f"Fewer than {MIN_SIGNALS} occurrences, too few to judge. A good-looking number from a sample this small is easy luck, "
          "so these patterns are sorted to the bottom.", "report"),
     Term("cost", "Trading cost", "Buy and sell commission, tax and the bid-ask spread. About 1.7% round trip is assumed when judging patterns.", "report"),
     # ---- data health ----------------------------------------------------------------------------------------------

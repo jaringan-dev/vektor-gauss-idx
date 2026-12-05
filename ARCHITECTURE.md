@@ -242,7 +242,7 @@ Aset front-end (15 Nov 2026): CSS, JS, dan font tidak lagi inline di template. `
 | Business groups | `/groups` | `groups.py` (daftar grup DIKURASI MANUAL di kode, 8 grup, dibaca dari peta konglomerat Sectors.app 2026-11-12 — bukan data resmi, bukan hasil hitung); `price_bars`, `tickers` |
 | Indices | `/indices` | `indices.py`; `index_bars` (1d/1w/1m/YTD dihitung dari close sendiri; indeks yang berhenti dipisah; konstituen indeks TIDAK ada di data) |
 | Exchange calendar | `/calendar` | `tradingcal.py` (holiday dates from `tradeflow.NON_TRADING_DAYS`, sessions from `trading_calendar`) |
-| Track record | `/track-record`, `/eval` | `edge.py`, `status.py`; `signal_log` |
+| Track record | `/track-record`, `/eval` | `edge.py`, `web/status.py` (sampel minimum = `FORWARD-REGISTER.md` §5: ≥300 sinyal, ≥60 hari bersinyal; `engine.eval_tags` `n_days`); `signal_log` |
 | Stop dan target | `/risk-test` (`?scope=all\|liquid&r=1\|2\|3`) | `risk_eval.py`, `web/riskview.py` (panel alasan keluar + MAE/MFE, bar ambigu, harga dibiarkan tanpa exit, signifikansi vs pasar; label status **Exploratory**; snapshot lama tanpa blok baru tetap tampil dan diberi petunjuk `vg risk-eval --save`) |
 | Apakah edge nyata | `/research` | `research.py` |
 | Halaman pola | `/pattern/{tag}` | `pattern.py` |

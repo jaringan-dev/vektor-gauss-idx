@@ -321,6 +321,7 @@ def _view_rows(since) -> list[dict]:
                                           uid=f"trend-{'f' if since else 'a'}-{r['tag']}"),
                 "n": r["n"],
                 "small_n": gate.is_small_n(r["n"]),
+                "n_days": r.get("n_days") or 0,
                 "n_liquid": r.get("n_liquid") or 0,
                 "span_days": gate.span_days(r.get("first_date"), r.get("last_date")),
                 "first_date": r.get("first_date"),
@@ -339,6 +340,11 @@ def _view_rows(since) -> list[dict]:
             }
         )
     return gate.order_rows(rows)
+
+
+def _first_eval_t() -> str:
+    """Earliest first forward evaluation (FORWARD-REGISTER.md §5), counted the same way as the home page's Forward test panel."""
+    return homemod.forward_status(date.today())["earliest_t"]
 
 
 def _track_summary() -> dict | None:
@@ -586,7 +592,8 @@ def forward_tracker(fresh: bool = False, scope: str = "all") -> HTMLResponse:
         "forward_since": CONFIG.forward_since,
         "cost_bp": round(gate.ROUND_TRIP_COST * 10000),
         "min_n": gate.MIN_SIGNALS,
-        "min_span": gate.MIN_SPAN_DAYS,
+        "min_days": gate.MIN_SIGNAL_DAYS,
+        "first_eval_t": _first_eval_t(),
         "error": None,
         "insample": [],
         "forward": [],
@@ -1266,7 +1273,7 @@ def guide() -> HTMLResponse:
                 for k, title in glossary.TAG_FAMILIES.items()]
     return _render("guide.html", {"active_page": "guide", "groups": groups, "families": families,
                                   "cost_bp": round(gate.ROUND_TRIP_COST * 10000), "min_n": gate.MIN_SIGNALS,
-                                  "min_span": gate.MIN_SPAN_DAYS})
+                                  "min_days": gate.MIN_SIGNAL_DAYS})
 
 
 def _ticker_exists(ticker: str) -> bool:
@@ -1334,7 +1341,8 @@ def _rule_all_targets(code: str) -> dict | None:
 def pattern_detail(tag: str, fresh: bool = False) -> HTMLResponse:
     code = tag.strip().upper()
     ctx: dict = {"active_page": "tracker", "code": code, "error": None, "not_found": False, "v": None,
-                 "min_n": gate.MIN_SIGNALS, "min_span": gate.MIN_SPAN_DAYS, "cost_bp": round(gate.ROUND_TRIP_COST * 10000),
+                 "min_n": gate.MIN_SIGNALS, "min_days": gate.MIN_SIGNAL_DAYS, "cost_bp": round(gate.ROUND_TRIP_COST * 10000),
+                 "first_eval_t": _first_eval_t(),
                  "forward_since": CONFIG.forward_since}
     if code not in glossary.TAGS:
         ctx["not_found"] = True

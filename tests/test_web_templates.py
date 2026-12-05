@@ -59,7 +59,7 @@ def _it(key, label, text, level, symbol, word):
 OK_STRIP = _strip(_it("eod", "EOD", "30 Oct 2026", "ok", "✓", "normal"))
 
 PAGES = {
-    "tracker": ("forward_test.html", dict(forward_since=None, cost_bp=170, min_n=50, min_span=60,
+    "tracker": ("forward_test.html", dict(forward_since=None, cost_bp=170, min_n=50, min_days=60,
                                           insample=[], forward=[], computed_at=None, cache_hit=False)),
     "screener": ("screener.html", dict(session_date=None, rows=[])),
     "ranking": ("ranking.html", dict(session_date=None, h="5d", panels=[])),
@@ -305,7 +305,7 @@ def test_screener_quadrant_shows_text_next_to_emoji():
 # ---- E2: small-n label + computed-at note ------------------------------------------------
 
 def _tag_row(tag, n, small):
-    return {"tag": tag, "n": n, "small_n": small, "n_liquid": n // 2, "span_days": 30,
+    return {"tag": tag, "n": n, "small_n": small, "n_liquid": n // 2, "span_days": 30, "n_days": 27,
             "first_date": date(2026, 9, 4), "last_date": date(2026, 10, 15),
             "edge_h1": _cell(), "edge_h5": _cell(), "edge_h10": _cell(), "edge_h5_liquid": _cell(),
             "hit": "50%", "univ_hit": "45%",
@@ -315,7 +315,7 @@ def _tag_row(tag, n, small):
 
 def _tracker(**over):
     ctx = dict(active_page="tracker", forward_since=date(2026, 9, 4), cost_bp=170, min_n=50,
-               min_span=60, error=None, insample=[], computed_at="31 Oct 2026 21:40:00",
+               min_days=60, error=None, insample=[], computed_at="31 Oct 2026 21:40:00",
                cache_hit=False,
                forward=[_tag_row("BROKER-ASING-AKUM", 1320, False), _tag_row("FLOAT-ASING-PADAT", 34, True)])
     ctx.update(over)
@@ -334,6 +334,11 @@ def test_small_n_tag_is_labelled_and_large_n_is_not():
 def test_tracker_states_the_rule_and_when_it_was_computed():
     out = _tracker()
     assert "n &lt; 50" in out and "always sorted" in out       # the rule is explained on the page
+    assert "50 occurrences on at least 60 different days" in out  # the bar counts signal days (FORWARD-REGISTER.md §5)
+    assert "This Pass/Fail is a screen, not the final verdict." in out and "FORWARD-REGISTER.md" in out
+    assert "at the earliest 15 Feb 2027" in _tracker(first_eval_t="15 Feb 2027")
+    seg = next(r for r in out.split("<tr>") if "/pattern/BROKER-ASING-AKUM" in r)
+    assert '<td data-label="Signal days">27</td>' in seg and 'data-term="signal_days"' in out
     assert "Calculated 31 Oct 2026 21:40:00" in out
 
 

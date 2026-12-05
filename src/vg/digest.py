@@ -401,7 +401,7 @@ def build_weekly_eval() -> str:
     parts.append(
         "<i>Semua angka tabel BRUTO (sebelum biaya): edgeH5 = return 5 hari tag minus rata-rata universe hari yang sama. "
         "hit/uHit = % positif tag vs universe. nLiq/edgeH5L = idem untuk saham "
-        "&gt;Rp5B/hari. 'Lulus' ke lapis berbobot butuh n≥50, ≥2 bulan, edge jelas "
+        "&gt;Rp5B/hari. 'Lulus' ke lapis berbobot butuh n≥300 sinyal pada ≥60 hari bersinyal (FORWARD-REGISTER §5), edge jelas "
         "SETELAH biaya (~150-190bp).</i>"
     )
 

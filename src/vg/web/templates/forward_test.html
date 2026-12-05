@@ -6,7 +6,7 @@
   <table class="sticky cards" data-keep="6" aria-label="{{ 'Forward-test results by pattern' if show_status else 'Full-history results by pattern' }}">
     <thead>
       <tr>
-        {{ th('pattern', 'pattern', true) }}{{ th('n', 'n') }}{{ th('span', 'span') }}
+        {{ th('pattern', 'pattern', true) }}{{ th('n', 'n') }}{{ th('signal_days', 'days') }}{{ th('span', 'span') }}
         {{ th('edge_h1', 'edge 1d') }}{{ th('edge_h5', 'edge 5d') }}{{ th('edge_trend', '5d trend') }}{{ th('edge_h10', 'edge 10d') }}
         {{ th('hit', 'hit rate') }}{{ th('uhit', 'market hit rate') }}
         {{ th('n_liquid', 'n liquid') }}{{ th('edge_h5_liquid', 'edge 5d (liquid)') }}
@@ -20,6 +20,7 @@
       <tr>
         <td class="key" style="text-align:left">{{ tag_chip(r.tag) }}{% if r.small_n %}<a class="badge warn t" href="/guide#small_n" data-term="small_n" title="Sample too small to judge">small n</a>{% endif %}</td>
         <td data-label="Signals (n)">{{ r.n }}</td>
+        <td data-label="Signal days">{{ r.n_days }}</td>
         <td data-label="Span">{{ r.span_days }}d</td>
         <td class="{{ r.edge_h1.c }}" data-label="Edge 1d">{{ r.edge_h1.t }}</td>
         <td class="{{ r.edge_h5.c }}" data-label="Edge 5d">{{ r.edge_h5.t }}</td>
@@ -51,8 +52,13 @@
   {% else %}
     <div class="answer"><span class="q">The honest answer</span>
       Each pattern below is a rule that flags stocks from transaction data. A pattern only counts as <b>proven</b> when it has at least
-      {{ min_n }} occurrences over at least {{ min_span }} days <i>and</i> its edge is still positive after about {{ cost_bp }} bp of trading costs.
+      {{ min_n }} occurrences on at least {{ min_days }} different days <i>and</i> its edge is still positive after about {{ cost_bp }} bp of trading costs.
       {% if n_passed %}Right now <b>{{ n_passed }} pattern{{ 's' if n_passed != 1 else '' }} {{ 'has' if n_passed == 1 else 'have' }} passed</b>.{% else %}Right now <b>no pattern has passed</b>.{% endif %} Failures are shown as prominently as passes, because that is the point of this page.
+      Below the minimum a pattern is <b>Inconclusive</b>.
+      <br><br><b>This Pass/Fail is a screen, not the final verdict.</b> It compares a pattern's average 5-day result with all stocks and
+      subtracts costs. The verdict that counts is the pre-registered one in <code>FORWARD-REGISTER.md</code>: a matched comparison group in
+      liquid stocks, a confidence range built day by day, and a correction for testing 17 patterns at once. It is worked out once, at the first
+      forward evaluation{% if first_eval_t %}, at the earliest {{ first_eval_t }}{% endif %}. A pattern can pass this screen and still fail there.
       Not sure what a column means? Click any dotted word.
       <br><br><b>Corrected on 7 Nov 2026.</b> Returns are now measured as a holder could have earned them: bought at the average price of the
       day <i>after</i> the signal (the signal only exists after the close), and adjusted for splits, bonus shares, rights issues and cash
