@@ -403,6 +403,14 @@ def home(q: str = "", view: str = "", liquid: str = "0", wl: str = "0", sort: st
         ctx["tape"] = moversmod.tape(mraw)
     except Exception as exc:  # noqa: BLE001
         ctx["tape_error"] = type(exc).__name__
+    # Sector rotation, short list (rotation.mini): its own try and its own cache key with the data version, so a new EOD shows at once
+    # (the /rotation page keys its cache without a version; sharing its key would make the two pages throw each other's entry away).
+    ctx["rot"], ctx["rot_error"] = None, None
+    try:
+        rraw, _w, _h = _ROTATION_CACHE.get_or_compute(("rotation-home",), lambda: rotmod.load(""), version=dv)
+        ctx["rot"] = rotmod.mini(rraw)
+    except Exception as exc:  # noqa: BLE001
+        ctx["rot_error"] = type(exc).__name__
     return _render("home.html", ctx)
 
 

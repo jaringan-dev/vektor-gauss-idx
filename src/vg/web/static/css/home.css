@@ -17,7 +17,7 @@
 .market-sum ul.ms-cells { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
 @media (max-width:1100px) { .market-sum ul.ms-cells { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:760px) { .market-sum ul.ms-cells { grid-template-columns:minmax(0,1fr); } }
-.panel > ul.ms-cells, .panel > ul.tool-grid { max-width:none; }   /* grids, not text: exempt from the 72ch reading width */
+.panel > ul.ms-cells, .panel > ul.fwd-clocks { max-width:none; }   /* grids, not text: exempt from the 72ch reading width */
 .ms-cells li { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--prob-bg); }
 .ms-l { flex-basis:100%; font-size:11px; color:var(--muted); }
 .ms-cells b { font:700 17px var(--font-head); font-variant-numeric:tabular-nums; }
@@ -27,12 +27,26 @@
 .ms-bar { flex-basis:100%; display:flex; height:6px; border-radius:999px; overflow:hidden; background:var(--border); }
 .ms-bar i { display:block; height:100%; }
 .ms-bar .up { background:var(--pos); } .ms-bar .down { background:var(--neg); } .ms-bar .flat { background:var(--muted); opacity:.5; }
-.tools .note { margin:2px 0 10px; }
-.tool-grid { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; }
-.tool-grid a { display:block; height:100%; padding:10px 12px; border:1px solid var(--border); border-radius:var(--r-sm); background:var(--prob-bg);
-               color:var(--fg); text-decoration:none; }
-.tool-grid a:hover { border-color:var(--accent); }
-.tg-h { display:block; font-weight:600; } .tg-d { display:block; margin-top:2px; font-size:12px; color:var(--muted); line-height:1.45; }
+/* Sector rotation, short list: two columns of three; quadrant words in the chart's colours (charts.ROT_COLOR), the word itself always printed. */
+.rot-cols { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 24px; }
+@media (max-width:760px) { .rot-cols { grid-template-columns:minmax(0,1fr); } }
+.rot-mini h3 { margin:4px 0 4px; font-size:13px; }
+.rot-list { list-style:none; margin:0; padding:0; max-width:none; }
+.rot-list > li { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; margin-top:0; padding:5px 0; border-top:1px solid var(--border); }
+.rot-list > li:first-child { border-top:0; }
+.rot-list a { font-weight:600; min-height:24px; display:inline-flex; align-items:center; }
+.rot-q { font-size:12px; font-weight:600; }
+.rot-q.q-outperform { color:var(--pos); } .rot-q.q-weakening { color:var(--warn-fg); } .rot-q.q-underperform { color:var(--neg); } .rot-q.q-improving { color:var(--link); }
+.rot-n { margin-left:auto; font-size:12px; font-variant-numeric:tabular-nums; color:var(--muted); }
+/* Forward test status: one line per clock with a thin progress bar (accent, not green: green means a pattern passed, and none has). */
+.fwd-clocks { list-style:none; margin:0; padding:0; max-width:none; display:grid; gap:6px; }
+.fwd-clocks { grid-template-columns:max-content minmax(90px,180px) minmax(0,1fr); align-items:center; gap:6px 14px; }
+.fwd-clocks > li { display:grid; grid-column:1 / -1; grid-template-columns:subgrid; align-items:center; margin-top:0; font-size:13px; }   /* every clock's three parts line up */
+@media (max-width:760px) { .fwd-clocks { grid-template-columns:minmax(0,1fr); gap:10px; } .fwd-clocks > li { gap:3px; } }
+.fwd-l { color:var(--muted); }
+.fwd-bar { display:block; height:6px; border-radius:999px; overflow:hidden; background:var(--border); }
+.fwd-bar i { display:block; height:100%; background:var(--accent); }
+.fwd .note:last-child { margin:10px 0 0; }
 .qtag { font-size:11px; color:var(--muted); text-decoration:none; border-bottom:1px dotted var(--border); white-space:nowrap; }
 .qtag:hover { color:var(--fg); }
 .qtag.none { border-bottom:0; }
@@ -128,7 +142,7 @@
 .hero-pop a.tk, .ms-head .badge { display:inline-flex; align-items:center; min-height:24px; line-height:1; }
 .ms-head .badge { padding:0 8px; }
 /* Grid cards are not list lines: the 4-px gap the global `.panel li + li` adds to text lists pushed every card but the first down. */
-.market-sum ul.ms-cells > li, .tool-grid > li { margin-top:0; }
+.market-sum ul.ms-cells > li { margin-top:0; }
 
 /* "Coming up" (upcoming.py): day cards, dividends by size, fresh announcements */
 .upcoming { padding:12px 14px; margin-bottom:14px; }

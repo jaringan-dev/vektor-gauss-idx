@@ -71,6 +71,29 @@
     {% elif tape_error %}
     <p class="note">Top movers could not be loaded ({{ tape_error }}); see <a href="/movers">Top movers</a>.</p>
     {% endif %}
+    {#- Sector rotation, short list (rotation.mini, 5 Dec 2026): the same daily RS-Ratio as /rotation's default view. Descriptive, not tested as a signal. -#}
+    {% if rot %}
+    <section class="panel rot-mini" aria-label="Sector rotation against the Jakarta Composite">
+      <div class="ms-head"><span class="eyebrow">Sector rotation</span>
+        <span class="note">against the Jakarta Composite · daily, last bar {{ rot.last_bar }} · <a href="/rotation">Chart and all sectors</a></span></div>
+      <div class="rot-cols">
+        {% for key, title in (('strong', 'Strongest relative strength'), ('weak', 'Weakest relative strength')) %}
+        <div>
+          <h3>{{ title }}</h3>
+          <ol class="rot-list" aria-label="{{ title }}">{% for s in rot[key] %}
+            <li><a href="{{ s.href }}">{{ s.label }}</a>
+              <span class="rot-q q-{{ s.quad|lower }}" title="{{ s.quad_word }}">{{ s.quad }}</span>
+              <span class="rot-n" title="RS-Ratio (100 = in line with its own recent strength against the Composite); change over the last {{ rot.tail }} sessions">{{ s.x_t }} <span class="{{ s.d_x_c }}">{{ s.d_x_t }}</span></span></li>{% endfor %}
+          </ol>
+        </div>
+        {% endfor %}
+      </div>
+      <p class="note">Ranked by RS-Ratio, the horizontal axis of the <a href="/rotation">rotation chart</a>: above 100, a sector is stronger against the Composite than its own recent norm.
+        {{ rot.n_shown }} sectors with enough history{% if rot.dropped %}; not enough history: {{ rot.dropped|join(', ') }}{% endif %}. It describes the past; it has not been tested as a signal.</p>
+    </section>
+    {% elif rot_error %}
+    <p class="note">Sector rotation could not be loaded ({{ rot_error }}); see <a href="/rotation">Sector rotation</a>.</p>
+    {% endif %}
     {#- Coming up (upcoming.py): ex-dates and payments from the KSEI schedule, announcements from the IDX feed. A description of dates, not a signal. -#}
     {% if up and up.any %}
     <section class="panel upcoming" id="coming-up" aria-labelledby="up-h">
@@ -128,6 +151,21 @@
     {%- endmacro %}
 
     {% if v.notice %}<div class="answer notice" role="status"><span class="q">Scores for this session</span>{{ v.notice }}</div>{% endif %}
+
+    {#- Forward test status (home.forward_status, 5 Dec 2026): why no box below is green. Sessions counted on the exchange calendar. -#}
+    {% if v.forward %}
+    <section class="panel fwd" aria-label="Forward test status">
+      <div class="ms-head"><span class="eyebrow">Forward test</span><span class="badge probation">Observation mode</span>
+        <span class="note"><a href="/track-record">Track record</a></span></div>
+      <ul class="fwd-clocks">{% for c in v.forward.clocks %}
+        <li><span class="fwd-l">{{ c.label }}{% if loop.first %}, clock from {{ c.since_t }}{% else %}, clock restarted{% endif %}</span>
+          <span class="fwd-bar" role="img" aria-label="{{ c.done }} of {{ c.need }} sessions"><i style="width:{{ c.pct }}%"></i></span>
+          <span><b>{{ c.done }}</b> of {{ c.need }} sessions · first evaluation {{ 'about' if c.rough else 'at the earliest' }} {{ c.earliest_t }}</span></li>{% endfor %}
+      </ul>
+      <p class="note">The first evaluation needs {{ v.forward.clocks[0].need }} exchange sessions after the clock starts, plus 5 so the last signal's 5-session return is known.
+        Until then no pattern has passed the forward test, so none of the boxes below is green; a pattern with too few signals by then is reported as Inconclusive.</p>
+    </section>
+    {% endif %}
 
     {#- The 3-second scan. Neutral/accent colours on purpose: green is for patterns that passed the forward test, and none has. -#}
     {#- Eight short boxes, top 5 each. "see all" opens the box's full list in the table below and jumps to it (#stocks). -#}
@@ -234,14 +272,7 @@
       <p class="wide-note">{{ v.tested_note }}</p>
     </section>
 
-    {#- Every screen of the site as a card (the sidebar's items with one line each), as on chartloom.com/c. -#}
-    <section class="panel tools" aria-label="Explore tools">
-      <span class="eyebrow">Explore tools</span>
-      <p class="note">Every part of Vektor Gauss, one click away.</p>
-      <ul class="tool-grid">{% for g in nav_groups|default([]) %}{% for it in g["items"] if it.key != 'home' %}
-        <li><a href="{{ it.href }}"><span class="tg-h"><span aria-hidden="true">{{ it.icon }}</span> {{ it.label }}</span><span class="tg-d">{{ it.desc }}</span></a></li>{% endfor %}{% endfor %}
-      </ul>
-    </section>
+    {#- The "Explore tools" card grid was taken off on 5 Dec 2026 (owner's request): it repeated the sidebar, which every page has. -#}
 
     <div class="panel home-panel" id="stocks">
       <h2>Stocks — session {{ session_date }}</h2>

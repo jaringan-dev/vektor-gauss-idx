@@ -164,6 +164,27 @@ def test_items_without_enough_history_are_listed_not_drawn():
     assert v["dropped"] == ["Healthcare"] and v["n_shown"] == 3
 
 
+def test_mini_lists_both_ends_by_rs_ratio_with_the_same_numbers_as_the_page():
+    raw = _raw_sectors()
+    raw["series"].update({"Kesehatan": _line(_days(80), lambda i: 1000.0 * math.exp(0.0003 * i * i)),
+                          "Infrastruktur": _line(_days(80), lambda i: 1000.0 * math.exp(-0.0003 * i * i)),
+                          "Perindustrian": _line(_days(80), lambda i: 1000.0 + (i % 3))})
+    m = rotation.mini(raw)
+    page = {i["label"]: i for i in rotation.build_view(raw, rotation.clean({}))["items"]}
+    xs = sorted(page, key=lambda k: -page[k]["x"])
+    assert [s["label"] for s in m["strong"]] == xs[:3] and [s["label"] for s in m["weak"]] == xs[::-1][:3]
+    assert m["strong"][0]["label"] == "Energy" and m["weak"][0]["label"] == "Financials"
+    e = m["strong"][0]
+    assert e["x_t"] == f"{page['Energy']['x']:.1f}" and e["quad"] == page["Energy"]["quad"] and e["quad_word"] == rotation.QUADRANT_WORDS[e["quad"]]
+    assert e["href"] == "/rotation?sector=Energy" and m["n_shown"] == 6 and m["last_bar"] == LATEST and m["dropped"] == []
+    assert rotation.clean({"sector": "Energy"})["sector"] == "Energi"                                 # the link opens that sector's screen
+
+
+def test_mini_is_none_when_too_few_sectors_have_history():
+    assert rotation.mini(_raw_sectors()) is None                                                    # 3 sectors < 2 x 3
+    assert rotation.mini({"latest": None, "bench": [], "series": {}, "avg_value": {}}) is None
+
+
 def test_empty_data_builds_without_a_chart():
     v = rotation.build_view({"latest": LATEST, "bench": [], "series": {}, "avg_value": {}}, rotation.clean({"sector": "Energi"}))
     assert v["chart"] is None and v["rows"] == [] and v["n_shown"] == 0

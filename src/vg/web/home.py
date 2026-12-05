@@ -16,10 +16,11 @@ No new methodology: every number already exists in `signal_components` / `signal
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from urllib.parse import urlencode
 
+from .. import ruleset, tradeflow
 from ..engine import FREEZE_SINCE, is_wash
 from . import (
     bpi_window,
@@ -215,6 +216,58 @@ def sample_state(session_date: date) -> dict:
             "text": f"Sessions before {FREEZE_SINCE.isoformat()} are the history the rules were built on: results there flatter a pattern."}
 
 
+# FORWARD-REGISTER.md §5: the first forward evaluation needs 60 exchange sessions from the clock start, plus 5 more so the 5-session
+# return of the last signal is settled. The register wrote "about 12 Feb 2027" before the 2027 exchange calendar was in the repo;
+# with `tradeflow.NON_TRADING_DAYS` the date is counted, not guessed.
+FORWARD_MIN_SESSIONS = 60
+FORWARD_SETTLE_SESSIONS = 5
+
+
+def nth_session(start: date, n: int, is_open=tradeflow.is_trading_day) -> date:
+    """The n-th exchange session on or after `start` (n >= 1)."""
+    d, seen = start, 0
+    while True:
+        if is_open(d):
+            seen += 1
+            if seen == n:
+                return d
+        d += timedelta(days=1)
+
+
+def sessions_between(start: date, end: date, is_open=tradeflow.is_trading_day) -> int:
+    """Exchange sessions from `start` to `end`, both included (0 when `end` is before `start`)."""
+    n, d = 0, start
+    while d <= end:
+        n += is_open(d)
+        d += timedelta(days=1)
+    return n
+
+
+def _clock(label: str, since: date, session_date: date, is_open) -> dict:
+    done = min(sessions_between(since, session_date, is_open), FORWARD_MIN_SESSIONS)
+    earliest = nth_session(since, FORWARD_MIN_SESSIONS + FORWARD_SETTLE_SESSIONS, is_open)
+    return {"label": label, "since": since, "since_t": f"{since.day} {since:%b %Y}", "done": done, "need": FORWARD_MIN_SESSIONS,
+            "pct": round(100 * done / FORWARD_MIN_SESSIONS), "earliest": earliest, "earliest_t": f"{earliest.day} {earliest:%b %Y}",
+            # a year without the exchange's holiday list is counted as weekdays only: say so instead of printing a firm date
+            "rough": not {since.year, earliest.year} <= tradeflow.CALENDAR_YEARS}
+
+
+def forward_status(session_date: date, *, since: date = FREEZE_SINCE, restarts=ruleset.FORWARD_RESTARTS,
+                   is_open=tradeflow.is_trading_day) -> dict:
+    """Where the forward test stands on `session_date`: one clock from engine.FREEZE_SINCE, and one per in-place amendment in
+    ruleset.FORWARD_RESTARTS (those tags count only from that version, so their clock started later). Counted on the exchange calendar."""
+    clocks = [_clock("Patterns", since, session_date, is_open)]
+    for version, tags in restarts:
+        judged = [t for t in tags if t not in ruleset.VERDICT_RETIRED]   # a retired tag is judged nowhere: it has no clock to show
+        if not judged:
+            continue
+        start = date.fromisoformat(version[:10])                    # versions are "YYYY-MM-DD.n"
+        clocks.append(_clock(f"{len(judged)} patterns amended on {start.day} {start:%b %Y}", start, session_date, is_open))
+    if len(clocks) > 1:
+        clocks[0]["label"] = "Other patterns"
+    return {"clocks": clocks, "earliest_t": clocks[0]["earliest_t"]}
+
+
 def _row(r: dict, wl: set, held: set) -> dict:
     tags = glossary.split_tags(r.get("tags"))
     close, prev = r.get("close"), r.get("prev")
@@ -363,7 +416,7 @@ def build_view(raw: dict, watchlist=(), holdings=()) -> dict:
             market, cells, market_error = [], [], type(exc).__name__
     return {
         "session_date": raw["session_date"], "rows": rows, "n_rows": len(rows), "notice": notice,
-        "sample": sample_state(raw["session_date"]), "cost_order": f"Rp{friction.DEFAULT_ORDER_IDR / 1e6:,.0f} million",
+        "sample": sample_state(raw["session_date"]), "forward": forward_status(raw["session_date"]), "cost_order": f"Rp{friction.DEFAULT_ORDER_IDR / 1e6:,.0f} million",
         "n_fbound": sum(r["fb_certain"] for r in rows), "foreign_narrow": f"{FOREIGN_NARROW * 100:.0f}%",
         "clusters": cl, "tested_note": evidence.TESTED_NOTE,
         "market": market, "market_cells": cells, "market_error": market_error,

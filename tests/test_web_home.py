@@ -230,22 +230,100 @@ def test_the_market_summary_draws_the_longer_changes_the_bar_and_the_value_cell(
     assert "Traded value vs usual" in line and "<b>1.50x</b>" in line and "average of 20 sessions: Rp6.0 trillion" in line
 
 
-def test_the_hub_has_a_labelled_search_box_the_market_summary_and_every_tool(client):
+def test_the_hub_has_a_labelled_search_box_the_market_summary_and_no_tool_grid(client):
     from vg.web import app as webapp
     from vg.web.narrative import FORBIDDEN
     t = client.get("/?fresh=1").text
     hero = re.search(r'<section class="hero".*?</section>', t, re.DOTALL).group(0)
     assert 'action="/search"' in hero and '<label for="q-hero" class="sr-only">' in hero and 'id="q-hero" name="q"' in hero
     assert 'href="/stock/BBCA"' in hero                                           # the watchlist comes first under Popular
-    tools = re.search(r'<section class="panel tools".*?</section>', t, re.DOTALL).group(0)
-    items = [it for g in webapp._NAV for it in g["items"]]
-    for it in items:
+    for it in (it for g in webapp._NAV for it in g["items"]):
         assert it.get("desc"), it["key"]
         assert not any(w in it["desc"].lower() for w in FORBIDDEN), it["key"]
-        if it["key"] != "home":
-            assert f'href="{it["href"]}"' in tools and it["desc"] in tools, it["key"]
-    assert t.index('class="hero"') < t.index("market-sum") < t.index('class="clusters"') < t.index('class="panel tools"') < t.index('id="stocks"')
+    # "Explore tools" taken off 5 Dec 2026 (owner's request): it repeated the sidebar, which every page already has.
+    assert 'class="panel tools"' not in t and "Explore tools" not in t and "tool-grid" not in t
+    assert t.index('class="hero"') < t.index("market-sum") < t.index('class="clusters"') < t.index('id="stocks"')
     assert 'class="panel overlap"' not in t and "In several lists" not in t       # taken off 6 Dec 2026: tested, not supported
+
+
+def _weekdays(d):
+    return d.weekday() < 5
+
+
+def test_forward_status_counts_exchange_sessions_and_the_earliest_evaluation_date():
+    s = home.forward_status(date(2026, 11, 20), since=date(2026, 11, 9), restarts=(), is_open=_weekdays)
+    (c,) = s["clocks"]
+    assert c["label"] == "Patterns" and c["since_t"] == "9 Nov 2026" and c["done"] == 10 and c["need"] == 60 and c["pct"] == 17
+    assert c["earliest"] == home.nth_session(date(2026, 11, 9), 65, _weekdays) == date(2027, 2, 5)   # 13 weeks of weekdays
+    assert home.forward_status(date(2026, 11, 6), since=date(2026, 11, 9), restarts=(), is_open=_weekdays)["clocks"][0]["done"] == 0
+    full = home.forward_status(date(2027, 6, 1), since=date(2026, 11, 9), restarts=(), is_open=_weekdays)["clocks"][0]
+    assert full["done"] == 60 and full["pct"] == 100                                 # capped at the sample the evaluation needs
+
+
+def test_forward_status_on_the_real_calendar_skips_exchange_holidays():
+    # 9 Nov - 4 Dec 2026: four full weeks = 20 sessions; 65 sessions end on 15 Feb 2027 once the closed days of
+    # 24, 25, 31 Dec 2026 and 1, 5 Jan and 5 Feb 2027 (tradeflow.NON_TRADING_DAYS) are skipped.
+    s = home.forward_status(date(2026, 12, 4))
+    main, amended = s["clocks"]
+    assert main["label"] == "Other patterns" and main["since"] == date(2026, 11, 9) and main["done"] == 20
+    assert main["earliest"] == date(2027, 2, 15) and not main["rough"]
+    assert amended["label"] == "15 patterns amended on 21 Nov 2026"                  # 17 restarted, minus the 2 retired KSEI-* tags
+    assert amended["done"] == 10 and amended["earliest"] == date(2027, 3, 1)
+
+
+def test_forward_status_says_about_when_the_year_has_no_holiday_list():
+    c = home.forward_status(date(2028, 11, 20), since=date(2028, 11, 6), restarts=(), is_open=_weekdays)["clocks"][0]
+    assert c["rough"] is True
+
+
+def test_forward_status_leaves_out_an_amendment_of_retired_tags_only():
+    s = home.forward_status(date(2026, 12, 4), restarts=(("2026-11-21.1", ("KSEI-KONFIRM",)),), is_open=_weekdays)
+    assert [c["label"] for c in s["clocks"]] == ["Patterns"]
+
+
+def _rotation_raw(n_sectors=7, n=80):
+    """Sectors whose relative line bends up (k > 0) or down (k < 0) against a flat Composite: the RS-Ratio orders them by k."""
+    import math
+    days = []
+    d = SD
+    while len(days) < n:
+        if d.weekday() < 5:
+            days.append(d)
+        d -= timedelta(days=1)
+    days.sort()
+    names = list(webapp.rotmod.SECTOR_INDEX)[:n_sectors]
+    ks = [0.0006 * (i - n_sectors // 2) for i in range(n_sectors)]      # Energi bends down the most, the last name up the most
+    series = {nm: [(dd, 1000.0 * math.exp(k * i * i)) for i, dd in enumerate(days)] for nm, k in zip(names, ks, strict=True)}
+    return {"latest": SD, "bench": [(dd, 7000.0) for dd in days], "series": series, "avg_value": {}}
+
+
+def test_the_forward_status_sits_above_the_boxes_and_links_the_track_record(client):
+    t = client.get("/?fresh=1").text
+    fwd = re.search(r'<section class="panel fwd".*?</section>', t, re.DOTALL).group(0)
+    assert "Observation mode" in fwd and 'href="/track-record"' in fwd and "of 60 sessions" in fwd
+    assert "clock from 9 Nov 2026" in fwd and "patterns amended on 21 Nov 2026" in fwd
+    assert 'role="img" aria-label="0 of 60 sessions"' in fwd                       # SD = 5 Nov 2026 is before the clock started
+    assert "none of the boxes below is green" in fwd
+    assert t.index('class="panel fwd"') < t.index('class="clusters"')
+
+
+def test_the_sector_rotation_short_list_shows_both_ends_and_links_each_sector(client, monkeypatch):
+    monkeypatch.setattr(webapp.rotmod, "load", lambda sector: _rotation_raw())
+    t = client.get("/?fresh=1").text
+    rot = re.search(r'<section class="panel rot-mini".*?</section>', t, re.DOTALL).group(0)
+    strong, weak = re.findall(r'<ol class="rot-list".*?</ol>', rot, re.DOTALL)
+    names = [webapp.rotmod.sector_label(nm) for nm in list(webapp.rotmod.SECTOR_INDEX)[:7]]
+    assert re.findall(r'href="/rotation\?sector=[^"]+">([^<]+)</a>', strong) == names[::-1][:3]   # highest RS-Ratio first
+    assert re.findall(r'href="/rotation\?sector=[^"]+">([^<]+)</a>', weak) == names[:3]          # lowest first
+    assert 'href="/rotation?sector=Energy"' in weak and "Underperform" in weak and "Outperform" in strong
+    assert "7 sectors with enough history" in rot and "has not been tested as a signal" in rot
+    assert t.index("market-sum") < t.index('class="panel rot-mini"') < t.index('class="clusters"')
+
+
+def test_a_rotation_failure_is_one_line_and_the_page_still_renders(client):
+    t = client.get("/?fresh=1").text                                               # the fixture's loader raises
+    assert 'class="panel rot-mini"' not in t and "Sector rotation could not be loaded (RuntimeError)" in t
+    assert 'id="stocks"' in t
 
 
 def test_the_boxes_show_five_cards():
@@ -455,6 +533,8 @@ def client(monkeypatch):
     monkeypatch.setattr(webapp.sysstatus, "gather", unavailable)                  # /health, /system -> error panel inside the shell
     monkeypatch.setattr(webapp.cov, "load_counts", unavailable)                   # /coverage
     monkeypatch.setattr(webapp.upcomingmod, "load", unavailable)                 # "Coming up": no database in a page test
+    monkeypatch.setattr(webapp.rotmod, "load", unavailable)                      # sector rotation short list: no database either
+    webapp._ROTATION_CACHE.clear()
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (None, None))
     monkeypatch.setattr(webapp, "_research_snapshot", lambda: (None, None))
     # The weekly retail-flow test snapshot lives in the database: no snapshot unless a test supplies one (on the VPS the real table has one,

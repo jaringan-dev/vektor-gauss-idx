@@ -170,8 +170,8 @@ def clean(params: dict) -> dict:
     return {"sector": sector, "freq": freq, "tail": max(TAIL_MIN, min(TAIL_MAX, tail))}
 
 
-def build_view(raw: dict, p: dict) -> dict:
-    """Items, the table rows and the two chart widths. Items without enough history are listed in `dropped`, never guessed."""
+def _items(raw: dict, p: dict) -> tuple[list[dict], list[str]]:
+    """One item per drawable series (RS-Ratio x, RS-Momentum y, its tail) and the names without enough history."""
     l_ratio, l_mom = WINDOWS[p["freq"]]
     weekly = p["freq"] == "weekly"
     bench = to_weekly(raw["bench"]) if weekly else raw["bench"]
@@ -188,6 +188,14 @@ def build_view(raw: dict, p: dict) -> dict:
         x, y = pts[-1][1], pts[-1][2]
         items.append({"label": name if p["sector"] else sector_label(name), "short": name if p["sector"] else SECTOR_INDEX[name].removeprefix("IDX"), "quad": quadrant(x, y), "x": x, "y": y, "pts": [(a, b) for _d, a, b in pts],
                       "d_x": x - pts[0][1], "d_y": y - pts[0][2], "date": pts[-1][0]})
+    return items, dropped
+
+
+def build_view(raw: dict, p: dict) -> dict:
+    """Items, the table rows and the two chart widths. Items without enough history are listed in `dropped`, never guessed."""
+    l_ratio, l_mom = WINDOWS[p["freq"]]
+    weekly = p["freq"] == "weekly"
+    items, dropped = _items(raw, p)
     rows = []
     for it in sorted(items, key=lambda i: (QUADRANT_ORDER.index(i["quad"]), -i["x"])):
         rows.append({"label": it["label"], "quad": it["quad"], "x": f"{it['x']:.1f}", "y": f"{it['y']:.1f}",
@@ -201,6 +209,29 @@ def build_view(raw: dict, p: dict) -> dict:
             "last_bar": items[0]["date"].isoformat() if items else None,
             "windows": f"{l_ratio} and {l_mom}", "unit": "weeks" if weekly else "sessions",
             "n_shown": len(items), "sector_name": sector_label(p["sector"]), "bench_name": ("the Jakarta Composite" if not p["sector"] else f"the {SECTOR_INDEX.get(p['sector'], '')} index")}
+
+
+MINI_N = 3                            # sectors at each end of the home page's short list
+
+
+def mini(raw: dict, n: int = MINI_N) -> dict | None:
+    """The home page's short list: the `n` sectors with the highest RS-Ratio against the Composite and the `n` with the lowest, from the
+    same daily items as /rotation's default view (no chart is drawn). None when fewer than 2n sectors have enough history: a short list
+    with the same sector at both ends would say nothing."""
+    from urllib.parse import urlencode
+
+    items, dropped = _items(raw, clean({}))
+    if len(items) < 2 * n:
+        return None
+
+    def entry(it: dict) -> dict:
+        return {"label": it["label"], "quad": it["quad"], "quad_word": QUADRANT_WORDS[it["quad"]], "x_t": f"{it['x']:.1f}",
+                "d_x_t": f"{it['d_x']:+.1f}", "d_x_c": fmt.signcls(it["d_x"]), "href": "/rotation?" + urlencode({"sector": it["label"]})}
+
+    ranked = sorted(items, key=lambda i: -i["x"])
+    return {"strong": [entry(i) for i in ranked[:n]], "weak": [entry(i) for i in reversed(ranked[-n:])],
+            "n_shown": len(items), "dropped": [sector_label(d) for d in dropped], "tail": TAIL_DEFAULT,
+            "last_bar": max(i["date"] for i in items)}
 
 
 def chips(p: dict) -> dict:
