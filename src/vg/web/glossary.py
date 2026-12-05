@@ -64,9 +64,11 @@ _T = [
          how="(foreign buy volume − foreign sell volume) × the day's average price, from IDX's stock summary.",
          caveat="Based on the investor's domicile as reported by IDX. It is not a per-broker figure, so it can differ from the "
                 "broker-based 'foreign' number."),
-    Term("foreign_1w", "Foreign flow, 1 week", "Net foreign flow summed over the last five trading days. Shows whether foreigners "
-         "have been moving in or out over the week, not just today.", "reading",
-         how="Sum of daily net foreign flow over the last 5 trading days."),
+    Term("foreign_1w", "Foreign flow, 1 week", "Net foreign flow summed over the five trading days before the session shown; that "
+         "session itself is not included (it is 'Foreign flow today'). Shows whether foreigners had been moving in or out over the "
+         "week leading up to it.", "reading",
+         how="Sum of daily net foreign flow over the 5 trading days before the session (the engine's nff_w1 = days 1-5 back; "
+             "day 0, the session itself, is not added)."),
     Term("broker_net", "Foreign broker net", "Net buying by the brokers classed as foreign in this stock today, from per-broker trade data.",
          "reading", how="Sum of net buying across brokers classified as foreign.",
          caveat="This older measure only adds up net buyers, so it can miss the true figure. For a figure that is guaranteed "

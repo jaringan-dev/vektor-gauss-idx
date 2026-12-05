@@ -126,3 +126,13 @@ def test_tags_with_the_offline_check_say_it_is_small_and_not_forward_tested():
         assert "Offline check (30 Nov 2026" in c and "not a return" in c and "not forward-tested" in c, code
     assert glossary.TAGS["FOREIGN-INST"].caveat.startswith("An estimate: one broker serves many clients.")   # own caveat kept first
     assert "Offline check" not in glossary.TAGS["MARKUP"].caveat                                               # other tags untouched
+
+
+def test_foreign_1w_says_the_session_itself_is_not_included_as_the_engine_computes_it():
+    """5 Dec 2026: the entry said "the last five trading days ... not just today", but nff_w1 = wsum(1, 5): days 1-5 back, day 0 left out."""
+    src = (ROOT / "src" / "vg" / "engine" / "__init__.py").read_text(encoding="utf-8")
+    assert "c.nff_w1, c.nff_w2, c.nff_w3, c.nff_w4 = wsum(1, 5)," in src          # if the window changes, this entry must change too
+    t = glossary.term("foreign_1w")
+    text = (t.short + " " + t.how).lower()
+    assert "before the session" in text and "not included" in text
+    assert "not just today" not in text and "last five trading days" not in text
