@@ -1,9 +1,11 @@
-"""The "Today" page: what happened in the market, and which stocks are worth a look (RENCANA-ROMBAK-UI-v3 / UX review 4 Nov 2026).
+"""Session numbers shared by `/market` and the Market summary on `/`.
 
-The first screen used to be a statistics table. A person choosing stocks wants three things first: how the market did, how
-THEIR stocks did, and which liquid stocks had the most unusual flow. Every shortlist here is built by a rule written on the page
-(liquid stocks only, ranked by one named measure); none of it is a recommendation, and the page says that no pattern has been
-proven yet. `load()` is the only DB part; `build_view()` is pure.
+This module used to build the "Today" page. On 5 Dec 2026 the owner merged it into `/market` (`/today` still serves that page): the name
+promised the day, but half of it was not about the session (its foreign lists were ranked by the 5 sessions BEFORE the day, the session
+itself left out). What is left here is the part both pages read: the market numbers (`market_raw` / `market_cells`) and, for `/market`,
+the user's own stocks and the liquid stocks ranked by THIS session's net foreign flow (`session_lists` / `session_view`).
+Every list is built by a rule written on the page; none of it is a recommendation. `market_raw` and `session_lists` are the only DB
+parts (SELECT only); the rest is pure.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from . import fmt
-from .glossary import plain_tag, quad_key, quad_word
+from .glossary import quad_key, quad_word
 
 LIQUID_VALUE_IDR = 5_000_000_000
 LIST_SIZE = 8
@@ -29,7 +31,7 @@ def _f(v):
 
 def market_raw(cur, session_date: date) -> dict:
     """The three market numbers behind `market_sentences` (index close, up/down/unchanged + value, foreign net). READ-ONLY.
-    Shared by /today and the market line on `/`."""
+    Shared by /market and the Market summary on `/`."""
     cur.execute("SELECT close, prev FROM index_bars WHERE index_code = 'COMPOSITE' AND session_date = %s", (session_date,))
     ihsg = cur.fetchone()
     # Only stocks that traded (value > 0), the same population /market counts, so both pages show the same up/down/unchanged.
@@ -69,39 +71,32 @@ def _current_only(rows, session_date: date) -> list:
     return rows if rows and rows[0][0] == session_date else []
 
 
-def load(session_date: date, watch: list[str]) -> dict:
-    from ..db import connect
+_SESSION_ROWS = """
+    SELECT pb.ticker, pb.close, pb.prev, pb.value, sc.nff_d0, sc.nff_w1, sc.quadrant, sc.foreign_consistency_10d,
+           sc.bkr_foreign_net_lo, sc.bkr_foreign_net_hi,
+           (SELECT count(*) FROM signal_log sl WHERE sl.session_date = pb.session_date AND sl.ticker = pb.ticker) AS n_tags
+    FROM price_bars pb LEFT JOIN signal_components sc ON sc.session_date = pb.session_date AND sc.ticker = pb.ticker
+    WHERE pb.session_date = %s
+"""
 
-    with connect() as conn, conn.cursor() as cur:
-        mk = market_raw(cur, session_date)
-        ihsg, breadth, foreign = mk["ihsg"], mk["breadth"], mk["foreign"]
 
-        base = """
-            SELECT pb.ticker, pb.close, pb.prev, pb.value, sc.nff_d0, sc.nff_w1, sc.quadrant, sc.foreign_consistency_10d,
-                   sc.bkr_foreign_net_lo, sc.bkr_foreign_net_hi,
-                   (SELECT count(*) FROM signal_log sl WHERE sl.session_date = pb.session_date AND sl.ticker = pb.ticker) AS n_tags
-            FROM price_bars pb LEFT JOIN signal_components sc ON sc.session_date = pb.session_date AND sc.ticker = pb.ticker
-            WHERE pb.session_date = %s
-        """
-        watch_rows = []
-        if watch:
-            cur.execute(base + " AND pb.ticker = ANY(%s)", (session_date, watch))
-            by = {r[0]: r for r in cur.fetchall()}
-            watch_rows = [by[t] for t in watch if t in by]
-        liquid = base + " AND pb.value >= %s AND sc.nff_w1 IS NOT NULL ORDER BY sc.nff_w1 {order} LIMIT %s"
-        cur.execute(liquid.format(order="DESC"), (session_date, LIQUID_VALUE_IDR, LIST_SIZE))
-        inflow = cur.fetchall()
-        cur.execute(liquid.format(order="ASC"), (session_date, LIQUID_VALUE_IDR, LIST_SIZE))
-        outflow = cur.fetchall()
-        certain = {}
-        for tag in ("BROKER2-ASING-AKUM", "BROKER2-ASING-DIST"):
-            cur.execute(base + " AND pb.ticker IN (SELECT ticker FROM signal_log WHERE session_date = %s AND tag = %s) "
-                        "ORDER BY pb.value DESC NULLS LAST LIMIT %s", (session_date, session_date, tag, LIST_SIZE))
-            certain[tag] = cur.fetchall()
-            cur.execute("SELECT count(*) FROM signal_log WHERE session_date = %s AND tag = %s", (session_date, tag))
-            certain[tag + ":n"] = cur.fetchone()[0]
-    return {"session_date": session_date, "ihsg": ihsg, "breadth": breadth, "foreign": foreign, "watch": watch_rows,
-            "inflow": inflow, "outflow": outflow, "certain": certain}
+def session_lists(cur, session_date: date, watch: list[str]) -> dict:
+    """The user's own stocks on `session_date` (in the order given), and the liquid stocks with the largest net foreign inflow and outflow
+    ON THAT SESSION (`nff_d0`). Not `nff_w1`: that is the 5 sessions before the day, the day itself excluded (engine `wsum(1, 5)`).
+    READ-ONLY."""
+    watch_rows = []
+    if watch:
+        cur.execute(_SESSION_ROWS + " AND pb.ticker = ANY(%s)", (session_date, list(watch)))
+        by = {r[0]: r for r in cur.fetchall()}
+        watch_rows = [by[t] for t in watch if t in by]
+    # An inflow list holds only net inflows and an outflow list only net outflows: a one-sided session gives a short list, never a
+    # "largest inflow" that is really a small outflow.
+    liquid = _SESSION_ROWS + " AND pb.value >= %s AND sc.nff_d0 {side} 0 ORDER BY sc.nff_d0 {order}, pb.ticker LIMIT %s"
+    cur.execute(liquid.format(side=">", order="DESC"), (session_date, LIQUID_VALUE_IDR, LIST_SIZE))
+    inflow = cur.fetchall()
+    cur.execute(liquid.format(side="<", order="ASC"), (session_date, LIQUID_VALUE_IDR, LIST_SIZE))
+    outflow = cur.fetchall()
+    return {"watch": watch_rows, "inflow": inflow, "outflow": outflow}
 
 
 def _row(r) -> dict:
@@ -213,13 +208,8 @@ def _value_cell(hist) -> dict | None:
             "chip": f"average of {len(prior)} sessions: {fmt.money_words(avg)}"}
 
 
-def build_view(raw: dict, track: dict | None = None) -> dict:
-    """`track`: {"n": patterns tracked, "passed": ..., "probation": ..., "failing": ...} from the forward-test rows, or None."""
-    return {
-        "session_date": raw["session_date"].isoformat(), "market": market_sentences(raw),
-        "watch": [_row(r) for r in raw["watch"]], "inflow": [_row(r) for r in raw["inflow"]], "outflow": [_row(r) for r in raw["outflow"]],
-        "certain": {"buy": [_row(r) for r in raw["certain"].get("BROKER2-ASING-AKUM", [])], "buy_n": raw["certain"].get("BROKER2-ASING-AKUM:n", 0),
-                    "sell": [_row(r) for r in raw["certain"].get("BROKER2-ASING-DIST", [])], "sell_n": raw["certain"].get("BROKER2-ASING-DIST:n", 0)},
-        "track": track, "liquid_bn": LIQUID_VALUE_IDR // 1_000_000_000,
-        "tag_name": {t: plain_tag(t) for t in ("BROKER2-ASING-AKUM", "BROKER2-ASING-DIST")},
-    }
+def session_view(lists: dict | None) -> dict:
+    """`session_lists` as table rows (pure)."""
+    lists = lists or {}
+    return {"watch": [_row(r) for r in lists.get("watch", [])], "inflow": [_row(r) for r in lists.get("inflow", [])],
+            "outflow": [_row(r) for r in lists.get("outflow", [])], "liquid_bn": LIQUID_VALUE_IDR // 1_000_000_000}

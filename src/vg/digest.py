@@ -151,7 +151,7 @@ def _hr(label: str) -> str:
 
 
 def manual_watchlist() -> list[str]:
-    """The stocks the user keeps on the dashboard's /today page (table user_watchlist). Nothing is filled in for them: an empty
+    """The stocks the user keeps on the dashboard's /market page (table user_watchlist). Nothing is filled in for them: an empty
     list means the digest has no WATCHLIST section. Unreadable (table not created yet) counts as empty, never as a crash."""
     from .web import watchlist as _wl  # stdlib + db only; does not need the `web` extra
 

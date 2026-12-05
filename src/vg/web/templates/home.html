@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import term, ticker, tag_chips, db_error, disclaimer, hsc_badge %}
+{% from "_macros.html" import term, ticker, tag_chips, db_error, disclaimer, hsc_badge, market_cells %}
 {% block title %}Screener — Vektor Gauss{% endblock %}
 {% block subtitle %}Screener{% endblock %}
 {% block pagehead %}{% if not v or error or not session_date %}{{ super() }}{% endif %}{% endblock %}
@@ -7,6 +7,7 @@
 {% block topsearch %}{% if not v or error or not session_date %}{{ super() }}{% endif %}{% endblock %}
 
 {% block head_extra %}
+  <link rel="stylesheet" href="{{ static_url('css/market-sum.css') }}">
   <link rel="stylesheet" href="{{ static_url('css/home.css') }}">
 {% endblock %}
 
@@ -42,9 +43,7 @@
         <span class="badge {{ 'ready' if eod.state == 'scored' else ('warn-pill' if eod.state in ('behind', 'computed') else 'probation') }}" title="{{ eod.sub }}">{{ eod.word }}</span>
         <span class="note">session {{ session_date }} · <a href="/market">Market</a></span></div>
       {% if v.market_cells %}
-      <ul class="ms-cells">{% for c in v.market_cells %}<li><span class="ms-l">{{ c.label }}</span><b>{{ c.value }}</b> <span class="ms-chip {{ c.c }}">{{ c.chip }}</span>
-        {%- if c.bar %}<span class="ms-bar" role="img" aria-label="{{ c.bar.label }}" title="{{ c.bar.label }}"><i class="up" style="width:{{ c.bar.up }}%"></i><i class="flat" style="width:{{ c.bar.flat }}%"></i><i class="down" style="width:{{ c.bar.down }}%"></i></span>{% endif %}
-        {%- if c.subs %}<span class="ms-subs">{% for s in c.subs %}<span class="ms-sub {{ s.c }}" title="{{ s.title }}">{{ s.t }}</span>{% endfor %}</span>{% endif %}</li>{% endfor %}</ul>
+      {{ market_cells(v.market_cells) }}
       {% elif v.market_error %}<p class="note">The market numbers could not be read ({{ v.market_error }}); the rest of the page is unaffected.</p>
       {% else %}<p class="note">No market numbers for this session.</p>{% endif %}
     </section>
@@ -372,9 +371,9 @@
           <dd>How concentrated the buying was compared with the selling. Positive means a few houses bought while many sold.</dd></div>
         <div><dt>{{ term('aggressor', 'Aggressor ratio') }}</dt>
           {% if v.show_aggr %}<dd>N/A when no order-flow data was collected for the stock. It is collected for
-            <a href="/today#watchlist">watchlist</a> stocks only.</dd>
+            <a href="/market#watchlist">watchlist</a> stocks only.</dd>
           {% else %}<dd>The column is hidden: only {{ v.n_aggr }} of {{ v.n_rows }} stocks have order-flow data this session. It is collected for
-            <a href="/today#watchlist">watchlist</a> stocks only, and still shows on each stock's page.</dd>{% endif %}</div>
+            <a href="/market#watchlist">watchlist</a> stocks only, and still shows on each stock's page.</dd>{% endif %}</div>
       </dl>
       {% if computed_at %}<p class="wide-note">Built at {{ computed_at }}{% if cache_hit %}, kept for up to 5 minutes{% endif %}.</p>{% endif %}
     </div>

@@ -1,4 +1,4 @@
-"""The watchlist is the user's own: empty until they add stocks on /today, never filled from configuration."""
+"""The watchlist is the user's own: empty until they add stocks on /market (also served at /today), never filled from configuration."""
 
 from __future__ import annotations
 
@@ -41,11 +41,12 @@ def test_one_submission_cannot_flood_the_list():
 
 
 def test_the_address_to_return_to_can_only_be_one_of_our_pages():
-    assert wl.safe_next("/today") == "/today" and wl.safe_next("/") == "/"
+    assert wl.safe_next("/market") == "/market" and wl.safe_next("/") == "/"
+    assert wl.safe_next("/today") == "/today"                               # a form still open in a tab from before 5 Dec 2026
     assert wl.safe_next("/stock/BBCA") == "/stock/BBCA"                     # the star on a stock's title card returns to that stock (22 Nov 2026)
-    for bad in (None, "", "https://evil.example/today", "//evil.example", "/today?x=1", "javascript:alert(1)", "/stock/bbca",
+    for bad in (None, "", "https://evil.example/market", "//evil.example", "/market?x=1", "javascript:alert(1)", "/stock/bbca",
                 "/stock/BBCA/../x", "/stock/BBCA?x=1", "/stock/BBCA//evil.example", "/stock/", "/stock/TOOLONGCODE", "https://x/stock/BBCA"):
-        assert wl.safe_next(bad) == "/today", bad
+        assert wl.safe_next(bad) == "/market", bad
 
 
 # ---- what the page says after a change --------------------------------------------------------------------------------------------
@@ -175,14 +176,14 @@ def page(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(wl, "load", lambda: list(state["list"]))
     monkeypatch.setattr(wl, "add", lambda raw: state["calls"].append(("add", raw)) or {"added": ["BBCA"], "exists": [], "unknown": [], "invalid": [], "full": False, "empty": False})
     monkeypatch.setattr(wl, "remove", lambda raw: state["calls"].append(("remove", raw)) or ["BBCA"])
-    monkeypatch.setattr(webapp.engine, "latest_signal_date", lambda: None)       # no signal rows: /today shows the watchlist panel without touching a database
+    monkeypatch.setattr(webapp.marketmod, "load", lambda watch=(): {"session": None, "rows": []})   # no session: /market shows the watchlist panel without a database
     client.state = state
     client.headers["Origin"] = "http://testserver"           # a browser always labels a post with the page it came from (BL-33)
     return client
 
 
 def test_an_empty_watchlist_is_shown_empty_with_a_form_to_fill_it(page):
-    t = page.get("/today").text
+    t = page.get("/market").text
     assert 'id="watchlist"' in t and "Your watchlist is empty." in t and "Nothing is filled in for you" in t
     assert 'action="/watchlist/add"' in t and 'name="tickers"' in t
     assert '<ul class="wl-chips"' not in t and 'action="/watchlist/remove"' not in t
@@ -190,14 +191,14 @@ def test_an_empty_watchlist_is_shown_empty_with_a_form_to_fill_it(page):
 
 def test_the_stocks_on_the_list_are_shown_with_a_remove_button_each(page):
     page.state["list"] = ["BBCA", "TLKM"]
-    t = page.get("/today").text
+    t = page.get("/market").text
     assert t.count('action="/watchlist/remove"') == 2 and "Your watchlist is empty." not in t
     assert 'aria-label="Remove BBCA from your watchlist"' in t and 'name="ticker" value="TLKM"' in t and 'href="/stock/BBCA"' in t
 
 
 def test_the_configured_watchlist_is_not_shown_as_the_users_own(page, monkeypatch):
     monkeypatch.setattr(webapp.CONFIG, "watchlist", ("BBRI", "BBCA", "ADRO", "ANTM", "TLKM"), raising=False)
-    t = page.get("/today").text
+    t = page.get("/market").text
     assert "Your watchlist is empty." in t and 'aria-label="Remove' not in t
 
 
@@ -216,33 +217,33 @@ def test_when_the_list_cannot_be_read_the_page_still_works_and_says_why(page, mo
         raise RuntimeError("connection refused")
 
     monkeypatch.setattr(wl, "load", boom)
-    r = page.get("/today")
+    r = page.get("/market")
     assert r.status_code == 200 and "Could not read your watchlist" in r.text and "connection refused" in r.text
     assert "Your watchlist is empty." not in r.text and 'action="/watchlist/add"' in r.text
 
 
 def test_the_outcome_of_a_change_is_shown_in_the_panel(page):
-    t = page.get("/today?wl_added=BBCA&wl_unknown=ZZZZ").text
+    t = page.get("/market?wl_added=BBCA&wl_unknown=ZZZZ").text
     assert "Added to your watchlist: BBCA." in t and "Not a listed stock, so not added: ZZZZ." in t and 'role="status"' in t
-    assert "<script>alert" not in page.get("/today?wl_added=%3Cscript%3Ealert(1)%3C/script%3E").text
+    assert "<script>alert" not in page.get("/market?wl_added=%3Cscript%3Ealert(1)%3C/script%3E").text
 
 
 def test_adding_posts_the_typed_text_and_goes_back_with_the_outcome(page):
-    r = page.post("/watchlist/add", data={"tickers": "bbca,tlkm", "next": "/today"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/today?wl_added=BBCA#watchlist"
+    r = page.post("/watchlist/add", data={"tickers": "bbca,tlkm", "next": "/market"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/market?wl_added=BBCA#watchlist"
     assert page.state["calls"] == [("add", "bbca,tlkm")]
 
 
 def test_removing_posts_one_code_and_goes_back(page):
-    r = page.post("/watchlist/remove", data={"ticker": "BBCA", "next": "/today"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/today?wl_removed=BBCA#watchlist"
+    r = page.post("/watchlist/remove", data={"ticker": "BBCA", "next": "/market"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/market?wl_removed=BBCA#watchlist"
     assert page.state["calls"] == [("remove", "BBCA")]
 
 
 def test_the_return_address_cannot_be_pointed_elsewhere(page):
     r = page.post("/watchlist/add", data={"tickers": "BBCA", "next": "https://evil.example/"}, follow_redirects=False)
-    assert r.headers["location"].startswith("/today?")
-    assert page.post("/watchlist/add", data={"tickers": "BBCA"}, follow_redirects=False).headers["location"].startswith("/today?")
+    assert r.headers["location"].startswith("/market?")
+    assert page.post("/watchlist/add", data={"tickers": "BBCA"}, follow_redirects=False).headers["location"].startswith("/market?")
 
 
 def test_a_post_from_another_site_is_refused_and_changes_nothing(page):
@@ -262,8 +263,8 @@ def test_a_database_failure_on_a_change_comes_back_as_a_message_not_a_crash(page
     monkeypatch.setattr(wl, "remove", boom)
     for path, data in (("/watchlist/add", {"tickers": "BBCA"}), ("/watchlist/remove", {"ticker": "BBCA"})):
         r = page.post(path, data=data, follow_redirects=False)
-        assert r.status_code == 303 and r.headers["location"].startswith("/today?wl_err=1")
-    assert "the database did not answer" in page.get("/today?wl_err=1").text
+        assert r.status_code == 303 and r.headers["location"].startswith("/market?wl_err=1")
+    assert "the database did not answer" in page.get("/market?wl_err=1").text
 
 
 def test_a_get_to_the_change_addresses_does_nothing(page):

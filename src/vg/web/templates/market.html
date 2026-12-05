@@ -1,23 +1,103 @@
 {% extends "base.html" %}
-{% from "_macros.html" import ticker, db_error, disclaimer %}
+{% from "_macros.html" import term, th, ticker, db_error, disclaimer, market_cells %}
 {% block title %}Market — Vektor Gauss{% endblock %}
 {% block subtitle %}Market{% endblock %}
+{% block head_extra %}
+  <link rel="stylesheet" href="{{ static_url('css/market-sum.css') }}">
+{% endblock %}
+
+{#- One page for "what happened on the latest session, and how did my stocks do" (5 Dec 2026: the Today page was merged in; /today serves
+    this page). Every figure is the session's own unless its label says otherwise. -#}
+
+{% macro flow_table(rows, empty, label) %}
+  {% if rows %}
+  <table aria-label="{{ label }}">
+    <thead><tr><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Quadrant</th><th scope="col">Price</th>{{ th('change_today', 'Change') }}
+      {{ th('foreign_today', 'Foreign, this session') }}<th scope="col" title="Net foreign flow summed over the 5 sessions before this one; this session is not included.">Foreign, 5 sessions before</th><th scope="col">Patterns</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td style="text-align:left">{{ ticker(r.ticker, r.ticker in wl, r.ticker in held) }}</td>
+        <td style="text-align:left">{% if r.quad_key %}{{ term(r.quad_key, r.quad_word) }}{% else %}—{% endif %}</td>
+        <td>{{ r.price }}</td><td class="{{ r.chg.c }}">{{ r.chg.t }}</td>
+        <td class="{{ r.d0_c }}">{{ r.d0 }}</td><td class="{{ r.w1_c }}">{{ r.w1 }}</td>
+        <td><a class="tk" href="/stock/{{ r.ticker }}">{{ r.n_tags }}</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="note">{{ empty }}</p>{% endif %}
+{% endmacro %}
+
+{% macro watchlist_panel() %}
+{% if public_mode() %}{% else %}<div class="panel" id="watchlist">
+  <h2>Your watchlist</h2>
+  <p class="note">Only the stocks you add here. Nothing is filled in for you, and nothing is added without you.</p>
+  {% for m in wl_msgs %}<p class="wl-msg {{ m.kind }}" role="status">{{ m.text }}</p>{% endfor %}
+  {% if wl_error %}<div class="err">Could not read your watchlist: {{ wl_error }}</div>{% endif %}
+  <form method="post" action="/watchlist/add" class="filterbar" aria-label="Add stocks to your watchlist">
+    <input type="hidden" name="next" value="/market">
+    <label class="sr-only" for="wl-add">Stock codes to add</label>
+    <input id="wl-add" class="filter" name="tickers" type="text" autocomplete="off" placeholder="Add stocks, e.g. BBCA, TLKM" required>
+    <button type="submit" class="menu-btn">Add</button>
+  </form>
+  {% if wl_list %}
+  <ul class="wl-chips" aria-label="Stocks on your watchlist">
+    {% for t in wl_list %}
+    <li><a class="tk" href="/stock/{{ t }}"><b>{{ t }}</b></a>
+      <form method="post" action="/watchlist/remove"><input type="hidden" name="next" value="/market"><input type="hidden" name="ticker" value="{{ t }}">
+        <button type="submit" class="wl-x" aria-label="Remove {{ t }} from your watchlist" title="Remove {{ t }}">&#10005;</button></form></li>
+    {% endfor %}
+  </ul>
+  {% elif not wl_error %}<p class="note">Your watchlist is empty.</p>{% endif %}
+</div>{% endif %}
+{% endmacro %}
+
+{% macro event_table(rows, label, cols, empty) %}
+  <table class="sticky" aria-label="{{ label }}">
+    <thead><tr>{% for c in cols %}<th scope="col" style="text-align:left">{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>{{ caller() }}{% if not rows %}<tr><td colspan="{{ cols|length }}" class="note">{{ empty }}</td></tr>{% endif %}</tbody>
+  </table>
+{% endmacro %}
 
 {% block content %}
   {% if error %}
     {{ db_error(error) }}
+    {{ watchlist_panel() }}
   {% elif not v or v.empty %}
     <div class="panel"><h2>No price data yet</h2><p class="note">There are no sessions with price bars. Run the end-of-day job first.</p></div>
+    {{ watchlist_panel() }}
   {% else %}
+    {% set lists = v.lists %}
     <div class="answer"><span class="q">What happened in the market on {{ v.session }}?</span>
+      This page shows the latest session in our data (end of day, not live).
       {% if v.comp and v.comp.stale %}The index data for {{ v.session }} has not arrived yet: the newest Jakarta Composite close we hold is
         <b>{{ '{:,.2f}'.format(v.comp.last) }}</b> (<b class="{{ v.comp.chg.c }}">{{ v.comp.chg.t }}</b>) on {{ v.comp.date }}.
-      {% elif v.comp %}The Jakarta Composite closed at <b>{{ '{:,.2f}'.format(v.comp.last) }}</b> (<b class="{{ v.comp.chg.c }}">{{ v.comp.chg.t }}</b>).{% endif %}
-      Of {{ v.breadth.n }} stocks that traded, <b class="pos">{{ v.breadth.up }} rose</b>, <b class="neg">{{ v.breadth.down }} fell</b> and {{ v.breadth.flat }} were unchanged; Rp{{ v.total_value }} changed hands.
+      {% elif v.comp and not v.cells %}The Jakarta Composite closed at <b>{{ '{:,.2f}'.format(v.comp.last) }}</b> (<b class="{{ v.comp.chg.c }}">{{ v.comp.chg.t }}</b>).{% endif %}
+      {% if not v.cells %}Of {{ v.breadth.n }} stocks that traded, <b class="pos">{{ v.breadth.up }} rose</b>, <b class="neg">{{ v.breadth.down }} fell</b> and {{ v.breadth.flat }} were unchanged; Rp{{ v.total_value }} changed hands.{% endif %}
       The lists below are descriptive facts from the exchange and from our own data. They are not signals.</div>
 
+    <section class="panel market-sum" aria-label="Session summary, {{ v.session }}">
+      <div class="ms-head"><span class="eyebrow">Session {{ v.session }}</span><span class="note">the same numbers as the Market summary on the <a href="/">Screener</a></span></div>
+      {% if v.cells %}{{ market_cells(v.cells) }}
+      {% elif v.summary_error %}<p class="note">The session numbers could not be read ({{ v.summary_error }}); the counts above come from the price rows.</p>
+      {% else %}<p class="note">No session numbers for {{ v.session }}.</p>{% endif %}
+    </section>
+
+    {{ watchlist_panel() }}
+
+    {% if lists.watch %}
     <div class="panel">
-      <h2>Leaders of the day <span class="note" style="font-weight:400">· liquid stocks only (more than Rp5 billion traded), value from all boards including negotiated trades</span></h2>
+      <h2>Your stocks on {{ v.session }}</h2>
+      <p class="note">Your watchlist and holdings (<span aria-hidden="true">★</span> watchlist, <span aria-hidden="true">📌</span> held). Click a stock for charts, brokers and the risk plan.</p>
+      {{ flow_table(lists.watch, '', 'Your watchlist and holdings') }}
+    </div>
+    {% elif wl_list and not v.summary_error %}
+    <div class="panel"><h2>Your stocks on {{ v.session }}</h2><p class="note">None of your stocks has a price row for this session.</p></div>
+    {% endif %}
+
+    <div class="panel">
+      <h2>Leaders of the session <span class="note" style="font-weight:400">· liquid stocks only (more than Rp5 billion traded), value from all boards including negotiated trades</span></h2>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px">
         {% for key, title in (('gainer', 'Top gainers'), ('loser', 'Top losers'), ('value', 'Most traded value')) %}
         <div>
@@ -27,11 +107,56 @@
             <tbody>{% for r in v.leaders[key] %}
               <tr><td style="text-align:left">{{ ticker(r.ticker) }}</td><td>{{ r.price }}</td>
                 {% if key == 'value' %}<td>{{ r.value }}</td>{% else %}<td class="{{ r.chg.c }}">{{ r.chg.t }}</td>{% endif %}</tr>
-            {% else %}<tr><td colspan="3" class="note">None today.</td></tr>{% endfor %}</tbody>
+            {% else %}<tr><td colspan="3" class="note">None on this session.</td></tr>{% endfor %}</tbody>
           </table>
         </div>
         {% endfor %}
       </div>
+    </div>
+
+    <div class="panel" id="foreign">
+      <h2>Foreign money on this session</h2>
+      <p class="note">Rule: {{ term('liquid', 'liquid stocks') }} (traded above Rp{{ lists.liquid_bn }} billion on {{ v.session }}), ranked by
+        {{ term('foreign_today', 'net foreign flow on this session') }}, largest first; only stocks with a net inflow (or outflow) are listed.
+        The "5 sessions before" column is context: it does not include this session.</p>
+      {% if v.summary_error %}<p class="note">Could not be read ({{ v.summary_error }}).</p>{% else %}
+      <h3 style="margin:0 0 6px;font-size:14px">Largest net foreign inflow</h3>
+      {{ flow_table(lists.inflow, 'No liquid stock with a net foreign inflow on this session in our data.', 'Liquid stocks with the largest net foreign inflow on this session') }}
+      <h3 style="margin:14px 0 6px;font-size:14px">Largest net foreign outflow</h3>
+      {{ flow_table(lists.outflow, 'No liquid stock with a net foreign outflow on this session in our data.', 'Liquid stocks with the largest net foreign outflow on this session') }}
+      {% endif %}
+    </div>
+
+    <div class="panel" id="events">
+      <h2>Exchange events on {{ v.session }}</h2>
+      <h3 style="margin:0 0 6px;font-size:14px">Ownership filings</h3>
+      {% call event_table(v.filings_on, 'Ownership filings on this session', ('Filed', 'Stock', 'Filing'), 'None on this session in our data.') %}
+        {% for r in v.filings_on %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.party or r.title }}{% if r.n > 1 %} <span class="note">({{ r.n }} filings that day)</span>{% endif %}</td></tr>{% endfor %}
+      {% endcall %}
+      <h3 style="margin:14px 0 6px;font-size:14px">Trading halts and suspensions</h3>
+      {% call event_table(v.halts_on, 'Trading halts on this session', ('Date', 'Stock', 'Notice'), 'None on this session in our data.') %}
+        {% for r in v.halts_on %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.title }}{% if not r.halt %} <span class="note">(follow-up)</span>{% endif %}</td></tr>{% endfor %}
+      {% endcall %}
+      <h3 style="margin:14px 0 6px;font-size:14px">High-concentration (HSC) list changes</h3>
+      {% call event_table(v.hsc_on, 'HSC changes on this session', ('Date', 'Stock', 'Change'), 'None on this session in our data.') %}
+        {% for r in v.hsc_on %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ 'Added to the list' if r.action == 'ADD' else 'Removed from the list' }}</td></tr>{% endfor %}
+      {% endcall %}
+    </div>
+
+    <div class="panel">
+      <h2>Other recent events <span class="note" style="font-weight:400">· the newest in our data that are not dated {{ v.session }}, newest first</span></h2>
+      <h3 style="margin:0 0 6px;font-size:14px">Ownership filings</h3>
+      {% call event_table(v.filings, 'Latest ownership filings', ('Filed', 'Stock', 'Filing'), 'No other recent filings.' if v.filings_on else 'No filings collected yet.') %}
+        {% for r in v.filings %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.party or r.title }}{% if r.n > 1 %} <span class="note">({{ r.n }} filings that day)</span>{% endif %}</td></tr>{% endfor %}
+      {% endcall %}
+      <h3 style="margin:14px 0 6px;font-size:14px">Trading halts and suspensions</h3>
+      {% call event_table(v.halts, 'Latest trading halts', ('Date', 'Stock', 'Notice'), 'No other recent halt notices.' if v.halts_on else 'No halt notices collected yet.') %}
+        {% for r in v.halts %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.title }}{% if not r.halt %} <span class="note">(follow-up)</span>{% endif %}</td></tr>{% endfor %}
+      {% endcall %}
+      <h3 style="margin:14px 0 6px;font-size:14px">High-concentration (HSC) list changes</h3>
+      {% call event_table(v.hsc, 'Latest HSC changes', ('Date', 'Stock', 'Change'), 'No other recent HSC changes.' if v.hsc_on else 'No HSC changes collected yet.') %}
+        {% for r in v.hsc %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ 'Added to the list' if r.action == 'ADD' else 'Removed from the list' }}</td></tr>{% endfor %}
+      {% endcall %}
     </div>
 
     <div class="panel">
@@ -52,20 +177,7 @@
     </div>
 
     <div class="panel">
-      <h2>Latest from the exchange</h2>
-      <h3 style="margin:0 0 6px;font-size:14px">Ownership filings</h3>
-      <table class="sticky" aria-label="Latest ownership filings">
-        <thead><tr><th scope="col" style="text-align:left">Filed</th><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Filing</th></tr></thead>
-        <tbody>{% for r in v.filings %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.party or r.title }}{% if r.n > 1 %} <span class="note">({{ r.n }} filings that day)</span>{% endif %}</td></tr>
-        {% else %}<tr><td colspan="3" class="note">No filings collected yet.</td></tr>{% endfor %}</tbody>
-      </table>
-      <h3 style="margin:14px 0 6px;font-size:14px">Trading halts and suspensions</h3>
-      <table class="sticky" aria-label="Latest trading halts">
-        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Notice</th></tr></thead>
-        <tbody>{% for r in v.halts %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.title }}{% if not r.halt %} <span class="note">(follow-up)</span>{% endif %}</td></tr>
-        {% else %}<tr><td colspan="3" class="note">No halt notices collected yet.</td></tr>{% endfor %}</tbody>
-      </table>
-      <h3 style="margin:14px 0 6px;font-size:14px">Stocks without trading for {{ v.idle.min }} or more sessions <span class="note">(estimate, not tested)</span></h3>
+      <h2>Stocks without trading for {{ v.idle.min }} or more sessions <span class="note">(estimate, not tested)</span></h2>
       <table class="sticky" aria-label="Stocks without trading">
         <thead><tr><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Last traded</th><th scope="col">Sessions without trading</th><th scope="col" style="text-align:left">Latest halt-related notice</th></tr></thead>
         <tbody>{% for r in v.idle.rows %}<tr><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ r.last }}</td><td>{{ r.idle }}</td><td style="text-align:left">{{ r.notice }}</td></tr>
@@ -73,14 +185,8 @@
       </table>
       <p class="wide-note">Read from the price rows: a stock whose volume is 0 on the latest session and which traded within the last six months. The exchange keeps a suspended stock as a daily row with its last price and volume 0, but a very quiet or delisted stock looks the same, so this is not the exchange's list of suspended stocks.
         {% if v.idle.more %}{{ v.idle.more }} more are not shown. {% endif %}{% if v.idle.older %}{{ v.idle.older }} further stocks had no trade at all in the window and are not listed.{% endif %}</p>
-      <h3 style="margin:14px 0 6px;font-size:14px">High-concentration (HSC) list changes</h3>
-      <table class="sticky" aria-label="Latest HSC changes">
-        <thead><tr><th scope="col" style="text-align:left">Date</th><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Change</th></tr></thead>
-        <tbody>{% for r in v.hsc %}<tr><td style="text-align:left">{{ r.date }}</td><td style="text-align:left">{{ ticker(r.ticker) }}</td><td style="text-align:left">{{ 'Added to the list' if r.action == 'ADD' else 'Removed from the list' }}</td></tr>
-        {% else %}<tr><td colspan="3" class="note">No HSC changes collected yet.</td></tr>{% endfor %}</tbody>
-      </table>
-      <p class="wide-note">Sources: the exchange's daily stock and index summary, its announcements feed (ownership filings and halt notices), the depository's corporate-action schedule and the official HSC list.
-        New listings (IPOs) are not shown: we have no feed for them yet.</p>
+      <p class="wide-note">Sources: the exchange's daily stock and index summary and its foreign buy/sell figures, its announcements feed (ownership filings and halt notices),
+        the depository's corporate-action schedule and the official HSC list. New listings (IPOs) are not shown: we have no feed for them yet.</p>
     </div>
   {% endif %}
 {% endblock %}

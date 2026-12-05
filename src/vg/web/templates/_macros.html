@@ -64,6 +64,13 @@
 </ul>
 {%- endmacro %}
 
+{#- The session in cells (today.market_cells): the Market summary on `/` and the top of /market (5 Dec 2026). Styles in css/market-sum.css. -#}
+{% macro market_cells(cells) -%}
+<ul class="ms-cells">{% for c in cells %}<li><span class="ms-l">{{ c.label }}</span><b>{{ c.value }}</b> <span class="ms-chip {{ c.c }}">{{ c.chip }}</span>
+        {%- if c.bar %}<span class="ms-bar" role="img" aria-label="{{ c.bar.label }}" title="{{ c.bar.label }}"><i class="up" style="width:{{ c.bar.up }}%"></i><i class="flat" style="width:{{ c.bar.flat }}%"></i><i class="down" style="width:{{ c.bar.down }}%"></i></span>{% endif %}
+        {%- if c.subs %}<span class="ms-subs">{% for s in c.subs %}<span class="ms-sub {{ s.c }}" title="{{ s.title }}">{{ s.t }}</span>{% endfor %}</span>{% endif %}</li>{% endfor %}</ul>
+{%- endmacro %}
+
 {% macro db_error(error) -%}
 <div class="panel">
   <h2>Cannot read the data</h2>

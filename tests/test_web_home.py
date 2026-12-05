@@ -242,7 +242,7 @@ def test_the_hub_has_a_labelled_search_box_the_market_summary_and_no_tool_grid(c
         assert not any(w in it["desc"].lower() for w in FORBIDDEN), it["key"]
     # "Explore tools" taken off 5 Dec 2026 (owner's request): it repeated the sidebar, which every page already has.
     assert 'class="panel tools"' not in t and "Explore tools" not in t and "tool-grid" not in t
-    assert t.index('class="hero"') < t.index("market-sum") < t.index('class="clusters"') < t.index('id="stocks"')
+    assert t.index('class="hero"') < t.index('class="panel market-sum"') < t.index('class="clusters"') < t.index('id="stocks"')   # the panel, not the css link
     assert 'class="panel overlap"' not in t and "In several lists" not in t       # taken off 6 Dec 2026: tested, not supported
 
 
@@ -534,6 +534,8 @@ def client(monkeypatch):
     monkeypatch.setattr(webapp.cov, "load_counts", unavailable)                   # /coverage
     monkeypatch.setattr(webapp.upcomingmod, "load", unavailable)                 # "Coming up": no database in a page test
     monkeypatch.setattr(webapp.rotmod, "load", unavailable)                      # sector rotation short list: no database either
+    monkeypatch.setattr(webapp.marketmod, "load", lambda watch=(): {"session": None, "rows": []})   # /market (and /today): no database
+    monkeypatch.setattr(webapp.watchlistmod, "load", lambda: ["BBCA", "PRDA"])
     webapp._ROTATION_CACHE.clear()
     monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (None, None))
     monkeypatch.setattr(webapp, "_research_snapshot", lambda: (None, None))
@@ -587,7 +589,7 @@ def test_home_hides_the_aggressor_column_when_almost_no_stock_has_order_flow(cli
     monkeypatch.setattr(home, "load", lambda sd: _raw(rows))
     t = client.get("/?fresh=1").text
     assert 'data-label="Aggressor ratio"' not in t and "Sort by aggressor ratio" not in t
-    assert "column is hidden: only 0 of 20 stocks have order-flow data" in t and 'href="/today#watchlist"' in t
+    assert "column is hidden: only 0 of 20 stocks have order-flow data" in t and 'href="/market#watchlist"' in t
 
 
 def test_the_column_notes_are_a_grid_of_terms_not_paragraphs_held_to_the_reading_width(client, monkeypatch):
@@ -657,7 +659,7 @@ def test_top_bar_lists_the_four_sections_in_order(client):
                                                      ("/track-record", "Signal Evaluator"), ("/health", "System Monitor")]
 
 
-@pytest.mark.parametrize("path,section", [("/", "/"), ("/today", "/"), ("/screener", "/"), ("/ranking", "/"),
+@pytest.mark.parametrize("path,section", [("/", "/"), ("/market", "/"), ("/today", "/"), ("/screener", "/"), ("/ranking", "/"),
                                           ("/stock/BBCA", "/stock/BBCA"), ("/track-record", "/track-record"), ("/eval", "/track-record"),
                                           ("/risk-test", "/track-record"), ("/research", "/track-record"),
                                           ("/health", "/health"), ("/system", "/health"), ("/coverage", "/health")])
@@ -710,11 +712,11 @@ def test_every_page_carries_the_wide_table_script(client):
 
 
 
-def test_today_breadth_counts_only_stocks_that_traded_like_market():
+def test_session_breadth_counts_only_stocks_that_traded_like_market():
     import inspect
-    from vg.web import today
-    assert "AND value > 0" in inspect.getsource(today.market_raw)   # same population as market.breadth, so /today, / and /market agree
-    assert "market_raw(cur, session_date)" in inspect.getsource(today.load)
+    from vg.web import market, today
+    assert "AND value > 0" in inspect.getsource(today.market_raw)   # same population as market.breadth, so / and /market agree
+    assert "today.market_raw(cur, session)" in inspect.getsource(market.load)
 
 
 def test_narrow_screen_css_keeps_mover_cards_swipeable_and_badges_wrappable():
@@ -747,7 +749,7 @@ def test_heat_cells_use_darker_ink_in_the_light_theme_and_phones_fold_long_card_
 
 def test_every_page_title_follows_the_page_heading(client):
     import re as _re
-    for path, heading in (("/health", "System health"), ("/today", "Today"), ("/ranking", "Top rankings")):
+    for path, heading in (("/health", "System health"), ("/market", "Market"), ("/today", "Market"), ("/ranking", "Top rankings")):
         t = client.get(path).text
         assert _re.search(rf"<title>{heading} — Vektor Gauss</title>", t), path
     assert 'rel="icon"' in client.get("/health").text          # no /favicon.ico request, so no 404 in the logs

@@ -1,4 +1,4 @@
-"""The user's own watchlist (`user_watchlist`), edited from the dashboard (/today).
+"""The user's own watchlist (`user_watchlist`), edited from the dashboard (/market; /today serves the same page).
 
 It starts EMPTY and only the user fills it: nothing is copied in from configuration. `VG_WATCHLIST` in `.env` is a different thing; it names
 the stocks the nightly collection pulls tick data for, and it no longer decides what the dashboard shows as "yours".
@@ -19,7 +19,7 @@ MAX_ITEMS = 100             # size of the list
 MAX_PER_REQUEST = 30        # codes read from one form submission
 _TICKER = re.compile(r"^[A-Z0-9]{4}$")
 _SPLIT = re.compile(r"[\s,;]+")
-ALLOWED_NEXT = ("/today", "/")
+ALLOWED_NEXT = ("/market", "/today", "/")   # /today: forms still open in a tab from before 5 Dec 2026
 _STOCK_NEXT = re.compile(r"/stock/[A-Z0-9]{1,8}")
 
 
@@ -48,7 +48,7 @@ def safe_next(value: str | None) -> str:
     A stock page (`/stock/BBCA`, the star on its title card) is allowed by a strict pattern: one stock code, nothing else."""
     if value in ALLOWED_NEXT:
         return value
-    return value if isinstance(value, str) and _STOCK_NEXT.fullmatch(value) else "/today"
+    return value if isinstance(value, str) and _STOCK_NEXT.fullmatch(value) else "/market"
 
 
 # ---- database ---------------------------------------------------------------------------------------------------------------------

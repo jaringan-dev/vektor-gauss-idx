@@ -202,9 +202,9 @@ flowchart LR
   T2["ownership_monthly"] --> P2["Balance position, halaman saham"]
   T3["broker_flows (top-20)"] --> P3["Sinyal BROKER-*, halaman saham"]
   T4["broker_flows_full (semua)"] --> P4["Broker stalker, Broker inventory"]
-  T5["signal_components, signal_log"] --> P5["Screener, Track record, Today, halaman pola"]
+  T5["signal_components, signal_log"] --> P5["Screener, Track record, Market, halaman pola"]
   T6["run_log, analysis_snapshot"] --> P6["System health, Coverage, status Telegram"]
-  T7["user_watchlist"] --> P7["Watchlist di halaman Today"]
+  T7["user_watchlist"] --> P7["Watchlist di halaman Market"]
 ```
 
 | Kelompok | Tabel |
@@ -234,11 +234,10 @@ Aset front-end (15 Nov 2026): CSS, JS, dan font tidak lagi inline di template. `
 | Halaman | Rute | Modul / tabel utama |
 |---|---|---|
 | Screener | `/`, `/screener` | `home.py` (sejak 22 Nov 2026 berbentuk hub ala chartloom.com/c: kotak cari besar `#q-hero` + "Popular" = watchlist lalu nilai transaksi terbesar (`home.popular`), Market summary `today.market_cells` + status EOD (grid "Explore tools" dari `_NAV` diambil 5 Des 2026: hanya mengulang sidebar; `desc` per item tetap ada di `_NAV`); sejak 5 Des 2026 juga "Sector rotation" ringkas (`rotation.mini`: 3 sektor RS-Ratio tertinggi dan 3 terendah, angka sama dengan tampilan default /rotation lewat `rotation._items`, cache `_ROTATION_CACHE` kunci `("rotation-home",)` dengan `_data_version()`) dan "Forward test" (`home.forward_status`: sesi bursa sejak `engine.FREEZE_SINCE` dan sejak tiap amandemen `ruleset.FORWARD_RESTARTS` tanpa tag `VERDICT_RETIRED`, dihitung dengan `tradeflow.is_trading_day`; evaluasi paling awal = sesi ke-65 = 15 Feb 2027 untuk jam utama, 1 Mar 2027 untuk 15 tag amandemen 21 Nov), dan tetap tanpa empat kartu KPI: lalu tabel "In several lists" = `home.overlap`: saham likuid (rata-rata ≥ Rp1 M/sesi) yang muncul di ≥ 3 dari delapan daftar (≥ 2 memberi 138 saham pada 20 Nov; beberapa daftar bergerak bersama, mis. asing jual - ritel beli, jadi jumlahnya bukan bukti independen), dihitung dari daftar LENGKAP, chip per daftar, baris watchlist; setiap saham yang tampil di atas tabel (tabel gabungan, watchlist, kartu delapan kotak) diberi label kuadran tersimpan `signal_components.quadrant` lewat `home.quadrant_map` (sumber: baris `foreignflow.load`, lalu baris screener), tautan ke glosarium; label Not tested; delapan kotak di bawahnya 5 kartu), `listing.py`, `live_scores.py`, `bpi_window.py` (BPI 5 sesi dari ladder `broker_levels` yang dijumlahkan, read-only, bukan tag), `patterns.py` (badge), `evidence.py` (kolom Evidence + klaster "Accumulation signs agree" (dulu "Most agreement", diganti 20 Nov 2026)/"Warnings": tanda akumulasi yang sepakat + peringatan, deskriptif, bukan sinyal), `uptrend.py` (filter "Uptrend with accumulation signs" = lengan UP-ACC uji `uptrend_research.py` pada sesi layar; diuji 20 Nov 2026, tidak didukung, tooltip menyebutnya); sinyal dan harga |
-| Today | `/today`, `/watchlist/add`, `/watchlist/remove` | `today.py`, `watchlist.py`; `user_watchlist` |
 | Top movers | `/movers` | `movers.py`; `price_bars`. Juga di halaman depan `/`: pita berjalan + 5 kartu top-3 (`movers.tape()`; gainer/loser hanya likuid, value/volume/freq hanya pasar reguler; EOD, bisa dijeda, diam untuk reduced-motion; cache sama dengan `/movers`, gagal = hanya pita yang hilang) Blok "From the data feed" (26 Nov 2026, `movers.load_feed_block`, koneksi dan cache sendiri `_MOVERS_FEED_CACHE` supaya `load()` tetap): peringkat harian feed, 20 saham terbesar menurut market cap feed, dan daftar kode screener feed (hanya kode + nama, label Not tested); `feed_movers_daily`, `market_cap_daily`, `feed_screener_daily`; tabel yang belum ada hanya menyembunyikan bloknya, galat dibaca ditampilkan sebagai catatan |
 | Top rankings | `/ranking` | `listing.py` |
 | Sector rotation | `/rotation` | `rotation.py` |
-| Market | `/market` | `market.py` (memakai `movers.py`); `index_bars`, `price_bars`, `disclosure_filings`, `trading_halts`, `corp_actions`, `hsc_events`; IPO/listing baru belum ada feed |
+| Market | `/market` (juga `/today`: halaman Today digabung ke sini 5 Des 2026, keputusan pemilik), `/watchlist/add`, `/watchlist/remove` | `market.py` (memakai `movers.py` dan `today.py`: sel sesi `today.market_cells` sama dengan Market summary di `/`, saham watchlist + holdings, daftar asing likuid diurut net asing SESI ITU `nff_d0` lewat `today.session_lists`, bukan `nff_w1` yang 5 sesi sebelumnya), `watchlist.py`; `index_bars`, `price_bars`, `signal_components`, `user_watchlist`, `disclosure_filings`, `trading_halts`, `corp_actions`, `hsc_events` (peristiwa bertanggal sesi dipisah dari "Other recent"); panel BROKER2-ASING tidak ikut (tetap di Screener); IPO/listing baru belum ada feed |
 | Business groups | `/groups` | `groups.py` (daftar grup DIKURASI MANUAL di kode, 8 grup, dibaca dari peta konglomerat Sectors.app 2026-11-12 — bukan data resmi, bukan hasil hitung); `price_bars`, `tickers` |
 | Indices | `/indices` | `indices.py`; `index_bars` (1d/1w/1m/YTD dihitung dari close sendiri; indeks yang berhenti dipisah; konstituen indeks TIDAK ada di data) |
 | Exchange calendar | `/calendar` | `tradingcal.py` (holiday dates from `tradeflow.NON_TRADING_DAYS`, sessions from `trading_calendar`) |
@@ -268,7 +267,7 @@ dibuka ke jaringan (`auth.py`). Pengerasan BL-33 (13 Nov 2026): `/docs`, `/redoc
 
 ### Telegram dan pemantauan
 
-- `digest.py` dan `telegram.py`: ringkasan EOD harian dan evaluasi mingguan; bagian WATCHLIST mengikuti daftar yang Anda isi di halaman Today.
+- `digest.py` dan `telegram.py`: ringkasan EOD harian dan evaluasi mingguan; bagian WATCHLIST mengikuti daftar yang Anda isi di halaman Market.
 - `status.py` dan `watch.py`: pemeriksaan "apakah sistem benar-benar berjalan": kesegaran data, kegagalan koleksi, tiap koleksi harian
   sudah jalan, recorder per sesi, kuota feed, K7, backup, disk. Dikirim ke Telegram dan tampil di System health.
 - `reminder.py` (`vg remind-verify`): pengingat verifikasi satu kali setelah compute pertama yang sehat.

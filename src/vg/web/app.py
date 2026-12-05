@@ -37,7 +37,6 @@ from . import status as gate
 from . import pattern as patternmod
 from . import stock as stockmod
 from . import suggest as suggestmod
-from . import today as todaymod
 from .cache import TTLCache
 
 _TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -89,8 +88,7 @@ _GLOSSARY_JSON = json.dumps(glossary.popover_data(), ensure_ascii=False).replace
 _NAV = [
     {"title": "Overview", "items": [
         {"key": "home", "label": "Screener", "href": "/", "icon": "📊", "desc": "Every stock with a pattern or a broker score this session, with filters"},
-        {"key": "today", "label": "Today", "href": "/today", "icon": "☀️", "desc": "The session in sentences, your watchlist, where foreign money went"},
-        {"key": "market", "label": "Market", "href": "/market", "icon": "🏛️", "desc": "Index, breadth, filings, trading halts and corporate actions"},
+        {"key": "market", "label": "Market", "href": "/market", "icon": "🏛️", "desc": "The latest session: index, breadth, your stocks, foreign money, filings and halts"},
     ]},
     {"title": "Patterns", "items": [
         {"key": "tracker", "label": "Track record", "href": "/track-record", "icon": "📈", "desc": "How each pattern did afterwards, before and after the forward clock"},
@@ -134,7 +132,7 @@ _TOP_NAV = [
     {"key": "system", "label": "System Monitor", "href": "/health"},
 ]
 # active_page (the sidebar key) -> top-bar section. A route can override it with ctx["section"] (the stock page does).
-_SECTION = {"home": "screener", "today": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "runtrade": "screener",
+_SECTION = {"home": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "runtrade": "screener",
             "rotation": "screener", "calendar": "screener", "indices": "screener", "market": "screener", "groups": "screener",
             "balance": "stock", "seasonality": "stock", "stalker": "stock", "inventory": "stock", "txchart": "stock",
             "tracker": "eval", "risk": "eval", "research": "eval", "health": "system", "coverage": "system"}
@@ -196,7 +194,7 @@ def _holdings() -> tuple[str, ...]:
 
 
 def _watchlist() -> list[str]:
-    """The user's own watchlist. A failed read is an empty list here (the /today panel reports it); it never breaks the page it decorates.
+    """The user's own watchlist. A failed read is an empty list here (the /market panel reports it); it never breaks the page it decorates.
     Public mode shows no personal list."""
     if _is_public():
         return []
@@ -347,19 +345,8 @@ def _first_eval_t() -> str:
     return homemod.forward_status(date.today())["earliest_t"]
 
 
-def _track_summary() -> dict | None:
-    """How many patterns are tracked and what their forward-test verdicts are (for the Today page)."""
-    try:
-        rows = _cached_view_rows(CONFIG.forward_since)[0] if CONFIG.forward_since else _cached_view_rows(None)[0]
-    except Exception:  # noqa: BLE001
-        return None
-    codes = [r["status"].code for r in rows]
-    return {"n": len(rows), "passed": codes.count(gate.READY), "failing": codes.count(gate.FAILING), "probation": codes.count(gate.PROBATION)}
-
-
-# Today and pattern pages run several aggregate queries (about 1.5 s cold) but only change after the EOD run, so the built view is kept for
-# 10 minutes per signal date; `?fresh=1` recomputes. The page prints when it was built, so the cache is never hidden.
-_TODAY_CACHE = TTLCache(ttl_seconds=600, serve_stale=True, wait_on_new_version=True)
+# Pattern pages run several aggregate queries (about 1.5 s cold) but only change after the EOD run, so the built view is kept for
+# 10 minutes per pattern; `?fresh=1` recomputes. The page prints when it was built, so the cache is never hidden.
 _PATTERN_CACHE = TTLCache(ttl_seconds=600, serve_stale=True)
 
 
@@ -442,31 +429,6 @@ def _retail_test() -> dict | None:
         return None
     payload, computed = snap
     return retail_research.summary(payload, computed)
-
-
-@app.get("/today", response_class=HTMLResponse)
-def today(request: Request, fresh: bool = False) -> HTMLResponse:
-    ctx: dict = {"active_page": "today", "error": None, "v": None, "empty": False, "computed_at": None, "cache_hit": False,
-                 "wl": set(), "wl_list": [], "wl_error": None, "wl_msgs": watchlistmod.messages(dict(request.query_params)),
-                 "held": set(_holdings())}
-    try:
-        ctx["wl_list"] = _watchlist() if _is_public() else watchlistmod.load()
-    except Exception as exc:  # noqa: BLE001 — the rest of the page still works; the panel says why the list is missing
-        ctx["wl_error"] = f"{type(exc).__name__}: {exc}"
-    ctx["wl"] = set(ctx["wl_list"])
-    try:
-        sd = engine.latest_signal_date()
-        if sd is None:
-            ctx["empty"] = True
-        else:
-            watch = list(dict.fromkeys((*ctx["wl_list"], *_holdings())))
-            ctx["v"], wall, ctx["cache_hit"] = _TODAY_CACHE.get_or_compute(
-                ("today", sd, tuple(watch)), lambda: todaymod.build_view(todaymod.load(sd, watch), _track_summary()), version=_data_version(),
-                fresh=fresh)
-            ctx["computed_at"] = datetime.fromtimestamp(wall).strftime("%H:%M")
-    except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
-        ctx["error"] = f"{type(exc).__name__}: {exc}"
-    return _render("today.html", ctx)
 
 
 async def _form(request: Request) -> dict[str, str]:
@@ -717,15 +679,24 @@ def business_groups(group: str = "", sort: str = "") -> HTMLResponse:
     return _render("groups.html", ctx)
 
 
-_MARKET_CACHE = TTLCache(ttl_seconds=120)
+_MARKET_CACHE = TTLCache(ttl_seconds=120, wait_on_new_version=True)
 
 
+# `/today` serves the same page (5 Dec 2026: the owner merged "Today" into Market), so old bookmarks and `/today#watchlist` links keep working.
 @app.get("/market", response_class=HTMLResponse)
-def market() -> HTMLResponse:
-    """The day in the market: Composite, breadth, leaders, corporate actions and the latest exchange notices."""
-    ctx: dict = {"active_page": "market", "error": None, "v": None}
+@app.get("/today", response_class=HTMLResponse)
+def market(request: Request) -> HTMLResponse:
+    """The latest session: Composite, breadth, the user's stocks, leaders, foreign flow of the session, its exchange events and what comes next."""
+    ctx: dict = {"active_page": "market", "error": None, "v": None, "wl": set(), "wl_list": [], "wl_error": None,
+                 "wl_msgs": watchlistmod.messages(dict(request.query_params)), "held": set(_holdings())}
     try:
-        raw, _wall, _hit = _MARKET_CACHE.get_or_compute(("market",), marketmod.load)
+        ctx["wl_list"] = _watchlist() if _is_public() else watchlistmod.load()
+    except Exception as exc:  # noqa: BLE001 — the rest of the page still works; the panel says why the list is missing
+        ctx["wl_error"] = f"{type(exc).__name__}: {exc}"
+    ctx["wl"] = set(ctx["wl_list"])
+    watch = tuple(dict.fromkeys((*ctx["wl_list"], *_holdings())))
+    try:
+        raw, _wall, _hit = _MARKET_CACHE.get_or_compute(("market", watch), lambda: marketmod.load(watch), version=_data_version())
         ctx["v"] = marketmod.build_view(raw)
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
