@@ -288,6 +288,7 @@ dibuka ke jaringan (`auth.py`). Pengerasan BL-33 (13 Nov 2026): `/docs`, `/redoc
   `disclosure_rules`; komentar dibuang). `compute` menulis versi + hash ke setiap baris BARU `signal_snapshot` (`ruleset_version`,
   `ruleset_hash`; insert-only). `tests/test_ruleset_frozen.py` membuat CI merah bila aturan berubah tanpa versi baru: aturan baru = TAG baru.
   Register hipotesis forward bertanggal: `FORWARD-REGISTER.md` (jam forward 2026-11-09, evaluasi paling awal 15 Feb 2027).
+  Evaluasinya: `src/vg/forward_eval.py` / `vg forward-eval [--until] [--out DIR]` (5 Des 2026): §2-§6 register persis (universe P, pembanding B2/B1/B3, biaya A/B/C, bootstrap blok atas hari, BH atas 17 tag, kelas §6), hanya SELECT. Sebelum tanggal evaluasi pertama hanya mencetak ukuran sampel. r5 dihitung dengan SQL `outcomes2` sendiri tetapi begitu sesi t+5 ada (outcomes2 menunggu t+10), jadi verdict mungkin dari sesi ke-65 (15 Feb 2027; tag A1 1 Mar 2027); outcomes2.py tidak diubah.
   Batch 4 (21 Nov 2026, tanpa perubahan ruleset): `risk_eval` hanya membaca sinyal sebelum `FREEZE_SINCE` (seperti research dan
   edge-inference); `edge.load_cur` hanya in-sample (seperti `load_stats`); riwayat pola di halaman saham memakai `ret2_h5` dan menandai
   sampel tiap hari. `sql_baca` (opsmcp) dibatasi 201 baris di sisi server; `db/vg_ro_hardening.sql` (temp_file_limit, tanpa TEMP untuk

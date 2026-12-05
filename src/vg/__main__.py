@@ -282,6 +282,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="only signals on/after this date (forward-test window); "
                          "without it, prints in-sample + a forward block if VG_FORWARD_SINCE is set")
 
+    fe = sub.add_parser("forward-eval", help="the first forward evaluation as FORWARD-REGISTER.md §2-§6 fixed it (read-only; before "
+                        "the first evaluation date it prints sample sizes only)")
+    fe.add_argument("--until", metavar="YYYY-MM-DD", help="last signal day to include (default: the last one with a 5-session return)")
+    fe.add_argument("--out", metavar="DIR", help="also write report.md and report.json to this folder")
+
     dg = sub.add_parser("digest", help="build the Telegram EOD digest (or --weekly eval)")
     dg.add_argument("--date", metavar="YYYY-MM-DD", help="digest for a specific trading day")
     dg.add_argument("--weekly", action="store_true", help="the weekly eval message instead")
@@ -1105,6 +1110,31 @@ def main(argv: list[str] | None = None) -> int:
                 pr_table(fwd, f"forward — signals on/after {CONFIG.forward_since} (VG_FORWARD_SINCE)")
             else:
                 print(f"\nforward (on/after {CONFIG.forward_since}): no paper trades yet")
+        return 0
+
+    if args.cmd == "forward-eval":
+        import json
+        from pathlib import Path
+
+        from . import forward_eval as fe
+
+        today = datetime.now(fe.WIB).date()
+        until = _d(args.until) if args.until else None
+        data = fe.load(until)
+        results = fe.evaluate(data)
+        head = fe.header(data, until, today)
+        early = today < fe.first_eval_date()
+        text = fe.sample_markdown(head, results) if early else fe.markdown(head, results)
+        print(text)
+        if args.out:
+            out = Path(args.out)
+            out.mkdir(parents=True, exist_ok=True)
+            keep = ("tag", "family", "clock_start", "n", "signal_days", "dropped_few_peers", "n_raw")
+            payload = {"header": head, "sample_only": early,
+                       "results": [{k: r[k] for k in keep} for r in results] if early else results}
+            (out / "report.md").write_text(text + "\n", encoding="utf-8")
+            (out / "report.json").write_text(json.dumps(payload, indent=1, default=str) + "\n", encoding="utf-8")
+            print(f"\nwritten: {out / 'report.md'}, {out / 'report.json'}")
         return 0
 
     if args.cmd == "eval":
