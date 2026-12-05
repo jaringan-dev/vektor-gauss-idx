@@ -1,0 +1,5 @@
+/* Insider filings (/insider): the shared filter-bar look (base.css form.filterbar) with wider date and name boxes. */
+form.filterbar.ins-form input[type=date] { width:auto; text-transform:none; letter-spacing:0; font-weight:500; }
+form.filterbar.ins-form input#in-ticker { width:8ch; }
+form.filterbar.ins-form input#in-name { width:24ch; }
+form.filterbar.ins-form > a { font-size:14px; }

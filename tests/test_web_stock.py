@@ -692,6 +692,13 @@ def test_secondary_sections_start_folded_with_their_heading_visible(client, monk
     assert 'class="panel fold" id="patterns"' not in t and '<details class="panel fold" id="risk"' not in t   # the core stays open
 
 
+def test_the_ownership_filings_panel_links_to_the_insider_page_for_this_stock(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _raw())
+    t = client.get("/stock/BBCA").text
+    panel = t.split('id="filings"', 1)[1].split("</details>", 1)[0]
+    assert '<a href="/insider?ticker=BBCA">All filings for BBCA on the Insider filings page</a>' in panel
+
+
 def test_corp_detail_shows_a_bare_cash_dividend_as_rupiah_and_leaves_ratios_alone():
     from vg.web.stock import corp_detail
 

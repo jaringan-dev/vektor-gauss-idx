@@ -642,6 +642,7 @@
     {% set dc = v.disclosures %}
     <details class="panel fold" id="filings">
       <summary><h2>Ownership filings: 5%+ holders and insiders</h2></summary>
+      <p class="note"><a href="/insider?ticker={{ ticker }}">All filings for {{ ticker }} on the Insider filings page</a> (filters, estimated values, every reporter).</p>
       {% if dc.state == 'parsed' %}
       <p class="note">What holders and insiders reported to the exchange (via KSEI), newest first. Showing {{ dc.shown }}{% if dc.total > dc.shown %} of {{ dc.total }}{% endif %} reported transactions.
         This is only what was filed: it is not a full list of this stock's shareholders, and a filing can arrive days after the trade.

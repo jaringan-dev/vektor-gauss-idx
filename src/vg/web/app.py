@@ -31,6 +31,7 @@ from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, upcoming as upcomingmod, watchlist as watchlistmod
 from . import balance as balancemod, chartapi, inventory as inventorymod, lbreprogress, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from . import txchart as txchartmod
+from . import insider as insidermod
 from . import auth
 from .auth import AuthMiddleware
 from . import status as gate
@@ -111,6 +112,7 @@ _NAV = [
         {"key": "inventory", "label": "Broker inventory", "href": "/inventory", "icon": "📦", "desc": "The running net position of the top brokers in one stock"},
         {"key": "txchart", "label": "Transaction chart", "href": "/transaction-chart", "icon": "📊", "desc": "The running net of foreign, retail and institution brokers in one stock"},
         {"key": "retail_flow", "label": "Retail flow", "href": "/retail-flow", "icon": "👥", "desc": "Where retail-app brokers bought or sold over 15 sessions"},
+        {"key": "insider", "label": "Insider filings", "href": "/insider", "icon": "🧾", "desc": "Ownership changes reported by directors, commissioners and 5%+ holders, every stock"},
     ]},
     {"title": "Data", "items": [
         {"key": "calendar", "label": "Exchange calendar", "href": "/calendar", "icon": "📅", "desc": "Trading days, holidays and the sessions on record"},
@@ -134,7 +136,7 @@ _TOP_NAV = [
 # active_page (the sidebar key) -> top-bar section. A route can override it with ctx["section"] (the stock page does).
 _SECTION = {"home": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "runtrade": "screener",
             "rotation": "screener", "calendar": "screener", "indices": "screener", "market": "screener", "groups": "screener",
-            "balance": "stock", "seasonality": "stock", "stalker": "stock", "inventory": "stock", "txchart": "stock",
+            "balance": "stock", "seasonality": "stock", "stalker": "stock", "inventory": "stock", "txchart": "stock", "insider": "stock",
             "tracker": "eval", "risk": "eval", "research": "eval", "health": "system", "coverage": "system"}
 
 
@@ -701,6 +703,24 @@ def market(request: Request) -> HTMLResponse:
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
     return _render("market.html", ctx)
+
+
+_INSIDER_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=60, wait_on_new_version=True)
+
+
+@app.get("/insider", response_class=HTMLResponse)
+def insider_filings(request: Request) -> HTMLResponse:
+    """Ownership changes reported by directors, commissioners and 5%+ holders across every stock (IDX forms; RENCANA-INSIDER.md)."""
+    p = insidermod.clean(dict(request.query_params), datetime.now(ZoneInfo("Asia/Jakarta")).date())
+    ctx: dict = {"active_page": "insider", "error": None, "v": None, "p": p, "actions": insidermod.ACTIONS, "roles": insidermod.ROLES,
+                 "sorts": insidermod.SORTS}
+    try:
+        raw, _wall, _hit = _INSIDER_CACHE.get_or_compute(("insider", p["from"], p["to"], p["ticker"], p["name"]),
+                                                         lambda: insidermod.load(p), version=_data_version())
+        ctx["v"] = insidermod.build_view(raw, p)
+    except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
+        ctx["error"] = f"{type(exc).__name__}: {exc}"
+    return _render("insider.html", ctx)
 
 
 _INDICES_CACHE = TTLCache(ttl_seconds=300)

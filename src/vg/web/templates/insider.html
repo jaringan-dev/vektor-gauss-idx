@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "_macros.html" import term, ticker, db_error, disclaimer %}
+{% block title %}Insider filings — Vektor Gauss{% endblock %}
+{% block subtitle %}Insider filings{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ static_url('css/insider.css') }}">{% endblock %}
+
+{#- Every ownership change reported by directors, commissioners and 5%+ holders (IDX "Laporan Kepemilikan" forms; insider.py).
+    Descriptive: nothing here says what to do. -#}
+
+{% block content %}
+  <div class="panel">
+    <form method="get" action="/insider" class="filterbar ins-form" aria-label="Filter the insider filings">
+      <label for="in-from">From</label><input id="in-from" type="date" name="from" value="{{ p['from'].isoformat() }}">
+      <label for="in-to">To</label><input id="in-to" type="date" name="to" value="{{ p['to'].isoformat() }}">
+      <label for="in-ticker">Stock</label><input id="in-ticker" name="ticker" value="{{ p.ticker }}" maxlength="4" autocomplete="off" placeholder="BBCA">
+      <label for="in-name">Name</label><input id="in-name" name="name" value="{{ p.name }}" maxlength="80" autocomplete="off" placeholder="exact name on the form">
+      <label for="in-action">Action</label><select id="in-action" name="action"><option value="">All</option>{% for k, w in actions.items() %}<option value="{{ k }}"{% if p.action == k %} selected{% endif %}>{{ w }}</option>{% endfor %}</select>
+      <label for="in-role">Reporter</label><select id="in-role" name="role"><option value="">All</option>{% for k, w in roles.items() %}<option value="{{ k }}"{% if p.role == k %} selected{% endif %}>{{ w }}</option>{% endfor %}</select>
+      <label for="in-market">Rows</label><select id="in-market" name="market"><option value="1"{% if p.market %} selected{% endif %}>Market trades only</option><option value="0"{% if not p.market %} selected{% endif %}>All, non-market marked</option></select>
+      <label for="in-sort">Order</label><select id="in-sort" name="sort">{% for k, w in sorts.items() %}<option value="{{ k }}"{% if p.sort == k %} selected{% endif %}>{{ w }}</option>{% endfor %}</select>
+      <button type="submit" class="menu-btn">Show</button> <a href="/insider">Clear</a>
+    </form>
+  </div>
+
+  {% if error %}
+    {{ db_error(error) }}
+  {% else %}
+    <div class="answer"><span class="q">Who reported a change in their holding between {{ p['from'] }} and {{ p['to'] }}?</span>
+      {{ '{:,}'.format(v.total) }} reported transactions in {{ v.n_stocks }} stocks{% if p.ticker %} (stock {{ p.ticker }}){% endif %}{% if p.name %} by {{ p.name }}{% endif %}.
+      {% if v.n_hidden %}{{ v.n_hidden }} of them are not market trades ({% for r, n in v.reasons %}{{ r }}: {{ n }}{{ ', ' if not loop.last }}{% endfor %})
+        {% if p.market %}and are hidden: <a href="{{ v.show_all }}">show them</a>.{% else %}and are listed, marked: <a href="{{ v.market_only }}">hide them</a>.{% endif %}{% endif %}
+      These are what holders reported to the exchange, not signals: the insider patterns are tracked on their own pages
+      (<a href="/pattern/INSIDER2-AKUM">insiders buying</a>, <a href="/pattern/SUBSTANTIAL2-AKUM">5%+ holders buying</a>).
+    </div>
+
+    {% if v.partial %}<p class="wide-note" role="note">Our collection of these forms is complete from {{ v.full_since }}. Earlier months hold only a few forms, so a range that starts before that date undercounts.</p>{% endif %}
+    {% if v.unparsed %}<p class="wide-note">{{ v.unparsed }} filing{{ 's' if v.unparsed != 1 }} in this range {{ 'have' if v.unparsed != 1 else 'has' }} no rows read from their form yet; they are not in the table.</p>{% endif %}
+
+    {% if v.name_stocks %}
+    <div class="panel"><h2>{{ p.name }}</h2>
+      <p class="note">Reported in {{ v.name_stocks|length }} stocks in this range: {% for t in v.name_stocks %}{{ ticker(t) }}{{ ', ' if not loop.last }}{% endfor %}.
+        Names are matched exactly as written on the form; the same person written differently on another form is not joined.</p></div>
+    {% endif %}
+
+    {% if v.stocks and not p.ticker %}
+    <div class="panel">
+      <h2>Stocks with the largest reported market value <span class="note" style="font-weight:400">· market trades only, in this range</span></h2>
+      <table aria-label="Stocks with the largest reported market value">
+        <thead><tr><th scope="col" style="text-align:left">Stock</th><th scope="col">Reported buys</th><th scope="col">Est. value</th><th scope="col">Reported sells</th><th scope="col">Est. value</th></tr></thead>
+        <tbody>{% for s in v.stocks %}<tr><td style="text-align:left">{{ ticker(s.ticker) }} <a class="note" href="/insider?ticker={{ s.ticker }}&from={{ p['from'] }}&to={{ p['to'] }}">filings</a></td>
+          <td>{{ s.buy_n }}</td><td class="pos">{{ s.buy_t }}</td><td>{{ s.sell_n }}</td><td class="neg">{{ s.sell_t }}</td></tr>{% endfor %}</tbody>
+      </table>
+      <p class="wide-note">Counts and estimated values of what was reported, by stock. A row without a price on the form or a close that day is counted but adds no value{% if v.stocks|selectattr('no_value')|list %} ({{ v.stocks|sum(attribute='no_value') }} such rows above){% endif %}.</p>
+    </div>
+    {% endif %}
+
+    <div class="panel">
+      <h2>Reported transactions <span class="note" style="font-weight:400">· {{ sorts[p.sort]|lower }}{% if p.market %}, market trades only{% endif %}</span></h2>
+      {% if v.rows %}
+      <div class="xscroll"><table class="sticky" aria-label="Reported insider and 5%+ holder transactions">
+        <thead><tr><th scope="col" style="text-align:left">Stock</th><th scope="col" style="text-align:left">Filed</th><th scope="col" style="text-align:left">Traded</th>
+          <th scope="col" style="text-align:left">Name</th><th scope="col" style="text-align:left">Reporter</th><th scope="col" style="text-align:left">Action</th>
+          <th scope="col">Shares</th><th scope="col">Price</th><th scope="col">Est. value</th><th scope="col">Holding (voting rights)</th>
+          <th scope="col" style="text-align:left">Purpose</th><th scope="col">Form</th></tr></thead>
+        <tbody>{% for r in v.rows %}
+          <tr>
+            <td style="text-align:left">{{ ticker(r.ticker) }}</td>
+            <td style="text-align:left">{{ r.filed }}</td>
+            <td style="text-align:left">{{ r.tdate or '—' }}{% if r.late and r.late > 30 %} <span class="note" title="Filed {{ r.late }} days after the transaction">(filed {{ r.late }} days later)</span>{% endif %}</td>
+            <td class="wrap" style="text-align:left"><a href="/insider?name={{ r.name_key|urlencode }}&from={{ p['from'] }}&to={{ p['to'] }}">{{ r.name }}</a></td>
+            <td style="text-align:left">{{ r.role }}{% if r.controller %}, controlling{% endif %}</td>
+            <td style="text-align:left" class="{{ r.action_c }}">{{ r.action_word }}{% if r.raw_type and r.action == 'other' %} <span class="note">({{ r.raw_type }})</span>{% endif %}{% if r.not_market %}<br><span class="pbadge" title="Not a market buy or sell: {{ r.purpose }}">not a market trade: {{ r.not_market }}</span>{% endif %}</td>
+            <td>{{ r.qty_t }}</td><td>{{ r.price_t }}</td>
+            <td>{{ r.value_t }}{% if r.estimated %} <span class="note" title="No price on the form: shares × that day's close">est.</span>{% endif %}</td>
+            <td>{{ r.holding }}{% if r.change is not none %}<br><span class="note">{{ r.change_t }}</span>{% endif %}</td>
+            <td class="wrap" style="text-align:left">{{ r.purpose or '—' }}
+              {% if r.unread %}<br><span class="note">transaction table not read: see the form</span>{% endif %}</td>
+            <td>{% if r.pdf %}<a href="{{ r.pdf }}" rel="noopener noreferrer" target="_blank">PDF</a>{% else %}—{% endif %}</td>
+          </tr>{% endfor %}</tbody>
+      </table></div>
+      {% if v.pg.pages > 1 %}
+      <nav class="pager" aria-label="Pages">
+        {% if v.prev %}<a class="fchip" href="/insider{{ v.prev }}" rel="prev">← Previous</a>{% else %}<span class="fchip off">← Previous</span>{% endif %}
+        <span>Page {{ v.pg.page }} of {{ v.pg.pages }} · {{ '{:,}'.format(v.n_shown) }} rows</span>
+        {% if v.next %}<a class="fchip" href="/insider{{ v.next }}" rel="next">Next →</a>{% else %}<span class="fchip off">Next →</span>{% endif %}
+      </nav>
+      {% endif %}
+      {% else %}<p class="note">No reported transaction matches these filters.</p>{% endif %}
+      <p class="wide-note">Source: the exchange's ownership-report announcements (POJK 4/2024) and the KSEI form attached to each, collected and read every evening.
+        Est. value is shares × the form's price, or × that day's close when the form has no price (marked est.). "Holding" is the share of voting rights before and after.
+        Not shown: the KSEI daily register of 5%+ holders (no public daily source found) and the data feed's insider list.</p>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block footer %}
+  {{ disclaimer() }}
+{% endblock %}
