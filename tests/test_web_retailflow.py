@@ -238,11 +238,26 @@ def test_foreign_load_reads_five_price_sessions_and_only_selects():
 
     from vg.web import foreignflow as ff
 
-    cur = _Cur([(d,) for d in reversed(DAYS[:5])], [("AAAA", Decimal(5), Decimal(100), 5, Decimal("0.01"), Decimal(110), Decimal(100), "AKUMULASI")])
-    out = ff.load(cur, DAYS[4])
+    # the database returns the 6 latest sessions up to the session (newest first); the value is summed over the 5 BEFORE it, the days of nff_w1
+    cur = _Cur([(d,) for d in reversed(DAYS[:6])], [("AAAA", Decimal(5), Decimal(100), 5, Decimal("0.01"), Decimal(110), Decimal(100), "AKUMULASI")])
+    out = ff.load(cur, DAYS[5])
     assert out == {"days": DAYS[:5], "rows": [{"ticker": "AAAA", "net": 5.0, "val": 100.0, "n": 5, "chg5": 0.01, "close": 110.0, "prev": 100.0,
                                                     "quadrant": "AKUMULASI"}]}
+    assert cur.log[1][1]["days"] == DAYS[:5] and DAYS[5] not in cur.log[1][1]["days"]      # the session's own value is not in the share
     assert all(s.lstrip().upper().startswith("SELECT") for s, _p in cur.log) and "nff_w1" in cur.log[1][0]
+
+
+def test_the_value_window_is_the_five_sessions_before_the_session_like_nff_w1():
+    """5 Dec 2026: the value was summed over the 5 latest sessions INCLUDING the session while nff_w1 covers the 5 before it, so the
+    share compared two different windows (ADMF -107.7% of value on 4 Dec). Both now cover days 1-5 back."""
+    from vg import engine
+    from vg.web import foreignflow as ff
+
+    src = (Path(engine.__file__)).read_text(encoding="utf-8")
+    assert "c.nff_w1, c.nff_w2, c.nff_w3, c.nff_w4 = wsum(1, 5)," in src                 # if nff_w1's window moves, this must move too
+    assert ff.value_days(DAYS[:6], DAYS[5]) == DAYS[:5]                                    # the session's own day is left out
+    assert ff.value_days(DAYS[:5], DAYS[5]) == DAYS[:5]                                    # session not stored yet: still the 5 before
+    assert ff.value_days(DAYS[:3], DAYS[3]) == DAYS[:3]                                    # short history: what there is, no padding
 
 
 def test_home_shows_the_foreign_boxes_and_says_when_they_could_not_be_read(client, monkeypatch):  # noqa: F811

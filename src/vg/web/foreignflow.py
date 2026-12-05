@@ -4,9 +4,9 @@ The number is `signal_components.nff_w1`: IDX's own foreign buy minus foreign se
 wsum(1, 5); the session's own flow, nff_d0, is not in it, and the box text says so since 5 Dec 2026), in rupiah (the engine
 computes it from `price_bars.foreign_buy_vol` / `foreign_sell_vol`; the same column the Foreign-flow screener sorts on). It counts
 every foreign account as IDX reports it, not broker codes. The share is that net against the stock's traded value (`price_bars.value`)
-summed over the 5 latest sessions INCLUDING the session: one session later than the net's window. Found 5 Dec 2026 and reported to
-the owner (session 4 Dec: same top 5, 3-4 stocks a side in or out at the listing threshold, some shares off by up to 28 points);
-not changed yet.
+in the same 5 sessions before the session (`value_days`). Until 5 Dec 2026 the value was summed over the 5 latest sessions INCLUDING
+the session, one session later than the net (session 4 Dec: same top 5, 3-4 stocks a side in or out at the listing threshold, some
+shares off by up to 28 points, e.g. ADMF -107.7% of value); aligned on the owner's decision of 5 Dec 2026.
 
 Same listing rules as the retail-flow boxes (retailflow.py), so the two rows read alike: at least Rp1B traded a session on average,
 and a net of at least 5% of traded value OR at least Rp50B; largest rupiah first. Descriptive only.
@@ -22,7 +22,7 @@ from decimal import Decimal
 from . import fmt
 from .retailflow import BOX_MAX, MIN_AVG_VALUE, MIN_NET_IDR, MIN_SHARE, idr_short
 
-WINDOW = 5                    # sessions in nff_w1
+WINDOW = 5                    # sessions in nff_w1: days 1-5 back from the session (engine wsum(1, 5)); the session itself is not in it
 
 _SQL = """
 SELECT sc.ticker, sc.nff_w1, w.val, w.n, sc.price_chg_5d, pb.close, pb.prev, sc.quadrant
@@ -38,12 +38,18 @@ def _num(v):
     return float(v) if isinstance(v, Decimal) else v
 
 
+def value_days(stored: list[date], session_date: date) -> list[date]:
+    """The sessions whose traded value the share is taken against: the WINDOW stored sessions before `session_date`, oldest first.
+    The same days as nff_w1, so the share compares one window with itself; the session's own day is left out even when it is stored."""
+    return sorted(d for d in stored if d < session_date)[-WINDOW:]
+
+
 def load(cur, session_date: date) -> dict:
-    """{"days": [...5 sessions], "rows": [{ticker, net, val, n, chg5, close, prev, quadrant}]}. READ-ONLY.
+    """{"days": [...5 sessions before the session], "rows": [{ticker, net, val, n, chg5, close, prev, quadrant}]}. READ-ONLY.
     `quadrant` is the engine's stored reading for the session (signal_components.quadrant); the home page labels every stock it shows with it."""
     cur.execute("SELECT DISTINCT session_date FROM price_bars WHERE session_date <= %(d)s ORDER BY 1 DESC LIMIT %(w)s",
-                {"d": session_date, "w": WINDOW})
-    days = sorted(r[0] for r in cur.fetchall())
+                {"d": session_date, "w": WINDOW + 1})
+    days = value_days([r[0] for r in cur.fetchall()], session_date)
     if not days:
         return {"days": [], "rows": []}
     cur.execute(_SQL, {"d": session_date, "days": days})
