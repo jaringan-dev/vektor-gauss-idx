@@ -228,3 +228,33 @@ def test_returns_sql_refuses_if_outcomes2_changes_its_gate(monkeypatch):
     monkeypatch.setattr(outcomes2, "_RETURNS", outcomes2._RETURNS.replace("t0.rn + 10 <=", "t0.rn + 11 <="))
     with pytest.raises(RuntimeError):
         fe.returns_sql()
+
+
+def _amendment(name: str) -> str:
+    m = re.search(rf"^### {name} .*?(?=^### |\Z)", REGISTER, re.M | re.S)
+    assert m, f"FORWARD-REGISTER.md has no amendment {name}"
+    return m.group(0)
+
+
+def test_amendment_a3_fixes_both_readings_and_the_script_follows_it():
+    a3 = _amendment("A3")
+    assert "seluruh selang edge B2 di atas 0" in a3 and "`negative_consistent`" in a3
+    assert "Sampel minimum §5 dihitung pada sampel keputusan" in a3 and "pembanding B2 (≥ 5 pembanding)" in a3
+    assert "Tidak ada aturan sinyal, ambang, atau tanggal yang berubah" in a3
+    assert "amandemen A3 butir 1" in _section(6) and "amandemen A3 butir 2" in _section(5)
+    # reading 1: a whole interval below 0 is never Promising, whatever its q
+    assert fe.classify("MARKDOWN", 400, 90, -0.03, -0.01, 0.001, 0.009)["class"] == fe.NO_EVIDENCE
+    # reading 2: the minimum is on the decision sample, so signals dropped for too few peers do not count towards it
+    raw = [_row("A", 0.1, 0.05)] + [_row(f"U{i}", 0.0, 0.05) for i in range(4)] + [_row(f"F{i}", 0.0, 0.0) for i in range(20)]
+    sig, dropped = fe.edges(date(2026, 11, 9), fe.universe(raw), {"A"}, "B2")
+    assert (len(sig), dropped) == (0, 1)
+
+
+def test_the_full_report_names_the_a3_readings(monkeypatch, capsys):
+    import vg.__main__ as cli
+
+    monkeypatch.setattr(fe, "load", lambda until=None: _data(30))
+    monkeypatch.setattr(fe, "first_eval_date", lambda since=fe.FREEZE_SINCE: date(2000, 1, 1))
+    monkeypatch.setattr(fe.ruleset, "fingerprint", lambda: "f" * 64)
+    assert cli.main(["forward-eval"]) == 0
+    assert "Readings of amendment A3" in capsys.readouterr().out

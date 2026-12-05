@@ -47,7 +47,7 @@ Untuk tiap tag *i*: **H0**: rata-rata return 5 sesi (`r5` v2) saham bertag sama 
 
 ## 5. Sampel minimum dan tanggal evaluasi paling awal
 
-- Per tag: **≥ 300 sinyal dan ≥ 60 hari bersinyal**. Di bawah itu = **Inconclusive**, tanpa pengecualian.
+- Per tag: **≥ 300 sinyal dan ≥ 60 hari bersinyal**. Di bawah itu = **Inconclusive**, tanpa pengecualian. Yang dihitung: sampel keputusan (amandemen A3 butir 2).
 - 60 sesi bursa dari 2026-11-09 jatuh pada awal Februari 2027, ditambah 5 sesi sampai `r5` sinyal terakhir terselesaikan: evaluasi pertama **paling awal 15 Februari 2027** (sesi ke-65 menurut kalender bursa `tradeflow.NON_TRADING_DAYS` 2026-2027; untuk tag yang jam forward-nya diulang di amandemen A1, paling awal 1 Maret 2027). *Dikoreksi 5 Des 2026 atas izin pemilik: sebelumnya tertulis "±12 Februari 2027", hitungan kasar sebelum kalender libur 2027 ada di repo. Hanya tanggal yang dihitung ulang; aturan dan ambang tidak berubah.* Sebelum itu tidak ada klaim apa pun tentang "uji forward". Evaluasi paling awal bukan jadwal wajib; boleh lebih lambat bila sampel belum cukup.
 
 ## 6. Aturan keputusan (dari Fase 4 §5, disesuaikan untuk forward murni)
@@ -55,7 +55,7 @@ Untuk tiap tag *i*: **H0**: rata-rata return 5 sesi (`r5` v2) saham bertag sama 
 | Klasifikasi | Syarat |
 |---|---|
 | **Supported (forward)** | Sampel minimum terpenuhi; batas bawah selang edge B2 (blok sesuai §4) > rata-rata biaya B; q < 0,10 |
-| **Promising but unproven** | Sampel terpenuhi; selang edge B2 tidak memuat 0, arah konsisten, q < 0,10; tetapi batas bawah tidak di atas biaya B |
+| **Promising but unproven** | Sampel terpenuhi; selang edge B2 tidak memuat 0, arah konsisten, q < 0,10; tetapi batas bawah tidak di atas biaya B. Tafsiran: seluruh selang di atas 0 (amandemen A3 butir 1) |
 | **No robust evidence** | Sampel terpenuhi, tetapi syarat di atas tidak terpenuhi |
 | **Inconclusive** | Sampel di bawah minimum |
 | **Invalid test** | Ukuran atau data tag dinyatakan cacat (lampiran eksploratif) |
@@ -97,3 +97,12 @@ Sidik jari baru: `cc77e07df648af68ca3a2353f5ac85049282317d41182250299370318cb292
 3. **Terpisah dari keluarga 17 tag.** Tidak masuk koreksi uji ganda (BH) keluarga itu, tidak mengubah §6 (aturan keputusan) di atas, dan hasilnya tidak dipakai untuk menilai tag mana pun. Ini satu uji dengan koreksinya sendiri.
 4. **Asal hipotesis dinyatakan:** H1 dipilih dari lima hipotesis level indeks karena satu-satunya yang selamat di pengembangan 2020-2025 (D +0,48% per 5 sesi, p Holm 0,0225), sedangkan holdout 2026 tidak konklusif (31 hari sinyal, p 0,21). Seluruh 2020-2026 sudah dilihat; sampel ke depan adalah satu-satunya yang bersih. Ringkasan di `ANALISIS-IHSG-FLOW.md` dan `RINGKASAN-PENGUJIAN.md` (A5).
 5. **Situs tidak berubah** dan tidak membaca hasil ini sampai ada keputusan akhir.
+
+### A3 — 2026-12-05: tafsiran §5 dan §6 untuk skrip evaluasi (`vg forward-eval`)
+
+**Keputusan pemilik (5 Des 2026):** dua kalimat register yang bisa dibaca lebih dari satu cara ditetapkan tafsirannya sebelum evaluasi pertama. **Tidak ada aturan sinyal, ambang, atau tanggal yang berubah**: `RULESET_VERSION` dan sidik jari tetap `2026-11-21.1` / `cc77e07d…921c`, jam forward tidak diulang. Status saat keputusan: skrip evaluasi baru dijalankan dalam mode sampel (hanya ukuran sampel; tidak ada edge B2, selang, q, atau kelas §6 yang dicetak). Situs `/track-record` memang sudah menampilkan angka forward dengan saringannya sendiri, jadi keputusan ini tidak sepenuhnya buta; kedua tafsiran dipilih dari teks §2 dan §6, bukan dari hasil.
+
+1. **"Promising … tidak memuat 0, arah konsisten" (§6) = seluruh selang edge B2 di atas 0**: batas bawah > 0, q < 0,10, dan batas bawah tidak di atas rata-rata biaya B. Dasarnya: §2 menyebut uji ekonomi "hanya arah beli"; §6 mencatat edge negatif yang konsisten sebagai informasi, bukan strategi; dan syarat "batas bawah tidak di atas biaya B" hanya bermakna untuk selang positif. Selang seluruhnya di bawah 0 dengan q < 0,10 = **No robust evidence**, dicatat sebagai "edge negatif konsisten" (`negative_consistent`). Akibatnya tag yang namanya mengarah ke penurunan (misalnya `DISTRIBUSI-ASING`, `MARKDOWN`) paling jauh mendapat "No robust evidence, edge negatif konsisten". "Arah konsisten" **tidak** mensyaratkan tanda yang sama di uji sensitivitas: blok 5/10/20, B1, B3, dan universe S dilaporkan di samping keputusan dan tidak mengubah kelas.
+2. **Sampel minimum §5 dihitung pada sampel keputusan**: sinyal forward §3 di universe P (dengan `r5`) yang mempertahankan pembanding B2 (≥ 5 pembanding). Baris tanpa `r5`, di luar universe P, atau yang dibuang karena pembanding < 5 tidak dihitung; selang dan q dihitung dari sampel yang sama. Akibatnya tag yang banyak muncul di saham tidak likuid tetap Inconclusive lebih lama (9-20 Nov: `INSIDER2-AKUM` 81 baris tertangkap → 15 sinyal keputusan, `BANDAR-CANDIDATE` 169 → 30). Saringan `/track-record` menghitung semua sinyal ber-return tanpa syarat universe P, sehingga bisa menunjukkan sampel cukup sementara evaluasi ini masih Inconclusive; saringan situs bukan verdict.
+3. **Catatan teknis (bukan tafsiran):** `r5` dihitung dengan rumus `outcomes2` begitu sesi t+5 ada, sesuai hitungan §5 (60 sesi + 5 sesi). `outcomes2.backfill` sendiri menunggu t+10 karena mengisi semua horizon sekaligus; `outcomes2.py` tidak diubah. Pada saham-hari yang punya keduanya, nilainya identik (0 selisih dari 8.283, dicek 5 Des 2026).
+4. Kode: `src/vg/forward_eval.py` (`classify`, `edges`, `returns_sql`); `tests/test_forward_eval.py` mencocokkan teks amandemen ini dengan perilaku skrip.

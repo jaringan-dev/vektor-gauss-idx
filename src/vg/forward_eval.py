@@ -25,7 +25,7 @@ horizon at once, which would leave the last 10 sessions of any window without r5
 session (§5: 60 sessions + 5 for r5, 15 Feb 2027) to the 70th (22 Feb 2027). Checked on 5 Dec 2026: on every stock-day both have,
 the two r5 are identical (0 differences); `outcomes2.py` itself is not changed (observation mode).
 
-Two readings of the register that are this script's, stated so the owner can confirm or amend them before the run:
+Two readings of the register, fixed by the owner as FORWARD-REGISTER.md amendment A3 (5 Dec 2026) before any edge was printed:
   * §6 "Promising: the interval does not contain 0, direction consistent": read as the WHOLE interval above 0 (the buy direction,
     the only one §2's economic test and §6's "Supported" can reach). A tag whose whole interval is below 0 with q < 0.10 is "No robust
     evidence" with `negative_consistent` set: §6 records a consistent negative edge as information, not as a strategy.
@@ -257,7 +257,8 @@ def regime_of(days: list[date], index_close: dict[date, float]) -> dict[date, st
 
 
 def classify(tag: str, n: int, signal_days: int, lo: float | None, hi: float | None, q: float | None, cost_b: float | None) -> dict:
-    """§5 + §6 for one tag. See the module docstring for the reading of 'Promising'."""
+    """§5 + §6 for one tag, with amendment A3: 'Promising' = the whole interval above 0; a whole interval below 0 with q < 0.10 is
+    No robust evidence flagged `negative_consistent`. `n` and `signal_days` are the decision sample's (A3 point 2)."""
     neg = bool(hi is not None and hi < 0 and q is not None and q < Q_MAX)
     if tag in APPENDIX:
         return {"class": INVALID, "negative_consistent": neg}
@@ -463,7 +464,9 @@ def markdown(head: dict, results: list[dict]) -> str:
     lines = [f"# First forward evaluation ({head['today']})", "",
              f"FORWARD-REGISTER.md §2-§6 · ruleset {head['ruleset_version']} (`{head['fingerprint'][:12]}…`) · commit {head['commit']} ·"
              f" window {head['window'][0]} .. {head['window'][1]} · {head['reps']} bootstrap reps, seed {head['seed']}", "",
-             "Decision metric: universe P, benchmark B2, 5-session return. q = Benjamini-Hochberg over the 17 family tags.", "",
+             "Decision metric: universe P, benchmark B2, 5-session return. q = Benjamini-Hochberg over the 17 family tags.",
+             "Readings of amendment A3: Promising = the whole interval above 0; n and days are the decision sample (universe P, with a B2 "
+             "benchmark).", "",
              *window_warning(head),
              "| tag | class | n | days | edge B2 | 95% interval | block | p | q | mean cost B | B1 | B3 | S (B2) |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
