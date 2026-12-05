@@ -1,7 +1,7 @@
 # Pra-registrasi (DRAF): apakah HARI data kepemilikan bulanan menjadi publik (KSEI, laporan free float) adalah titik masuk yang berbeda?
 
 Tanggal draf: 21 Nov 2026. Status: **DRAF, belum beku. Not tested.** Tidak boleh dibekukan selama mode observasi
-(`OBSERVATION-CHECKLIST.md` §1): paling cepat sesudah evaluasi forward pertama (±12 Feb 2027). Tidak mengubah engine, ruleset, atau
+(`OBSERVATION-CHECKLIST.md` §1): paling cepat sesudah evaluasi forward pertama (paling awal 15 Feb 2027). Tidak mengubah engine, ruleset, atau
 `outcomes2.py`; kelak berjalan sebagai modul riset terpisah di atas tabel yang sudah tersimpan.
 
 ## Latar: apa bedanya dengan tag KSEI2 / FLOAT2 yang sudah ada

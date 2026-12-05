@@ -23,7 +23,7 @@ diberi bobot sendiri). Menambah KI atau KI+IU+AT+QA+OD tidak memperbaiki (R² 0,
 **Artinya:** broker di daftar F umumnya benar (kecuali DR), tetapi daftar itu hanya menangkap sebagian kecil arus asing resmi; sisanya lewat broker
 domestik yang tidak teridentifikasi (belum diuji broker mana). `ffi` dari broker adalah proksi lemah; untuk kesimpulan tentang asing gunakan
 `ffi_vol` (price_bars). Belum diverifikasi: apakah asing price_bars semua papan atau reguler saja (PRINSIP-DATA.md), dan broker domestik mana yang membawa sisanya
-(perlu regresi atas semua broker, bukan 11 kandidat). Tidak ada perubahan pada `FOREIGN_BROKERS` (bagian ruleset, mode observasi sampai ~12 Feb 2027).
+(perlu regresi atas semua broker, bukan 11 kandidat). Tidak ada perubahan pada `FOREIGN_BROKERS` (bagian ruleset, mode observasi sampai paling awal 15 Feb 2027).
 
 ## Lanjutan: regresi atas semua broker (27 Nov 2026)
 

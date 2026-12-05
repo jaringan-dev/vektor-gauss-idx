@@ -1,7 +1,7 @@
 # Mode observasi: aturan operasional sampai evaluasi forward pertama
 
-Berlaku sejak 21 Nov 2026 sampai evaluasi forward PERTAMA (`FORWARD-REGISTER.md` §5: paling awal ±12 Februari 2027; untuk 9 tag yang jam
-forward-nya mulai ulang di amandemen A1, ±2 minggu lebih lambat). Ruleset yang berlaku: `2026-11-21.1`, sidik
+Berlaku sejak 21 Nov 2026 sampai evaluasi forward PERTAMA (`FORWARD-REGISTER.md` §5: paling awal 15 Februari 2027; untuk 9 tag yang jam
+forward-nya mulai ulang di amandemen A1, paling awal 1 Maret 2027). Ruleset yang berlaku: `2026-11-21.1`, sidik
 `cc77e07df648af68ca3a2353f5ac85049282317d41182250299370318cb2921c` (`src/vg/ruleset.py`). Tujuannya satu: catatan forward
 (`signal_snapshot` sejak `FREEZE_SINCE` = 2026-11-09) harus bisa dinilai apa adanya pada Februari, tanpa aturan yang bergeser di bawahnya.
 

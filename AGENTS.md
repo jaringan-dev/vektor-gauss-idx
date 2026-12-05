@@ -77,7 +77,7 @@ tidak tersedia. Setiap butir berasal dari kejadian 22-24 Nov.
 - `daily-notes/` 2-3 hari terakhir: yang sedang berjalan dan yang masih menunggu.
 - `git log --oneline -20`, `git status` (PC dan VPS), `ARCHITECTURE.md`, `OBSERVATION-CHECKLIST.md`.
 - `/health`: EOD, kuota feed, peringatan "App folder".
-- Mode observasi sampai evaluasi forward pertama (~12 Feb 2027): aturan tag, `ruleset.py`, `outcomes2.py` tidak diubah kecuali lewat
+- Mode observasi sampai evaluasi forward pertama (paling awal 15 Feb 2027): aturan tag, `ruleset.py`, `outcomes2.py` tidak diubah kecuali lewat
   protokol darurat di `OBSERVATION-CHECKLIST.md`.
 - Cache halaman memakai `_data_version()` (run_id terbaru di `run_log`) dengan `TTLCache(wait_on_new_version=True)`, supaya data
   EOD baru tampil pada kunjungan pertama. Jangan kembalikan ke cache yang menyajikan data lama setelah EOD.

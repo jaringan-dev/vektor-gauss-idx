@@ -48,7 +48,7 @@ Untuk tiap tag *i*: **H0**: rata-rata return 5 sesi (`r5` v2) saham bertag sama 
 ## 5. Sampel minimum dan tanggal evaluasi paling awal
 
 - Per tag: **≥ 300 sinyal dan ≥ 60 hari bersinyal**. Di bawah itu = **Inconclusive**, tanpa pengecualian.
-- 60 sesi bursa dari 2026-11-09 jatuh pada awal Februari 2027, ditambah 5 sesi sampai `r5` sinyal terakhir terselesaikan: evaluasi pertama **paling awal ±12 Februari 2027** (hitungan kasar; kalender libur bursa 2027 belum ada di repo). Sebelum itu tidak ada klaim apa pun tentang "uji forward". Evaluasi paling awal bukan jadwal wajib; boleh lebih lambat bila sampel belum cukup.
+- 60 sesi bursa dari 2026-11-09 jatuh pada awal Februari 2027, ditambah 5 sesi sampai `r5` sinyal terakhir terselesaikan: evaluasi pertama **paling awal 15 Februari 2027** (sesi ke-65 menurut kalender bursa `tradeflow.NON_TRADING_DAYS` 2026-2027; untuk tag yang jam forward-nya diulang di amandemen A1, paling awal 1 Maret 2027). *Dikoreksi 5 Des 2026 atas izin pemilik: sebelumnya tertulis "±12 Februari 2027", hitungan kasar sebelum kalender libur 2027 ada di repo. Hanya tanggal yang dihitung ulang; aturan dan ambang tidak berubah.* Sebelum itu tidak ada klaim apa pun tentang "uji forward". Evaluasi paling awal bukan jadwal wajib; boleh lebih lambat bila sampel belum cukup.
 
 ## 6. Aturan keputusan (dari Fase 4 §5, disesuaikan untuk forward murni)
 

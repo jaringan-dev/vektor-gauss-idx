@@ -30,7 +30,7 @@ Pakai saat pemilik bertanya "pola mana yang bagus?", "apakah tag X berguna?", at
 - `q` di bawah 0,10 berarti lolos koreksi uji berganda. q besar dengan angka edge bagus = kemungkinan besar kebetulan.
 - `n` dan `days` kecil = bukti tipis, berapa pun angkanya.
 - In-sample dipakai saat aturan dibuat, jadi cenderung terlalu bagus. Yang menentukan adalah blok FORWARD (sinyal sejak
-  `VG_FORWARD_SINCE`, 9 Nov 2026); evaluasi forward paling awal sekitar 12 Feb 2027. Sebelum itu, katakan "masih terlalu dini".
+  `VG_FORWARD_SINCE`, 9 Nov 2026); evaluasi forward paling awal 15 Feb 2027. Sebelum itu, katakan "masih terlalu dini".
 
 ## Menyusun jawaban
 

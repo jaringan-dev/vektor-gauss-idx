@@ -217,8 +217,8 @@ def sample_state(session_date: date) -> dict:
 
 
 # FORWARD-REGISTER.md §5: the first forward evaluation needs 60 exchange sessions from the clock start, plus 5 more so the 5-session
-# return of the last signal is settled. The register wrote "about 12 Feb 2027" before the 2027 exchange calendar was in the repo;
-# with `tradeflow.NON_TRADING_DAYS` the date is counted, not guessed.
+# return of the last signal is settled. The date is counted from `tradeflow.NON_TRADING_DAYS`, not written by hand: 15 Feb 2027 from
+# the 9 Nov clock (the register said "about 12 Feb" until 5 Dec 2026, before the 2027 exchange calendar was in the repo).
 FORWARD_MIN_SESSIONS = 60
 FORWARD_SETTLE_SESSIONS = 5
 

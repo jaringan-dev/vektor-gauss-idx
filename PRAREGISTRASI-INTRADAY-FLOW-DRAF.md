@@ -1,7 +1,7 @@
 # Pra-registrasi (DRAF): apakah tekanan beli di menit-menit terakhir sesi memberi keunggulan bila dibeli di harga penutupan hari itu?
 
 Tanggal draf: 21 Nov 2026. Status: **DRAF, belum beku. Not tested.** Tidak boleh dibekukan selama mode observasi
-(`OBSERVATION-CHECKLIST.md` §1): paling cepat sesudah evaluasi forward pertama (±12 Feb 2027). Tidak ada kode engine, ruleset, atau
+(`OBSERVATION-CHECKLIST.md` §1): paling cepat sesudah evaluasi forward pertama (paling awal 15 Feb 2027). Tidak ada kode engine, ruleset, atau
 `outcomes2.py` yang diubah untuk draf ini; uji ini kelak berjalan sebagai modul riset terpisah di atas tabel yang sudah tersimpan.
 
 ## Latar
