@@ -142,6 +142,11 @@ _T = [
          caveat="Positive means a few brokers did the buying while the selling was spread out. It is not proof that one party is accumulating, "
                 "least of all when the same brokers appear on both sides (see shared top-3 brokers). It is measured on broker codes, not clients, "
                 "and it has not been forward-tested yet."),
+    Term("topbuyer", "Biggest buyer's share", "The share of the day's traded value bought by the single biggest buyer (gross, not net). "
+         "Above 50% is marked 'over half'.", "concepts",
+         how="the biggest buyer's bought value / the day's traded value, on the latest broker session.",
+         caveat="Thinly traded stocks and crossing days often put more than half of the value with one broker code, and a broker code is many "
+                "clients, not one party. When the same house is also a big seller, part of its buying may be crossing. Not tested as a signal."),
     Term("overlap3", "Shared top-3 brokers", "How many of the three biggest buyers are also among the three biggest sellers that day, from 0 to 3.", "concepts",
          caveat="Two or more usually means the same houses are on both sides (crossing, market making, or a broker serving buyers and sellers alike), "
                 "which makes a high concentration much less informative. That is what the 'concentrated buying, but the same houses also sell' pattern flags."),

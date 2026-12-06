@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from .. import broker_bounds, research, risk, zones
 from ..disclosure_rules import non_market_reason
 from ..engine import BPI_HIGH, FREEZE_SINCE, LIQUID_VALUE_IDR, WASH_OVERLAP_MIN
-from ..engine.scoring import SCORING_COLUMNS
+from ..engine.scoring import _SHARE_TOLERANCE, SCORING_COLUMNS
 from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS, foreign_bound_cohort
 from . import bpi_window, brokermap, charts, company, edge, fmt, friction, live_scores
 from .fmt import corp_detail  # noqa: F401  (also imported from here by the tests)
@@ -36,6 +36,7 @@ CHART_SESSIONS = 90
 RANGE_SESSIONS = 250      # "52 weeks" on the stock page: about one year of trading sessions
 RANGE_MIN = 120           # fewer stored sessions than this: no 52-week line (it would describe a shorter period under a 52-week label)
 PEERS_MAX = 6
+TOP_BUYER_DOMINANT = 0.50  # one house bought more than half of the day's traded value (gross): descriptive marker, Not tested as a signal
 HOLDERS_MONTHS_1PCT = 12  # months of the >1% holder list read for one stock (the table shows the newest, the changes the last two)
 
 def _f(v):
@@ -342,10 +343,28 @@ def _score_row(day, vals: tuple, live: bool = False) -> dict:
     }
 
 
-def overlap_matrix(levels: list, day) -> dict | None:
+def top_buyer_share(levels: list, day_value) -> dict | None:
+    """The biggest gross buyer's share of the day's traded value (the top-1 version of `BandarPower.cr3_buy`, from the rank-1 buy row).
+    Computed here, not in `engine.scoring`: that module is part of the frozen ruleset fingerprint (`vg.ruleset`), and this is display only.
+    `dominant` when it is above `TOP_BUYER_DOMINANT`; `also_seller` when the same house is among the 3 biggest sellers (then part of
+    its buying may be crossing). None without a buy row or a positive day value, or when the share exceeds 1 (unit mismatch)."""
+    buy = sorted((r for r in levels or [] if r[0] == "B" and _f(r[4]) is not None), key=lambda r: r[1])
+    dv = _f(day_value)
+    if not buy or not dv or dv <= 0:
+        return None
+    share = _f(buy[0][4]) / dv
+    if share < 0 or share > 1 + _SHARE_TOLERANCE:
+        return None
+    sellers = {r[2] for r in sorted((r for r in levels if r[0] == "S"), key=lambda r: r[1])[:3]}
+    return {"code": buy[0][2], "share": share, "pct": round(share * 100), "dominant": share > TOP_BUYER_DOMINANT,
+            "also_seller": buy[0][2] in sellers}
+
+
+def overlap_matrix(levels: list, day, day_value=None) -> dict | None:
     """Top-3 buyers next to top-3 sellers on the latest broker session. `levels` rows: (side, rank, code, name, value), rank 1 first.
     A broker that appears on both sides is `shared`; `shared_n` of them make the day an alert from `WASH_OVERLAP_MIN` on (the same
-    rule as the shared-houses measure). None when there is no broker ladder for the stock."""
+    rule as the shared-houses measure). `top` is `top_buyer_share` for `day_value` (that day's `price_bars.value`), None without it.
+    None when there is no broker ladder for the stock."""
     buy = [r for r in levels or [] if r[0] == "B"][:3]
     sell = [r for r in levels or [] if r[0] == "S"][:3]
     if not buy and not sell:
@@ -360,7 +379,7 @@ def overlap_matrix(levels: list, day) -> dict | None:
     rows = [{"rank": i + 1, "buy": (side(buy) + [None] * 3)[i], "sell": (side(sell) + [None] * 3)[i]} for i in range(3)]
     n = len(shared)
     return {"day": day.isoformat() if day else None, "rows": rows, "shared_n": n, "alert": n >= WASH_OVERLAP_MIN,
-            "shared": sorted(shared)}
+            "shared": sorted(shared), "top": top_buyer_share(levels, day_value)}
 
 
 def edge_card(data: dict | None, tags_today_view: list[dict]) -> dict | None:
@@ -959,7 +978,8 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "ownership": own, "corp": [{"date": c[0].isoformat(), "type": fmt.corp_type_word(c[1]), "ratio": corp_detail(c[1], c[2], c[3]) or "—"} for c in raw["corp"]],
         "zones": zv, "zone_note": {**(zone_evidence or {"known": False, "passed": False}), "drawn": bool(zv and zv["levels"])},
         "scoring": scoring_view(raw.get("scoring"), raw["latest"], tags_today, raw.get("scoring_live") or frozenset()),
-        "matrix": overlap_matrix(raw["levels"], raw["levels_day"]),
+        "matrix": overlap_matrix(raw["levels"], raw["levels_day"],
+                                 next((b[6] for b in raw["bars"] if b[0] == raw["levels_day"]), None)),
         "edge": edge_card(raw.get("edge"), tags_today_view),
         "own_chart": ownership_view(raw.get("own_series")),
         "holding": holding_view(raw.get("own_series")),

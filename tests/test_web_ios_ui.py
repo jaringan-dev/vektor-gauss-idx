@@ -120,6 +120,19 @@ def test_one_shared_house_is_noted_but_is_not_an_alert_and_a_missing_side_stays_
     assert stockmod.overlap_matrix([], date(2026, 11, 3)) is None and stockmod.overlap_matrix(None, None) is None
 
 
+def test_the_biggest_buyers_share_of_the_day_value_is_marked_over_half_only_above_50_percent():
+    lv = _lv(["AK", "YP", "ZP"], ["CC", "XX", "AK"])                      # AK bought 100, and is the 3rd biggest seller
+    over = stockmod.top_buyer_share(lv, D(160))                         # 100 / 160 = 62.5%
+    assert over["code"] == "AK" and over["pct"] == 62 and over["dominant"] is True and over["also_seller"] is True
+    assert stockmod.top_buyer_share(lv, D(200))["dominant"] is False        # exactly 50%: not more than half
+    assert stockmod.top_buyer_share(lv, D(250))["share"] == pytest.approx(0.40)
+    assert stockmod.top_buyer_share(_lv(["AK"], ["CC"]), D(160))["also_seller"] is False
+    assert stockmod.top_buyer_share(lv, None) is None and stockmod.top_buyer_share(lv, D(0)) is None
+    assert stockmod.top_buyer_share(lv, D(50)) is None                    # 200%: units disagree, no number
+    assert stockmod.top_buyer_share(_lv([], ["CC"]), D(160)) is None
+    assert stockmod.overlap_matrix(lv, None)["top"] is None and stockmod.overlap_matrix(lv, None, D(160))["top"]["pct"] == 62
+
+
 # ---- historical edge ---------------------------------------------------------------------------------------------------------------
 
 class _Cur:
@@ -194,6 +207,17 @@ def test_the_scoring_panel_gets_a_gauge_a_haka_haki_split_and_an_overlap_matrix(
     assert 'aria-label="HAKA 59 percent, HAKI 41 percent of the volume with a known aggressor"' in t and "HAKA 59%" in t and "HAKI 41%" in t
     assert '<table class="matrix alert"' in t and t.count("on both sides") >= 2 and "2 of the 3 biggest buyers are also among the 3 biggest sellers" in t
     assert 'aria-label="Top 3 buyers next to top 3 sellers"' in t
+    assert "bought 0% of the day's traded value" in t and '<span class="badge warn">over half</span>' not in t      # 100 of Rp250 bn
+
+
+def test_the_matrix_says_when_one_house_bought_more_than_half_of_the_day_value(client, monkeypatch):  # noqa: F811
+    raw = _page_raw()
+    raw["levels"] = [("B", 1, "AK", "AK name", D(150_000_000_000)), ("B", 2, "YP", "YP name", D(20_000_000_000)),
+                     ("S", 1, "AK", "AK name", D(60_000_000_000)), ("S", 2, "CC", "CC name", D(50_000_000_000))]
+    monkeypatch.setattr(stockmod, "load", lambda t: raw)
+    t = re.sub(r"\s+", " ", client.get("/stock/BBCA").text)
+    assert "<b>AK</b> bought 60% of the day's traded value" in t and '<span class="badge warn">over half</span>' in t   # Rp150 bn of Rp250 bn
+    assert "also among the 3 biggest sellers" in t and "Not tested</span> as a signal" in t
 
 
 def test_the_widgets_show_na_and_never_break_when_scores_or_order_flow_are_missing(client, monkeypatch):  # noqa: F811

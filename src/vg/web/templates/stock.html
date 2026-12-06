@@ -432,6 +432,10 @@
           <p class="note">{% if mx.alert %}<b class="warnfg">{{ mx.shared_n }} of the 3 biggest buyers are also among the 3 biggest sellers</b>: the same houses are on both sides, so a concentrated buy is not read as one party accumulating.
             {% elif mx.shared_n %}{{ mx.shared_n }} house ({{ mx.shared|join(', ') }}) is on both sides; the alert starts at {{ sc.wash_min }}.{% else %}No house is on both sides: buyers and sellers differ.{% endif %}
             Brokers are codes, not clients.</p>
+          {% if mx.top %}<p class="note">{{ term('topbuyer', 'Biggest buyer') }} <b>{{ mx.top.code }}</b> bought {{ mx.top.pct }}% of the day's traded value
+            {%- if mx.top.dominant %} <span class="badge warn">over half</span>{% endif %}.
+            {%- if mx.top.also_seller %} It is also among the 3 biggest sellers, so part of it may be crossing.{% endif %}
+            <span class="badge probation">Not tested</span> as a signal.</p>{% endif %}
           {% else %}<p class="na-big">N/A</p><p class="note">No broker ladder for this stock. Per-broker coverage is limited to about 200 liquid stocks.</p>{% endif %}
         </section>
       </div>
