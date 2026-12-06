@@ -140,3 +140,63 @@ def test_chart_js_reads_embedded_data_only_as_json_and_registers_the_three_page_
     assert "innerHTML" not in js and "eval(" not in js and "document.write" not in js
     assert 'parts({ "idx-ranges": true })' in js and 'stat("span"' in js
     assert "dot.style.borderTopColor = ln.color" in js                                               # legend colours go through the CSSOM, not markup
+
+
+# ---- /inventory in the browser: each broker's code and amount sit at the end of its own line (6 Dec 2026) ------------------------------
+
+_NODE_HARNESS = r"""
+const fs = require("fs");
+const data = JSON.parse(process.argv[2]);
+const added = [];
+function el(tag) {
+  return { tagName: tag, style: {}, children: [], className: "", textContent: "", hidden: true, classList: { add() {}, toggle() {} },
+           appendChild(c) { this.children.push(c); return c; }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
+           get firstChild() { return this.children[0] || null; }, setAttribute() {}, querySelectorAll() { return []; } };
+}
+const script = { textContent: JSON.stringify(data) };
+const wrap = el("div");
+wrap.querySelector = (sel) => (sel === "script.lwc-data" ? script : null);
+wrap.insertBefore = () => {};
+const host = el("div");
+host.parentNode = wrap;
+host.closest = () => wrap;
+host.getAttribute = (a) => (a === "data-lwc" ? "inventory" : null);
+const pane = { setStretchFactor() {} };
+global.window = global;
+global.fetch = () => {};
+global.getComputedStyle = () => ({ getPropertyValue: () => "" });
+global.MutationObserver = function () { this.observe = () => {}; };
+global.document = { readyState: "complete", documentElement: {}, createElement: el,
+                    querySelectorAll: (sel) => (sel === "[data-lwc]" ? [host] : []) };
+global.LightweightCharts = {
+  LineSeries: "Line", LineStyle: { Solid: 0, Dashed: 2 }, CrosshairMode: { Normal: 0 },
+  createChart: () => ({
+    addSeries: (type, opts, paneIndex) => { added.push({ type, opts, pane: paneIndex }); return { setData() {} }; },
+    panes: () => [pane, pane], subscribeCrosshairMove() {}, timeScale: () => ({ fitContent() {} }), remove() {} }),
+};
+eval(fs.readFileSync(process.argv[1], "utf8"));
+setTimeout(() => process.stdout.write(JSON.stringify(added.map((a) => ({ pane: a.pane, title: a.opts.title, last: a.opts.lastValueVisible,
+  value: a.opts.priceFormat && a.opts.priceFormat.formatter ? a.opts.priceFormat.formatter(-1500) : null })))), 0);
+"""
+
+
+@pytest.mark.parametrize("unit, amount", [("value", "-1.5K"), ("lot", "-1,500")])
+def test_inventory_chart_labels_each_broker_line_with_its_code_and_amount(unit, amount):
+    """The live chart only named the brokers in the key above it, so a line had to be matched by colour. Each broker series now carries its code
+    as the title and shows its last value on the price axis, in the unit chosen; the closing price underneath stays unlabelled. Runs chart.js
+    in node against a recording stub of the library."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    lw = inventory.build_view(_inv_raw(), "BBCA", "3M", unit, "all")["lwc"]
+    out = subprocess.run([node, "-e", _NODE_HARNESS, str(STATIC / "js" / "chart.js"), json.dumps(lw)],
+                         capture_output=True, text=True, timeout=30, check=True).stdout
+    series = json.loads(out)
+    brokers = [s for s in series if s["pane"] == 0]
+    assert [s["title"] for s in brokers] == [ln["code"] for ln in lw["lines"]] == ["AK", "YP"]
+    assert all(s["last"] is True for s in brokers) and {s["value"] for s in brokers} == {amount}
+    close = [s for s in series if s["pane"] == 1]
+    assert len(close) == 1 and close[0]["last"] is False
