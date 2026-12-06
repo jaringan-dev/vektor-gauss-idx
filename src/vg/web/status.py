@@ -22,7 +22,8 @@ round-trip cost.
 
 Pass/Fail here is a SCREEN, not the register's verdict: the register (§3, §4, §6) judges against a matched benchmark (B2) in a liquid
 universe, with a block bootstrap per day and a Benjamini-Hochberg correction over its 17 patterns, once, at the first forward evaluation.
-The pages say so next to every Pass/Fail rule.
+The pages say so next to every Pass/Fail rule. Since 6 Dec 2026 the labels read "Above cost (screen)" / "Below cost (screen)", and the
+READY state is not given before the register's first evaluation date.
 """
 
 from __future__ import annotations
@@ -70,15 +71,34 @@ def order_rows(rows: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda r: (is_small_n(r.get("n")), -(r.get("n") or 0)))
 
 
-def classify(row: dict) -> TagStatus:
-    """Verdict for one `engine.eval_tags()` row. See the module docstring for the bar."""
+# Labels (audit 6 Dec 2026): this screen used to print "PASS" / "FAIL — no edge", the words of a verdict, although it is not the
+# register's verdict (FORWARD-REGISTER.md §6 uses Supported / Promising but unproven / No robust evidence / Inconclusive) and the
+# register allows no claim about the forward test before the first evaluation (§5). The labels now say what the screen measured.
+LABEL_ABOVE = "Above cost (screen)"
+LABEL_BELOW = "Below cost (screen)"
+LABEL_INCONCLUSIVE = "Inconclusive"
+
+
+def first_eval_date() -> date:
+    """FORWARD-REGISTER.md §5: the earliest first forward evaluation (15 Feb 2027), counted by `forward_eval`."""
+    from ..forward_eval import first_eval_date as _first
+    return _first()
+
+
+def classify(row: dict, today: date | None = None) -> TagStatus:
+    """Verdict for one `engine.eval_tags()` row. See the module docstring for the bar.
+
+    Before the first forward evaluation (`today` < first_eval_date(), default: today) a pattern that clears the screen is NOT given the
+    READY state: no green, no "passed" count, so no page can suggest the forward test passed before the register's date (§5). It still
+    reads "Above cost (screen)", with `enough_data` True."""
     n = row.get("n") or 0
     edge = row.get("edge_h5")
     enough = n >= MIN_SIGNALS and (row.get("n_days") or 0) >= MIN_SIGNAL_DAYS
     edge_after_cost = (edge - ROUND_TRIP_COST) if edge is not None else None
 
     if not enough:
-        return TagStatus(PROBATION, "Inconclusive", edge_after_cost, False)
+        return TagStatus(PROBATION, LABEL_INCONCLUSIVE, edge_after_cost, False)
     if edge_after_cost is not None and edge_after_cost > 0:
-        return TagStatus(READY, "PASS", edge_after_cost, True)
-    return TagStatus(FAILING, "FAIL — no edge", edge_after_cost, True)
+        early = (today or date.today()) < first_eval_date()
+        return TagStatus(PROBATION if early else READY, LABEL_ABOVE, edge_after_cost, True)
+    return TagStatus(FAILING, LABEL_BELOW, edge_after_cost, True)

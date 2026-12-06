@@ -174,13 +174,16 @@ _T = [
     Term("edge_h5_liquid", "Edge after 5 days, liquid stocks", "5-day edge using only liquid stocks, compared with the average liquid stock.",
          "report", caveat="The yardstick differs from the all-stock 5-day edge, so the two columns cannot be compared directly."),
     Term("edge_after_cost", "Edge after costs", "5-day edge minus the round-trip trading cost of about 1.7% (commission, tax, bid-ask spread). "
-         "A pattern only passes if this stays positive.", "report"),
-    Term("status_pass", "Pass", f"Enough data (n ≥ {MIN_SIGNALS} on at least {MIN_SIGNAL_DAYS} signal days) and a positive edge after costs. No pattern has reached this yet.", "report",
+         "The site's screen marks a pattern Above cost only if this stays positive.", "report"),
+    Term("status_pass", "Above cost (screen)", f"Enough data (n ≥ {MIN_SIGNALS} on at least {MIN_SIGNAL_DAYS} signal days) and an average edge "
+         "that stays positive after costs. Shown in green only from the first forward evaluation on (FORWARD-REGISTER.md §5: no claim before it).", "report",
          caveat="A screen on this site, not the forward register's verdict: the register uses a matched benchmark, a block bootstrap and a "
-                "correction for testing 17 patterns, and is worked out once at the first forward evaluation."),
-    Term("status_fail", "Fail", "Enough data to judge, but the edge after costs is not positive. Shown just as prominently as a pass.", "report"),
-    Term("status_probation", "Inconclusive", f"Fewer than {MIN_SIGNALS} signals or fewer than {MIN_SIGNAL_DAYS} signal days, so neither a pass "
-         "nor a fail is given. Neutral; not a proven signal.", "report", how="FORWARD-REGISTER.md §5 and §6 use the same word for a sample "
+                "correction for testing 17 patterns, worked out once at the first forward evaluation, and its classes are Supported, Promising, "
+                "No robust evidence and Inconclusive."),
+    Term("status_fail", "Below cost (screen)", "Enough data to judge, but the average edge after costs is not positive. Shown just as prominently "
+         "as Above cost. A screen, not the register's verdict.", "report"),
+    Term("status_probation", "Inconclusive", f"Fewer than {MIN_SIGNALS} signals or fewer than {MIN_SIGNAL_DAYS} signal days, so the screen gives "
+         "no reading either way. Neutral; not a proven signal.", "report", how="FORWARD-REGISTER.md §5 and §6 use the same word for a sample "
          "below the minimum."),
     Term("small_n", "Small n", f"Fewer than {MIN_SIGNALS} occurrences, too few to judge. A good-looking number from a sample this small is easy luck, "
          "so these patterns are sorted to the bottom.", "report"),

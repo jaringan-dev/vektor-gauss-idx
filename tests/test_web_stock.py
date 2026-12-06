@@ -67,7 +67,7 @@ def test_summary_describes_and_never_advises():
     assert "BBCA closed at 4,840, down 2.8%" in text
     assert "net sellers of Rp24.4 billion" in text and "net buyers of Rp486.6 billion" in text
     assert "classed as Accumulation" in text
-    assert "1 pattern apply to it today; none of them has passed" in text
+    assert "1 pattern apply to it today; none of them has a forward-test result above costs yet" in text
     assert text.endswith("It is not a recommendation.")
     for phrase in narrative.FORBIDDEN:
         assert phrase not in text.lower()
@@ -75,7 +75,7 @@ def test_summary_describes_and_never_advises():
 
 def test_passed_patterns_are_counted_in_the_summary():
     track = {"BROKER2-ASING-AKUM": dict(TRACK["BROKER2-ASING-AKUM"], code="ready", label="PASS")}
-    assert "1 of the patterns being tracked have passed" in " ".join(stockmod.build_view(_raw(), track)["summary"])
+    assert "1 of them is above costs on the site's forward screen (not the register's verdict)" in " ".join(stockmod.build_view(_raw(), track)["summary"])
 
 
 def test_tags_today_join_the_forward_test_verdict_and_unknown_tags_survive():
@@ -423,7 +423,7 @@ def test_pattern_page_states_the_verdict_the_rule_and_the_evidence(client, monke
     assert "BROKER2-ASING-AKUM" in r.text and "It is not a trade instruction" in r.text
     assert r.text.count(">Inconclusive<") == 2 and "context only" in r.text
     # the screen is told apart from the register's verdict, with the date counted from the exchange calendar (home.forward_status)
-    assert "This Pass/Fail is a screen" in r.text and "(at the earliest 15 Feb 2027)" in r.text     # the full history never gets a verdict
+    assert "The screen is not a verdict" in r.text and "(at the earliest 15 Feb 2027)" in r.text     # the full history never gets a verdict
 
 
 def test_unknown_pattern_is_404(client):

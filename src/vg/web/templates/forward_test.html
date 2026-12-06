@@ -51,14 +51,16 @@
     {{ db_error(error) }}
   {% else %}
     <div class="answer"><span class="q">The honest answer</span>
-      Each pattern below is a rule that flags stocks from transaction data. A pattern only <b>passes</b> this page's screen when it has at least
-      {{ min_n }} occurrences on at least {{ min_days }} different days <i>and</i> its edge is still positive after about {{ cost_bp }} bp of trading costs.
-      {% if n_passed %}Right now <b>{{ n_passed }} pattern{{ 's' if n_passed != 1 else '' }} {{ 'has' if n_passed == 1 else 'have' }} passed</b>.{% else %}Right now <b>no pattern has passed</b>.{% endif %} Failures are shown as prominently as passes, because that is the point of this page.
-      Below the minimum a pattern is <b>Inconclusive</b>.
-      <br><br><b>This Pass/Fail is a screen, not the final verdict.</b> It compares a pattern's average 5-day result with all stocks and
+      Each pattern below is a rule that flags stocks from transaction data. This page's screen marks a pattern <b>Above cost</b> when it has at least
+      {{ min_n }} occurrences on at least {{ min_days }} different days <i>and</i> its average edge is still positive after about {{ cost_bp }} bp of trading costs,
+      and <b>Below cost</b> when it has the data but not the edge. Below the minimum a pattern is <b>Inconclusive</b>.
+      {% if n_passed %}Right now <b>{{ n_passed }} pattern{{ 's' if n_passed != 1 else '' }}</b> {{ 'is' if n_passed == 1 else 'are' }} above cost in the forward test.{% else %}No pattern is shown in green: {% if first_eval_t %}before the first forward evaluation ({{ first_eval_t }}) {% endif %}none is, whatever the screen says.{% endif %}
+      Below-cost results are shown as prominently as above-cost ones, because that is the point of this page.
+      <br><br><b>This screen is not the final verdict, and it uses no verdict words.</b> It compares a pattern's average 5-day result with all stocks and
       subtracts costs. The verdict that counts is the pre-registered one in <code>FORWARD-REGISTER.md</code>: a matched comparison group in
       liquid stocks, a confidence range built day by day, and a correction for testing 17 patterns at once. It is worked out once, at the first
-      forward evaluation{% if first_eval_t %}, at the earliest {{ first_eval_t }}{% endif %}. A pattern can pass this screen and still fail there.
+      forward evaluation{% if first_eval_t %}, at the earliest {{ first_eval_t }}{% endif %}, in its own classes: Supported, Promising, No robust evidence
+      or Inconclusive. A pattern can be above cost here and still have no robust evidence there.
       Not sure what a column means? Click any dotted word.
       <br><br><b>Corrected on 7 Nov 2026.</b> Returns are now measured as a holder could have earned them: bought at the average price of the
       day <i>after</i> the signal (the signal only exists after the close), and adjusted for splits, bonus shares, rights issues and cash
@@ -157,7 +159,7 @@
     <div class="panel">
       <h2>{{ term('forward_test', 'Forward test') }}{% if forward_since %} — since {{ forward_since }}{% endif %}</h2>
       <p class="note">
-        The only numbers that decide a pass. Patterns with n &lt; {{ min_n }} are marked <a class="badge warn t" href="/guide#small_n" data-term="small_n">small n</a>
+        Signals after the forward start only: the sample the register will judge, here measured with this page's simpler screen. Patterns with n &lt; {{ min_n }} are marked <a class="badge warn t" href="/guide#small_n" data-term="small_n">small n</a>
         and always sorted to the bottom: an edge from a sample that small can easily be luck.
       </p>
       {% if computed_at %}

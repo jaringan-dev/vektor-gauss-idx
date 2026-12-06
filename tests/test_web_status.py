@@ -8,6 +8,7 @@ from vg.web import status as gate
 
 ROOT = Path(__file__).resolve().parents[1]
 ENOUGH = 400          # signals, above the register's 300
+AFTER_EVAL = date(2027, 3, 1)   # after the first forward evaluation (FORWARD-REGISTER.md §5: 15 Feb 2027)
 
 
 def _row(n: int, edge: float | None, n_days: int = 90, span_days: int = 120) -> dict:
@@ -25,7 +26,7 @@ def test_the_gate_uses_the_sample_minimum_of_the_forward_register():
 
 def test_probation_below_the_register_minimum_at_the_boundaries():
     edge = gate.ROUND_TRIP_COST + 0.01
-    assert gate.classify(_row(gate.MIN_SIGNALS, edge, gate.MIN_SIGNAL_DAYS)).code == gate.READY
+    assert gate.classify(_row(gate.MIN_SIGNALS, edge, gate.MIN_SIGNAL_DAYS), today=AFTER_EVAL).code == gate.READY
     assert gate.classify(_row(gate.MIN_SIGNALS - 1, edge, gate.MIN_SIGNAL_DAYS)).code == gate.PROBATION
     assert gate.classify(_row(gate.MIN_SIGNALS, edge, gate.MIN_SIGNAL_DAYS - 1)).code == gate.PROBATION
 
@@ -57,9 +58,21 @@ def test_probation_when_too_few_signal_days():
 
 
 def test_ready_when_edge_beats_cost():
-    st = gate.classify(_row(ENOUGH, gate.ROUND_TRIP_COST + 0.01))
-    assert st.code == gate.READY
+    st = gate.classify(_row(ENOUGH, gate.ROUND_TRIP_COST + 0.01), today=AFTER_EVAL)
+    assert st.code == gate.READY and st.label == "Above cost (screen)"
     assert st.edge_after_cost is not None and st.edge_after_cost > 0
+
+
+def test_no_pass_and_no_green_before_the_first_forward_evaluation():
+    # Audit 6 Dec 2026: the screen printed "PASS" for mean edge > cost, the word of a verdict, while FORWARD-REGISTER.md §5 allows no
+    # claim about the forward test before 15 Feb 2027 and §6 judges with other rules. Before that date: not READY, and never "PASS".
+    assert gate.first_eval_date() == date(2027, 2, 15)
+    for today in (date(2026, 12, 6), date(2027, 2, 14)):
+        st = gate.classify(_row(ENOUGH, gate.ROUND_TRIP_COST + 0.05), today=today)
+        assert st.code == gate.PROBATION and st.label == "Above cost (screen)" and st.enough_data
+    assert gate.classify(_row(ENOUGH, gate.ROUND_TRIP_COST + 0.05), today=date(2027, 2, 15)).code == gate.READY
+    labels = {gate.classify(_row(ENOUGH, e), today=d).label for e in (-0.02, 0.0, 0.05) for d in (date(2026, 12, 6), AFTER_EVAL)}
+    assert labels == {"Above cost (screen)", "Below cost (screen)"} and not any("PASS" in x or "FAIL" in x for x in labels)
 
 
 def test_failing_when_edge_below_cost():

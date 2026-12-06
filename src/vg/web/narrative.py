@@ -42,7 +42,7 @@ def _side(x: float | None) -> str | None:
 
 def stock_summary(d: dict) -> list[str]:
     """Sentences describing one stock today. `d` keys: ticker, close, chg, nff_d0, nff_w1, consistency, quadrant,
-    n_tags, n_passed (patterns that cleared the forward-test bar), bounds_lo, bounds_hi, day_value (all optional)."""
+    n_tags, n_passed (patterns in the READY state of status.classify), bounds_lo, bounds_hi, day_value (all optional)."""
     out: list[str] = []
     t = d["ticker"]
     if d.get("close") is not None:
@@ -68,8 +68,9 @@ def stock_summary(d: dict) -> list[str]:
     n_tags = d.get("n_tags") or 0
     if n_tags:
         passed = d.get("n_passed") or 0
-        verdict = ("none of them has passed the forward test yet" if passed == 0
-                   else f"{passed} of the patterns being tracked have passed the forward test")
+        # n_passed counts the READY state, which the screen gives only from the first forward evaluation on (status.classify).
+        verdict = ("none of them has a forward-test result above costs yet" if passed == 0
+                   else f"{passed} of them {'is' if passed == 1 else 'are'} above costs on the site's forward screen (not the register's verdict)")
         out.append(f"{n_tags} pattern{'s' if n_tags != 1 else ''} apply to it today; {verdict}.")
     out.append("This describes data. It is not a recommendation.")
     return out
