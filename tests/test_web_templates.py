@@ -347,3 +347,16 @@ def test_cache_hit_is_disclosed_and_fresh_hint_shown():
     hit = _tracker(cache_hit=True, cache_minutes=30)
     assert "?fresh=1" in hit and "from a 30-minute cache" in hit   # window comes from the real TTL
     assert "?fresh=1" not in _tracker(cache_hit=False, cache_minutes=30)
+
+
+def test_the_edge_inference_panel_names_its_research_universe_next_to_the_sites_liquid_line():
+    # Audit 6 Dec 2026: the panel wrote "traded value ≥ Rp5 billion" (what edge_inference computes) beside the site's "more than Rp5
+    # billion" without saying they differ. The rule is kept (it is what the saved result used); the panel says whose rule it is.
+    import re as _re
+
+    from vg.web import edge
+
+    inf = edge.inference_view({"results": {"all": {}, "liquid": {}}, "family_size": {"all": 0}, "params": {"liquid_idr": 5_000_000_000}}, "all")
+    out = _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", "", _tracker(edge_inf=inf, edge_inf_scope="all")))
+    assert "the research universe: traded value ≥ Rp5 billion that day" in out
+    assert "liquid filters use more than the same line" in out
