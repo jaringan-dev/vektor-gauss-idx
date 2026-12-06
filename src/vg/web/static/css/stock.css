@@ -15,6 +15,9 @@ nav.toc .toc-tabs button { flex:0 0 auto; min-height:32px; padding:0 12px; borde
 nav.toc .toc-tabs button:hover, nav.toc .toc-tabs button:focus-visible { color:var(--fg); }
 nav.toc .toc-tabs button[aria-current="true"] { color:var(--accent-text); border-bottom-color:var(--accent); }
 nav.toc ul.toc-sub[hidden] { display:none; }
+/* A link chart.js hides (the Foreign flow card once its pane is drawn in the price chart) must really go: `nav.toc a` sets display, which beats
+   the [hidden] attribute, so the link stayed in the menu and led to a hidden card (6 Dec 2026). Its <li> goes too, so no gap is left. */
+nav.toc a[hidden], nav.toc li:has(> a[hidden]) { display:none; }
 /* Category sections on the stock page: a header with a one-line purpose, then the panels of that category. */
 .cat { margin:var(--s-5) 0 0; }
 .cat-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px var(--s-3); margin:0 0 var(--s-3); padding:2px 0 2px var(--s-3); border-left:3px solid var(--accent); }

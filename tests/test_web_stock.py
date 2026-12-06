@@ -958,6 +958,15 @@ def test_flow_card_hidden_flag_set_by_chart_js():
     assert 'name === "flow"' in src, "chart.js does not hide the flow card when its pane is drawn"
 
 
+def test_a_menu_link_hidden_by_chart_js_is_not_drawn(client, monkeypatch):
+    # 6 Dec 2026, live /stock/BBCA: chart.js sets `hidden` on the "Foreign flow" link once the flow pane moves into the price chart, but
+    # `nav.toc a { display:inline-flex }` beat the attribute, so the link stayed in the menu (28 px) and a click went nowhere.
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_charts(_raw()) if t == "BBCA" else None)
+    t = inline_assets(client.get("/stock/BBCA").text)
+    assert "nav.toc a { display:inline-flex;" in t                        # the rule that overrides [hidden] is still there...
+    assert "nav.toc a[hidden], nav.toc li:has(> a[hidden]) { display:none; }" in t, "a hidden menu link is still drawn"
+
+
 def test_first_visit_after_new_data_shows_the_new_rows(client, monkeypatch):
     # 24 Nov 2026: the stock cache served the page built before the evening run on the first visit after it (stale-while-revalidate),
     # so the owner had to reload. A new run_log id (app._data_version) now makes that first visit wait for the rebuild. The loader and the
