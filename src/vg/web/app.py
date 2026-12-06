@@ -89,7 +89,7 @@ _GLOSSARY_JSON = json.dumps(glossary.popover_data(), ensure_ascii=False).replace
 _NAV = [
     {"title": "Overview", "items": [
         {"key": "home", "label": "Screener", "href": "/", "icon": "📊", "desc": "Every stock with a pattern or a broker score this session, with filters"},
-        {"key": "market", "label": "Market", "href": "/market", "icon": "🏛️", "desc": "The latest session: index, breadth, your stocks, foreign money, filings and halts"},
+        {"key": "market", "label": "Market", "href": "/market", "icon": "🏛️", "desc": "The latest session: your watchlist, foreign money of the session, filings, halts, HSC and corporate actions"},
     ]},
     {"title": "Patterns", "items": [
         {"key": "tracker", "label": "Track record", "href": "/track-record", "icon": "📈", "desc": "How each pattern did afterwards, before and after the forward clock"},

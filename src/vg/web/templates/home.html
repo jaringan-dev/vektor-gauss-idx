@@ -51,7 +51,7 @@
         home.js is loaded here, not inside the movers block: it also drives the Rp / % buttons of the two retail boxes below. -#}
     <script src="{{ static_url('js/home.js') }}" defer></script>
     {% if tape and tape.boards %}
-    <section class="mv-wrap" aria-label="Top movers, end of day {{ tape.session_date }}">
+    <section class="mv-wrap" id="top-movers" aria-label="Top movers, end of day {{ tape.session_date }}">
       <div class="ms-head"><span class="eyebrow">Top movers</span><span class="note">EOD {{ tape.session_date }} · not live · <a href="/movers">All rankings</a></span></div>
       <div class="mv-cards">
         {%- for b in tape.boards %}

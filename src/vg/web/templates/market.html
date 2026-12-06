@@ -82,6 +82,8 @@
       {% if v.cells %}{{ market_cells(v.cells) }}
       {% elif v.summary_error %}<p class="note">The session numbers could not be read ({{ v.summary_error }}); the counts above come from the price rows.</p>
       {% else %}<p class="note">No session numbers for {{ v.session }}.</p>{% endif %}
+      {#- 6 Dec 2026 (owner): the "Leaders of the session" panel repeated the home page's Top movers cards; a link replaces it. -#}
+      <p class="note">Gainers, losers and the most traded of the session: <a href="/#top-movers">Top movers on the home page</a> · <a href="/movers">all rankings</a>.</p>
     </section>
 
     {{ watchlist_panel() }}
@@ -95,24 +97,6 @@
     {% elif wl_list and not v.summary_error %}
     <div class="panel"><h2>Your stocks on {{ v.session }}</h2><p class="note">None of your stocks has a price row for this session.</p></div>
     {% endif %}
-
-    <div class="panel">
-      <h2>Leaders of the session <span class="note" style="font-weight:400">· liquid stocks only (more than Rp5 billion traded), value from all boards including negotiated trades</span></h2>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px">
-        {% for key, title in (('gainer', 'Top gainers'), ('loser', 'Top losers'), ('value', 'Most traded value')) %}
-        <div>
-          <h3 style="margin:0 0 6px;font-size:14px"><a href="/movers?board={{ key }}&liquid=1">{{ title }}</a></h3>
-          <table aria-label="{{ title }}">
-            <thead><tr><th scope="col" style="text-align:left">Stock</th><th scope="col">Price</th><th scope="col">{{ 'Value' if key == 'value' else 'Change' }}</th></tr></thead>
-            <tbody>{% for r in v.leaders[key] %}
-              <tr><td style="text-align:left">{{ ticker(r.ticker) }}</td><td>{{ r.price }}</td>
-                {% if key == 'value' %}<td>{{ r.value }}</td>{% else %}<td class="{{ r.chg.c }}">{{ r.chg.t }}</td>{% endif %}</tr>
-            {% else %}<tr><td colspan="3" class="note">None on this session.</td></tr>{% endfor %}</tbody>
-          </table>
-        </div>
-        {% endfor %}
-      </div>
-    </div>
 
     <div class="panel" id="foreign">
       <h2>Foreign money on this session</h2>

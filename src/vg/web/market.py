@@ -3,12 +3,14 @@ from data we already hold.
 
   * the session in numbers: the same cells as the Market summary on `/` (`today.market_cells`), so both pages always agree;
   * the user's own stocks (watchlist and holdings) on that session, and the form to edit the watchlist;
-  * the session's leaders (liquid gainers, losers and most value), reusing the Top movers ranking;
   * the liquid stocks with the largest net foreign inflow and outflow ON THAT SESSION (`today.session_lists`);
   * the exchange's events dated on that session (ownership filings, trading halts, HSC list changes), then the other recent ones;
   * corporate actions still to come (and the last few done);
   * stocks that have not traded for several sessions, read from the price rows (volume 0). This is an estimate and is labelled so: the
     exchange keeps a suspended stock as a daily row with the last price and volume 0, but a quiet or delisted stock looks the same.
+
+The session's gainers, losers and most traded are NOT repeated here (6 Dec 2026, owner): they are the Top movers cards on `/` (same
+liquid rule) and `/movers`; the page links there.
 
 Nothing here is a forecast or a signal. An event feed that is empty says so; it is never padded. IPOs and new listings are NOT shown:
 we have no feed for them yet.
@@ -22,7 +24,6 @@ from datetime import date
 
 from . import fmt, movers, today, tradingcal
 
-LEADERS = 5
 FEED = 10
 SESSION_FEED = 40   # events dated on the session itself; a busy day of filings is folded per stock and party, never cut to the newest 10
 UPCOMING = 12
@@ -200,7 +201,6 @@ def build_view(raw: dict) -> dict:
         # stale: the index feed can fail on a day the price feed worked (3 Dec 2026: collect_index blocked), and the query takes the
         # newest close on or before the session, so the page must say which day that close belongs to.
         comp = {"date": d, "last": last, "chg": fmt.cell((last / prev - 1) if prev else None), "stale": d != session}
-    leaders = {k: movers.rank(raw["rows"], k, liquid=True, limit=LEADERS) for k in ("gainer", "loser", "value")}
     summary_error = raw.get("summary_error")
     cells = []
     if raw.get("summary"):
@@ -210,7 +210,7 @@ def build_view(raw: dict) -> dict:
             summary_error = type(exc).__name__
     filings = group_filings(raw["filings"])
     return {"empty": False, "session": session, "comp": comp, "breadth": b,
-            "total_value": fmt.idr(b["total_value"]).lstrip("+") if b["total_value"] else "n/a", "leaders": leaders,
+            "total_value": fmt.idr(b["total_value"]).lstrip("+") if b["total_value"] else "n/a",
             "cells": cells, "summary_error": summary_error, "lists": today.session_view(raw.get("lists")),
             "filings_on": group_filings(raw.get("filings_on", [])), "filings": _other(filings, session),
             "halts_on": _halt_rows(raw.get("halts_on", [])), "halts": _other(_halt_rows(raw["halts"]), session),

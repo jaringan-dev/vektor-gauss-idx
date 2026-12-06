@@ -43,11 +43,11 @@ def test_breadth_counts_only_stocks_that_traded():
     assert market.breadth([{"ticker": "X", "close": 5, "prev": 4, "value": 0}])["n"] == 0 and market.breadth([])["up_share"] is None
 
 
-def test_the_view_has_leaders_that_are_liquid_and_actions_without_duplicates():
+def test_the_view_has_actions_without_duplicates_and_no_leaders():
     v = market.build_view(_raw())
     assert v["comp"]["last"] == 9000.0 and v["comp"]["chg"]["t"] == "+1.12%"
-    assert [r["ticker"] for r in v["leaders"]["gainer"]] == ["AAAA"]          # DDDD rose 5% but traded only Rp100 million: not liquid
-    assert [r["ticker"] for r in v["leaders"]["loser"]] == ["BBBB"]
+    # 6 Dec 2026 (owner): gainers/losers are the home page's Top movers cards (same liquid rule, tests/test_web_movers.py); not repeated here.
+    assert "leaders" not in v
     assert [(r["ticker"], r["kind"]) for r in v["upcoming"]] == [("AAAA", "Cash dividend"), ("CCCC", "Rights issue")]
     assert v["recent"][0]["kind"] == "Stock split" and v["recent"][0]["ratio"] == "—" and v["hsc"][0]["date"] == date(2026, 11, 10)
 
@@ -73,13 +73,17 @@ def client(monkeypatch):
     return TestClient(webapp.app)
 
 
-def test_market_page_shows_the_summary_the_leaders_and_the_feeds(client):
+def test_market_page_shows_the_summary_and_the_feeds_and_points_to_top_movers(client):
     r = client.get("/market")
     assert r.status_code == 200
-    for needle in ("What happened in the market on 2026-11-12?", "2 rose", "1 fell", 'aria-label="Top gainers"', 'aria-label="Upcoming corporate actions"',
+    for needle in ("What happened in the market on 2026-11-12?", "2 rose", "1 fell", 'aria-label="Upcoming corporate actions"',
                    'aria-label="Latest ownership filings"', "(follow-up)", "Added to the list", "New listings (IPOs) are not shown", "Not investment advice"):
         assert needle in r.text, needle
-    assert "None" not in r.text.split("Leaders of the session", 1)[1].split("Foreign money on this session", 1)[0]
+    main = r.text.split('<main id="main"', 1)[1].split("</main>", 1)[0]
+    # 6 Dec 2026 (owner): the leaders panel repeated the home page's Top movers; the page links there instead.
+    for gone in ("Leaders of the session", 'aria-label="Top gainers"', 'aria-label="Top losers"', 'aria-label="Most traded value"'):
+        assert gone not in main, gone
+    assert 'href="/movers"' in main and 'href="/#top-movers"' in main
 
 
 def test_market_page_says_so_when_a_feed_is_empty_and_survives_a_dead_database(client, monkeypatch):
@@ -223,7 +227,7 @@ def test_market_page_shows_the_session_cells_your_stocks_and_the_session_foreign
     strip = t.split('aria-label="Session summary, 2026-11-12"', 1)[1].split("</section>", 1)[0]
     assert "Jakarta Composite" in strip and "2 / 1 / 1" in strip and "Foreign net, market" in strip
     assert "2 rose" not in t                                                         # the counts are in the cells, not repeated in a sentence
-    mine = t.split("Your stocks on 2026-11-12", 1)[1].split("Leaders of the session", 1)[0]
+    mine = t.split("Your stocks on 2026-11-12", 1)[1].split("Foreign money on this session", 1)[0]
     assert 'href="/stock/BBCA"' in mine and 'aria-label="watchlist"' in mine and "-24.0B" in mine and "+486.0B" in mine
     fx = t.split('id="foreign"', 1)[1].split('id="events"', 1)[0]
     inflow = fx.split("Largest net foreign inflow", 1)[1].split("Largest net foreign outflow", 1)[0]
@@ -250,7 +254,7 @@ def test_market_page_keeps_working_when_the_session_numbers_cannot_be_read(clien
     monkeypatch.setattr(market, "load", lambda watch=(): raw)
     t = client.get("/market").text
     assert "The session numbers could not be read (OperationalError: timeout)" in t
-    assert "2 rose" in t and 'aria-label="Top gainers"' in t                         # the counts fall back to the price rows; the rest stays
+    assert "2 rose" in t and 'aria-label="Upcoming corporate actions"' in t          # the counts fall back to the price rows; the rest stays
 
 
 def test_today_serves_the_market_page_and_the_watchlist_returns_there(client, monkeypatch):
