@@ -31,6 +31,7 @@ from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, upcoming as upcomingmod, watchlist as watchlistmod
 from . import balance as balancemod, chartapi, inventory as inventorymod, lbreprogress, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from . import txchart as txchartmod
+from . import dominant as dominantmod
 from . import insider as insidermod
 from . import ranking as rankingmod
 from . import auth
@@ -110,6 +111,8 @@ _NAV = [
         {"key": "balance", "label": "Balance position", "href": "/balance", "icon": "🧮", "desc": "Who holds each stock by month, from KSEI ownership data"},
         {"key": "seasonality", "label": "Seasonality", "href": "/seasonality", "icon": "🗓️", "desc": "How a stock or the index did by weekday and by month"},
         {"key": "stalker", "label": "Broker stalker", "href": "/stalker", "icon": "🕵️", "desc": "What one broker bought and sold, stock by stock"},
+        {"key": "dominant", "label": "One broker over half", "href": "/dominant-broker", "icon": "⚖️",
+         "desc": "Stocks where one broker bought, or sold, more than half of the session's traded value"},
         {"key": "inventory", "label": "Broker inventory", "href": "/inventory", "icon": "📦", "desc": "The running net position of the top brokers in one stock"},
         {"key": "txchart", "label": "Transaction chart", "href": "/transaction-chart", "icon": "📊", "desc": "The running net of foreign, retail and institution brokers in one stock"},
         {"key": "retail_flow", "label": "Retail flow", "href": "/retail-flow", "icon": "👥", "desc": "Where retail-app brokers bought or sold over 15 sessions"},
@@ -137,7 +140,7 @@ _TOP_NAV = [
 # active_page (the sidebar key) -> top-bar section. A route can override it with ctx["section"] (the stock page does).
 _SECTION = {"home": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "runtrade": "screener",
             "rotation": "screener", "calendar": "screener", "indices": "screener", "market": "screener", "groups": "screener",
-            "balance": "stock", "seasonality": "stock", "stalker": "stock", "inventory": "stock", "txchart": "stock", "insider": "stock",
+            "balance": "stock", "seasonality": "stock", "stalker": "stock", "dominant": "stock", "inventory": "stock", "txchart": "stock", "insider": "stock",
             "tracker": "eval", "risk": "eval", "research": "eval", "health": "system", "coverage": "system"}
 
 
@@ -926,6 +929,18 @@ def stalker(broker: str = "", window: str = "", foreign: str = "0") -> HTMLRespo
         raw = _ANALYSIS_CACHE.get_or_compute(("stalk", b, w), lambda: stalkermod.load(b, w), version=_data_version())[0] if b else {"days": [], "rows": []}
         return stalkermod.build_view(raw, brokers, b, w, foreign == "1")
     return _analysis({"active_page": "stalker", "error": None, "v": None}, "stalker.html", work)
+
+
+@app.get("/dominant-broker", response_class=HTMLResponse)
+def dominant_broker(day: str = "", min_value: str = "") -> HTMLResponse:
+    """Stocks where one broker bought, or sold, more than half of the session's traded value (complete broker table)."""
+    d, mv = dominantmod.clean_day(day), dominantmod.clean_min_value(min_value)
+
+    def work():
+        brokers, _w1, _h1 = _BROKERS_CACHE.get_or_compute(("brokers",), stalkermod.load_brokers)
+        raw = _ANALYSIS_CACHE.get_or_compute(("dominant", d), lambda: dominantmod.load(d), version=_data_version())[0]
+        return dominantmod.build_view(raw, stalkermod.describe(brokers), mv)
+    return _analysis({"active_page": "dominant", "error": None, "v": None}, "dominant.html", work)
 
 
 _LIVE_CACHE = TTLCache(ttl_seconds=10)       # the recorder flushes every ~10 s; a longer cache would make a "live" page lie

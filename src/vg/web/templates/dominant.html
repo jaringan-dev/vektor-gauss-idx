@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_macros.html" import ticker, db_error, disclaimer %}
+{% block title %}One broker over half — Vektor Gauss{% endblock %}
+{% block subtitle %}One broker over half{% endblock %}
+
+{% macro board(rows, side, other) %}
+  {% if rows %}
+  <table class="cards" role="table" aria-label="{{ side }} more than half by one broker">
+    <thead role="rowgroup">
+      <tr role="row"><th scope="col" role="columnheader" style="text-align:left">Stock</th><th scope="col" role="columnheader" style="text-align:left">Broker</th>
+        <th scope="col" role="columnheader">Share of value</th><th scope="col" role="columnheader">{{ side }}</th>
+        <th scope="col" role="columnheader" title="The same broker's share of the other side">Same broker {{ other }}</th>
+        <th scope="col" role="columnheader">Day value</th><th scope="col" role="columnheader">1 day</th></tr>
+    </thead>
+    <tbody role="rowgroup">
+      {% for r in rows %}
+      <tr role="row">
+        <td role="cell" class="key" style="text-align:left">{{ ticker(r.ticker) }}{% if r.crossing %} <span class="badge warn" title="{{ r.crossing }} of the day's value went through the negotiated market: the share mostly describes block or crossing trades">crossing {{ r.crossing }}</span>{% endif %}</td>
+        <td role="cell" data-label="Broker" style="text-align:left"><b>{{ r.code }}</b>{% if r.name %} <span class="note">{{ r.name }}</span>{% endif %}</td>
+        <td role="cell" data-label="Share of value"><b>{{ r.share }}</b></td>
+        <td role="cell" data-label="{{ side }}">{{ r.val }}</td>
+        <td role="cell" data-label="Same broker {{ other }}">{{ r.other }}{% if r.both %} <span class="badge wash" title="The same broker is on more than half of both sides">both sides</span>{% endif %}</td>
+        <td role="cell" data-label="Day value">{{ r.value }}</td>
+        <td role="cell" data-label="1 day" class="{{ r.chg.c }}">{{ r.chg.t }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="note">{{ rows|length }} stock{{ '' if rows|length == 1 else 's' }}.</p>
+  {% else %}<p class="note">No stock on this session at this minimum value.</p>{% endif %}
+{% endmacro %}
+
+{% block content %}
+  {% if error %}
+    {{ db_error(error) }}
+  {% elif v.empty %}
+    <div class="panel"><h2>No broker data</h2><p class="note">The complete broker table is empty. Run the nightly collection first.</p></div>
+  {% else %}
+    <div class="answer"><span class="q">On which stocks did one broker buy, or sell, more than {{ v.pct }} of the traded value?</span>
+      Session {{ v.day }}: {{ v.n_stocks }} stocks with a complete broker table, {{ v.n_shown }} of them at the minimum value chosen.
+      A broker code is many clients, not one party, and this describes what happened, not what comes next. <span class="badge probation">Not tested</span> as a signal.</div>
+
+    <div class="panel">
+      <form method="get" action="/dominant-broker" class="filterbar" aria-label="Choose a session and a minimum value">
+        <label for="db-day">Session</label>
+        <select id="db-day" name="day">{% for d in v.days %}<option value="{{ d.iso }}"{% if d.on %} selected{% endif %}>{{ d.iso }}</option>{% endfor %}</select>
+        <label for="db-min">Day value at least</label>
+        <select id="db-min" name="min_value">{% for m in v.min_values %}<option value="{{ m.v }}"{% if m.on %} selected{% endif %}>{{ m.label }}</option>{% endfor %}</select>
+        <button type="submit" class="menu-btn">Show</button>
+      </form>
+      <p class="note">Thinly traded stocks often have one broker on more than half of a side, so the list starts at Rp1B traded.
+        {% if v.n_below %}{{ v.n_below }} stock{{ '' if v.n_below == 1 else 's' }} below the minimum {{ 'is' if v.n_below == 1 else 'are' }} hidden.{% endif %}
+        {% if v.incomplete %}{{ v.incomplete }} stock{{ '' if v.incomplete == 1 else 's' }} left out: bought and sold totals disagree by more than 1%.{% endif %}</p>
+    </div>
+
+    <div class="grid">
+      <div class="panel"><h2>Bought more than {{ v.pct }} by one broker</h2>{{ board(v.buys, "Bought", "sold") }}</div>
+      <div class="panel"><h2>Sold more than {{ v.pct }} by one broker</h2>{{ board(v.sells, "Sold", "bought") }}</div>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block footer %}
+  <p>Share of value = what the broker bought (or sold) / the day's traded value, both from the complete broker table (every broker that traded the stock), gross, not net.
+     "Same broker sold/bought" is that broker's share of the other side: when it is large too, the broker was on both sides (its clients trading with each other,
+     or crossing). "Crossing" marks a day with at least {{ v.cross_pct if v else '50%' }} of the value in the negotiated market: then the share mostly describes block trades.</p>
+  {{ disclaimer() }}
+{% endblock %}
