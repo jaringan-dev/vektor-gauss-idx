@@ -92,3 +92,16 @@ def test_stalker_names_an_exchange_session_with_no_broker_table(monkeypatch):
     assert raw["missing"] == [D[2]]
     v = stalker.build_view(raw, [], "AK", 4, False)
     assert v["missing"] == ["2026-11-26"]
+
+
+def test_the_transaction_chart_page_says_the_period_counts_traded_sessions(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from vg.web import app as webapp
+    from .test_web_txchart import _raw
+    import re
+
+    monkeypatch.setattr(txchart, "load", lambda t, r: _raw())
+    webapp._ANALYSIS_CACHE.clear()
+    t = re.sub(r"\s+", " ", TestClient(webapp.app).get("/transaction-chart?ticker=BBCA&range=6M").text)
+    assert "The period counts the last sessions the stock traded" in t and "sessions that have a complete broker table, and sets" not in t

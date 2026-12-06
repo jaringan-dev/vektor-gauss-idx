@@ -19,7 +19,7 @@
         <select id="tx-range" name="range">{% for r in v.ranges %}<option value="{{ r.key }}"{% if r.on %} selected{% endif %}>{{ r.key }}{% if r.n %} ({{ r.n }} sessions){% endif %}</option>{% endfor %}</select>
         <button type="submit" class="menu-btn">Show</button>
       </form>
-      <p class="note">The period counts the last sessions that have a complete broker table, and sets the table and the Sultan houses below the chart. The range buttons on the chart count calendar months back from the latest day, so a button and a period with the same name can cover a few sessions differently and give different sums.</p>
+      <p class="note">The period counts the last sessions the stock traded (from the day its broker data begins); a session without a complete broker table is a gap. It sets the table and the Sultan houses below the chart. The range buttons on the chart count calendar months back from the latest day, so a button and a period with the same name can cover a few sessions differently and give different sums.</p>
     </div>
 
     <div class="panel">
