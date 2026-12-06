@@ -534,6 +534,7 @@ def client(monkeypatch):
     monkeypatch.setattr(webapp.cov, "load_counts", unavailable)                   # /coverage
     monkeypatch.setattr(webapp.upcomingmod, "load", unavailable)                 # "Coming up": no database in a page test
     monkeypatch.setattr(webapp.rotmod, "load", unavailable)                      # sector rotation short list: no database either
+    monkeypatch.setattr(webapp.moversmod, "load", unavailable)                   # Top movers cards: the one loader this list missed (6 Dec 2026)
     monkeypatch.setattr(webapp.marketmod, "load", lambda watch=(): {"session": None, "rows": []})   # /market (and /today): no database
     monkeypatch.setattr(webapp.watchlistmod, "load", lambda: ["BBCA", "PRDA"])
     webapp._ROTATION_CACHE.clear()

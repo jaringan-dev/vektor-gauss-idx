@@ -15,6 +15,25 @@ import pytest  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
+def _no_live_database(monkeypatch):
+    """No test opens a real database (6 Dec 2026). A page test that forgot to fake one loader used to connect to whatever the machine's
+    .env names: refused at once on CI (no database), but on the owner's PC the address did not answer and psycopg.connect, which has
+    no timeout, hung the whole suite for hours. Every connection in src/ goes through psycopg.connect, so it now fails at once with
+    the error of a database that is down, which the pages already handle. A test with its own fake replaces vg.db.connect as before."""
+    try:
+        import psycopg
+    except ImportError:                       # an install without the database extra: nothing to open
+        yield
+        return
+
+    def refuse(*_a, **_kw):
+        raise psycopg.OperationalError("tests never open a real database (conftest._no_live_database); fake the loader instead")
+
+    monkeypatch.setattr(psycopg, "connect", refuse)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _no_live_hsc_list(monkeypatch):
     """The HSC badge reads the official list from the database (vg.hsc). Page tests must not depend on what the live database
     holds today, so every test starts with an empty list; a test about the badge installs its own events."""
