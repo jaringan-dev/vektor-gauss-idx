@@ -55,6 +55,10 @@ QUADRANTS = {
     "NETRAL": ("q_neutral", "Neutral"),
 }
 
+# Every quadrant label reads foreign flow only (owner, 6 Dec 2026: "Accumulation" was read as accumulation by non-retail investors).
+_FOREIGN_ONLY = ("Foreign investors only (IDX data by domicile). Who was on the other side, domestic retail or local institutions, is under "
+                 "Broker flow on the stock page.")
+
 _T = [
     # ---- reading the stock lists ---------------------------------------------------------------------------
     Term("change_today", "Change today", "How much the closing price moved today compared with yesterday's close.", "reading",
@@ -87,15 +91,26 @@ _T = [
     Term("pattern", "Pattern", "A feature detected in today's data by a fixed rule (for example, foreigners buying while the price falls). "
          "Every pattern has its own track record on the Track record page.", "reading",
          caveat="A pattern describes data. It is not an instruction to trade."),
-    Term("quadrant", "Quadrant", "A one-word summary of two things: the 5-day price direction and the 1-week foreign flow direction.", "quadrant",
-         how="Price up/down/flat uses a ±2% band over 5 days; foreign flow uses the sign of the 1-week net flow."),
+    Term("quadrant", "Quadrant", "A one-word summary of two things: the 5-day price direction and the net flow of foreign investors over "
+         "the week before the session. Only foreign investors count: domestic retail and local institutions are not part of the label.",
+         "quadrant",
+         how="Price up/down/flat uses a ±2% band over 5 days. Foreign flow is the sign of the net foreign flow of the 5 sessions before the "
+             "session shown (IDX data by investor domicile: foreign institutions and foreign individuals together; the session itself is "
+             "shown apart as 'Foreign flow today').",
+         caveat="When foreigners are net buyers, domestic investors as a whole were net sellers by the same amount, but the label cannot "
+                "say whether they were retail or local institutions. That split, by broker house rather than end client, is under Broker "
+                "flow on the stock page."),
     # ---- quadrants ---------------------------------------------------------------------------------------------
-    Term("q_accumulation", "Accumulation", "Price is down or flat, yet foreigners were net buyers over the week. Big buyers appear to be "
-         "absorbing the selling.", "quadrant", caveat="Only a description of two numbers; the price can keep falling."),
-    Term("q_markup", "Markup", "Price is up and foreigners were net buyers over the week: the rise is accompanied by foreign buying.", "quadrant"),
-    Term("q_distribution", "Distribution", "Price is up, but foreigners were net sellers over the week. The rise looks like it is being used "
-         "to sell down holdings.", "quadrant", caveat="Only a description of two numbers, not a forecast of a decline."),
-    Term("q_markdown", "Markdown", "Price is down or flat and foreigners were net sellers over the week.", "quadrant"),
+    Term("q_accumulation", "Accumulation", "Price is down or flat, yet foreign investors were net buyers over the week: foreigners took in "
+         "the shares that domestic investors (retail, local institutions or both) sold.", "quadrant",
+         caveat="Foreign investors only: it does not mean institutions in general were buying. Only a description of two numbers; the "
+                "price can keep falling."),
+    Term("q_markup", "Markup", "Price is up and foreign investors were net buyers over the week: the rise is accompanied by foreign buying.",
+         "quadrant", caveat=_FOREIGN_ONLY),
+    Term("q_distribution", "Distribution", "Price is up, but foreign investors were net sellers over the week: foreigners sold into the rise, "
+         "and domestic investors (retail, local institutions or both) bought what they sold.", "quadrant",
+         caveat="Foreign investors only. Only a description of two numbers, not a forecast of a decline."),
+    Term("q_markdown", "Markdown", "Price is down or flat and foreign investors were net sellers over the week.", "quadrant", caveat=_FOREIGN_ONLY),
     Term("q_neutral", "Neutral", "Not in any of the four quadrants above (for example, zero net foreign flow).", "quadrant"),
     # ---- concepts -----------------------------------------------------------------------------------------------
     Term("net_flow", "Net buying / net selling", "Net buying means total purchases exceeded total sales over the period; net selling is the "

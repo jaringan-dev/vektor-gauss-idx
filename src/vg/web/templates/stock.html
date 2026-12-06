@@ -101,6 +101,8 @@
           <div class="q-word">{% if v.comp.quad_key %}{{ term(v.comp.quad_key, v.comp.quad_word) }}{% else %}—{% endif %}</div>
           <p class="note">5-day price {{ v.comp.chg5.t }} · <span class="ev ev-{{ v.evidence.state }}" title="{{ v.evidence.title }}">{{ v.evidence.text }}</span>
             · a description of two numbers, not a phase of a cycle.</p>
+          <p class="note q-basis">Foreign investors only, over the 5 sessions before this one. Domestic retail and local institutions are not
+            part of the label; who traded against the foreigners is under <a href="#cat-flow">Broker flow</a>.</p>
         </div>
         <div class="grid kpis">
           <div class="kpi"><div class="k">{{ term('foreign_today', 'Foreign flow today') }}</div>
