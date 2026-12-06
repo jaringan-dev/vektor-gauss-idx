@@ -262,3 +262,22 @@ def test_the_page_script_only_writes_text_never_html(client, monkeypatch):
 
 def test_the_api_is_not_a_screen_and_is_listed_in_the_architecture_doc():
     assert "/api/running-trade/tape" in Path(__file__).resolve().parent.parent.joinpath("ARCHITECTURE.md").read_text(encoding="utf-8")
+
+
+def test_an_older_session_does_not_show_the_newest_sessions_trades_under_its_date(client, monkeypatch):
+    # Audit 6 Dec 2026: /running-trade?day=2026-12-02 listed trades of 4 Dec under "Latest trades" (tape.load has no day: ordinary
+    # trades live one hour, so only the newest session has a trade-by-trade list).
+    today = datetime.now(WIB).date()
+    older = today - timedelta(days=2)
+    _stub_tape(monkeypatch, [row(1), row(2)])
+    monkeypatch.setattr(rt, "load_days", lambda: [today, older])
+    monkeypatch.setattr(rt, "load", lambda d, w, t: {"day": d or today, "last_minute": 600, "updated": datetime.now(WIB) - timedelta(hours=40), "lo": 586,
+                                                    "tape": [(600, 300e6, 100e6, 50, 12)], "stocks": [("BBBB", 300e6, 100e6, 30, 20, 3e3, 1e3, 5e7, 100.0, 105.0)],
+                                                    "series": []})
+    html = client.get(f"/running-trade?day={older.isoformat()}").text
+    panel = html[html.index('id="tape-panel"'):]
+    panel = panel[:panel.index("</div>")]
+    assert f"no trade-by-trade list for session {older.isoformat()}" in panel and today.isoformat() in panel
+    assert 'id="tape-body"' not in panel and 'data-id="1"' not in panel          # no rows of the newest session, nothing to poll
+    newest = client.get("/running-trade").text
+    assert f"Latest trades, session {today.isoformat()}" in newest and 'data-id="2"' in newest

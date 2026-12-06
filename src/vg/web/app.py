@@ -940,7 +940,7 @@ def running_trade(day: str = "", window: str = "", sort: str = "", ticker: str =
             try:                                  # the tape must never take the minute view down with it (e.g. the table is not there yet)
                 traw = _TAPE_CACHE.get_or_compute(("first", mk, sd, t), lambda: tapemod.load(0, tapemod.min_value(mk), sd, t, tapemod.FIRST_ROWS))[0]
                 big = _TAPE_CACHE.get_or_compute(("big", d, t), lambda: tapemod.load_big(d, t))[0]
-                v["ticks"] = tapemod.build_view(traw, big, now, minimum=mk, side=sd, ticker=t)
+                v["ticks"] = tapemod.build_view(traw, big, now, minimum=mk, side=sd, ticker=t, asked=d)
             except Exception as exc:  # noqa: BLE001
                 v["ticks"] = {"error": f"{type(exc).__name__}: {exc}"}
         return v

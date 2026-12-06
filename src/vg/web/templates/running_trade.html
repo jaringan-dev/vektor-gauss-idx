@@ -52,9 +52,12 @@
     </div>
 
     {% if v.ticks %}{% set tp = v.ticks %}
-    <div class="panel" id="tape-panel"><h2>Latest trades</h2>
+    <div class="panel" id="tape-panel"><h2>Latest trades{% if tp.tape_day and not tp.error and not tp.other_day %}, session {{ tp.tape_day }}{% endif %}</h2>
       {% if tp.error %}
       <p class="note">The trade list cannot be read right now ({{ tp.error }}). The minute views on this page still work.</p>
+      {% elif tp.other_day %}
+      <p class="note">There is no trade-by-trade list for session {{ tp.other_day }}. The list only covers the newest session in the tape
+        ({{ tp.tape_day }}), and only its last hour; for older sessions only the big trades are kept, shown below.</p>
       {% else %}
       <p class="note"><span id="tape-badge" class="rt-status {{ tp.fresh.state }}">{{ tp.fresh.text }}</span>
         <span id="tape-delay">{% if tp.fresh.delay is not none %}newest trade stored {{ tp.fresh.delay }} s ago{% endif %}</span>

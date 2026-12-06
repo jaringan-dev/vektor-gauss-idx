@@ -150,11 +150,22 @@ def build_api(raw: dict, now: datetime) -> dict:
             "live": fresh["live"], "state": fresh["state"], "text": fresh["text"], "delay": fresh["delay"]}
 
 
-def build_view(raw: dict, big: dict, now: datetime, *, minimum: str, side: str, ticker: str | None) -> dict:
-    """The tape panels of `/running-trade`: the first rows drawn by the server, the controls, and the big trades of the session."""
+def build_view(raw: dict, big: dict, now: datetime, *, minimum: str, side: str, ticker: str | None, asked: date | None = None) -> dict:
+    """The tape panels of `/running-trade`: the first rows drawn by the server, the controls, and the big trades of the session.
+
+    `asked` = the session the visitor picked (None = the newest). The trade-by-trade list only exists for the newest session in the tape
+    (ordinary trades are kept one hour), so when another session is asked for, the list is not filled with the newest session's trades
+    under that date (audit 6 Dec 2026: `?day=2026-12-02` showed trades of 4 Dec): `other_day` is set, no rows, no polling, and the page
+    points to the big trades, the only ones kept for that session."""
     api = build_api(raw, now)
+    tape_day = raw.get("day")
+    other = asked is not None and tape_day is not None and asked != tape_day
+    fresh = {k: api[k] for k in ("state", "text", "live", "delay")}
+    if other:
+        fresh = {"state": "past", "text": "Recorded session", "live": False, "delay": None}
     return {
-        "first": api["rows"], "last_id": api["last_id"], "fresh": {k: api[k] for k in ("state", "text", "live", "delay")},
+        "first": [] if other else api["rows"], "last_id": api["last_id"], "fresh": fresh,
+        "tape_day": tape_day.isoformat() if tape_day else None, "other_day": asked.isoformat() if other else None,
         "mins": [{"key": k, "label": label, "on": k == minimum} for k, label, _v in MIN_CHOICES],
         "sides": [{"key": k, "label": label, "on": k == side} for k, label in SIDES],
         "min": minimum, "side": side, "ticker": ticker,
