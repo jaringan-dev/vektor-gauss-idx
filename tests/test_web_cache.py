@@ -208,3 +208,77 @@ def test_without_the_flag_a_new_version_is_still_served_stale():
     cache, _, queued = _swr()                                          # the eval cache keeps its old behaviour (2.9 s rebuild)
     cache.get_or_compute("k", lambda: "v1", version=1)
     assert cache.get_or_compute("k", lambda: "v2", version=2)[0] == "v1" and len(queued) == 1
+
+
+def test_two_cold_requests_for_the_same_key_compute_once():
+    # 6 Dec 2026: after a restart the warm-up thread and the first visitor both ran the tracker's queries; side by side on the 2-core
+    # VPS each took twice as long (first visit 43 s). The second request must wait for the first one's result.
+    import threading
+
+    c = TTLCache(ttl_seconds=60)
+    started, release, calls, got = threading.Event(), threading.Event(), [], []
+
+    def slow():
+        calls.append(1)
+        started.set()
+        release.wait(5)
+        return "rows"
+
+    first = threading.Thread(target=lambda: got.append(c.get_or_compute("k", slow, version=1)[0]))
+    first.start()
+    assert started.wait(5)
+    second = threading.Thread(target=lambda: got.append(c.get_or_compute("k", slow, version=1)[0]))
+    second.start()
+    second.join(0.2)
+    assert second.is_alive()                       # waiting for the first computation, not running its own
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert len(calls) == 1 and got == ["rows", "rows"]
+
+
+def test_a_waiter_computes_itself_when_the_first_computation_fails():
+    import threading
+
+    c = TTLCache(ttl_seconds=60)
+    started, release, got = threading.Event(), threading.Event(), []
+
+    def boom():
+        started.set()
+        release.wait(5)
+        raise RuntimeError("db down")
+
+    def run_first():
+        try:
+            c.get_or_compute("k", boom)
+        except RuntimeError:
+            got.append("first failed")
+
+    first = threading.Thread(target=run_first)
+    first.start()
+    assert started.wait(5)
+    second = threading.Thread(target=lambda: got.append(c.get_or_compute("k", lambda: "ok")[0]))
+    second.start()
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert sorted(got) == ["first failed", "ok"]
+
+
+def test_a_different_version_does_not_wait_for_the_old_one():
+    import threading
+
+    c = TTLCache(ttl_seconds=60)
+    started, release = threading.Event(), threading.Event()
+
+    def slow():
+        started.set()
+        release.wait(5)
+        return "old"
+
+    t = threading.Thread(target=lambda: c.get_or_compute("k", slow, version=1))
+    t.start()
+    assert started.wait(5)
+    assert c.get_or_compute("k", lambda: "new", version=2)[0] == "new"      # did not block on version 1
+    release.set()
+    t.join(5)

@@ -55,6 +55,11 @@ class TTLCache:
         self.serve_stale = serve_stale
         self.max_entries = max_entries
         self._refreshing: set[Hashable] = set()
+        # Single flight (6 Dec 2026): {key: (version, Event)} of the computations a visitor is waiting for. A second visitor asking for
+        # the same key and version while it runs waits for that result instead of starting the same queries again. On the 2-core VPS two
+        # copies of the tracker's queries ran side by side took twice as long each (eval_tags 10 -> 21 s, load_stats 14 -> 22.5 s): the
+        # first visit after a restart, racing the warm-up thread, took 43 s.
+        self._inflight: dict[Hashable, tuple[Any, threading.Event]] = {}
         self._background = background or self._thread
 
     def get_or_compute(
@@ -69,8 +74,9 @@ class TTLCache:
 
         A stored value is reused only if it is younger than the TTL AND its `version`
         token still matches the caller's current one AND `fresh` is not requested.
-        `compute` runs outside the lock so one slow query never blocks other keys; two
-        simultaneous cold requests may both compute — harmless for read-only queries.
+        `compute` runs outside the lock so one slow query never blocks other keys. Two simultaneous
+        cold requests for the same key and version compute ONCE: the second waits for the first
+        (single flight); if the first fails, the second computes itself. `fresh` always computes.
         """
         now = self._clock()
         start_refresh = False
@@ -90,7 +96,31 @@ class TTLCache:
             if start_refresh:
                 self._background(lambda: self._refresh(key, compute, version))
             return stale
-        entry = self._store(key, compute, version)
+        if fresh:
+            entry = self._store(key, compute, version)
+            return entry.value, entry.wall, False
+        with self._lock:
+            running = self._inflight.get(key)
+            if running is not None and running[0] == version:
+                done, leader = running[1], False
+            else:
+                done, leader = threading.Event(), True
+                self._inflight[key] = (version, done)
+        if not leader:
+            done.wait()
+            with self._lock:
+                e = self._entries.get(key)
+                if e is not None and e.version == version:
+                    return e.value, e.wall, False
+            entry = self._store(key, compute, version)          # the first computation failed: try ourselves (its error was its own)
+            return entry.value, entry.wall, False
+        try:
+            entry = self._store(key, compute, version)
+        finally:
+            with self._lock:
+                if self._inflight.get(key, (None, None))[1] is done:
+                    del self._inflight[key]
+            done.set()
         return entry.value, entry.wall, False
 
     def _store(self, key: Hashable, compute: Callable[[], Any], version: Any) -> _Entry:
