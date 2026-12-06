@@ -101,7 +101,10 @@ _T = [
     Term("net_flow", "Net buying / net selling", "Net buying means total purchases exceeded total sales over the period; net selling is the "
          "reverse. It describes flow, not a recommendation.", "concepts"),
     Term("liquid", "Liquid stock", "A stock that traded more than Rp5 billion on the day. It is easier to buy and sell without moving the "
-         "price, so its numbers are more reliable.", "concepts"),
+         "price, so its numbers are more reliable.", "concepts",
+         caveat="Every \"liquid\" filter on the site uses this line (engine.LIQUID_VALUE_IDR). A few pages also use a different floor, and "
+                "each names it next to its list: Sector rotation averages Rp5 billion over 20 sessions; Foreign and Retail flow need at least "
+                "Rp1 billion a session on average. The research pages use their own pre-registered universe."),
     Term("float", "Free float", "The part of a company's shares that the public can actually trade, excluding controlling holders.", "concepts"),
     Term("broker", "Broker", "A securities firm that executes trades. Per-broker data shows who bought or sold the most, but one broker "
          "serves many clients, so it is not the identity of a single party.", "concepts"),

@@ -80,7 +80,9 @@ def test_load_brokers_uses_that_query_and_blanks_a_missing_name(monkeypatch):
     out = stalker.load_brokers()
     assert seen[0] == (stalker.NAMES_FROM_SQL, None)
     assert seen[1] == (stalker.BROKERS_SQL, (date(2026, 11, 6),))                # the cut-off goes in as a value: 20 Nov - 14 days
-    assert out == [{"code": "YP", "foreign": True, "name": "MIRAE ASSET", "last": date(2026, 12, 3)}, {"code": "MS", "foreign": False, "name": "", "last": None}]
+    # "foreign" is the shared FOREIGN_BROKERS list (audit 6 Dec 2026), not the row's side_flag: YP (Korean-owned, retail flow) is left out
+    # of that list on purpose, MS is in it, whatever the stored flag says.
+    assert out == [{"code": "YP", "foreign": False, "name": "MIRAE ASSET", "last": date(2026, 12, 3)}, {"code": "MS", "foreign": True, "name": "", "last": None}]
 
 
 def test_the_last_trade_per_code_is_one_index_probe_not_a_scan():

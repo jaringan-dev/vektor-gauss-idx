@@ -40,7 +40,7 @@ def market_raw(cur, session_date: date) -> dict:
         "sum(value) FROM price_bars WHERE session_date = %s AND prev > 0 AND close > 0 AND value > 0", (session_date,))
     breadth = cur.fetchone()
     cur.execute(
-        "SELECT sum(sc.nff_d0), sum(sc.nff_d0) FILTER (WHERE pb.value >= %s) FROM signal_components sc "
+        "SELECT sum(sc.nff_d0), sum(sc.nff_d0) FILTER (WHERE pb.value > %s) FROM signal_components sc "
         "JOIN price_bars pb ON pb.session_date = sc.session_date AND pb.ticker = sc.ticker "
         "WHERE sc.session_date = %s AND sc.nff_d0 IS NOT NULL", (LIQUID_VALUE_IDR, session_date))
     foreign = cur.fetchone()
@@ -91,7 +91,7 @@ def session_lists(cur, session_date: date, watch: list[str]) -> dict:
         watch_rows = [by[t] for t in watch if t in by]
     # An inflow list holds only net inflows and an outflow list only net outflows: a one-sided session gives a short list, never a
     # "largest inflow" that is really a small outflow.
-    liquid = _SESSION_ROWS + " AND pb.value >= %s AND sc.nff_d0 {side} 0 ORDER BY sc.nff_d0 {order}, pb.ticker LIMIT %s"
+    liquid = _SESSION_ROWS + " AND pb.value > %s AND sc.nff_d0 {side} 0 ORDER BY sc.nff_d0 {order}, pb.ticker LIMIT %s"
     cur.execute(liquid.format(side=">", order="DESC"), (session_date, LIQUID_VALUE_IDR, LIST_SIZE))
     inflow = cur.fetchall()
     cur.execute(liquid.format(side="<", order="ASC"), (session_date, LIQUID_VALUE_IDR, LIST_SIZE))

@@ -240,8 +240,8 @@ def flow(day, code, flag, bval, sval, bvol=0, svol=0):
 
 
 ROWS_INV = [
-    flow(D[0], "AA", "F", 100e9, 0, 20e6, 0), flow(D[1], "AA", "F", 50e9, 20e9, 10e6, 4e6), flow(D[2], "AA", "F", 0, 10e9, 0, 2e6),
-    flow(D[0], "BB", "D", 0, 60e9, 0, 12e6), flow(D[3], "BB", "D", 10e9, 5e9, 2e6, 1e6),
+    flow(D[0], "AK", "F", 100e9, 0, 20e6, 0), flow(D[1], "AK", "F", 50e9, 20e9, 10e6, 4e6), flow(D[2], "AK", "F", 0, 10e9, 0, 2e6),
+    flow(D[0], "YP", "D", 0, 60e9, 0, 12e6), flow(D[3], "YP", "D", 10e9, 5e9, 2e6, 1e6),
     flow(D[1], "CC", "D", 30e9, 0, 6e6, 0),
 ]
 
@@ -255,21 +255,21 @@ def test_inventory_inputs():
 
 def test_inventory_running_net_is_cumulative_from_zero_and_a_quiet_day_adds_nothing():
     s = inventory.running(D, ROWS_INV, unit="value", investor="all")
-    assert s["AA"]["vals"] == [100e9, 130e9, 120e9, 120e9, 120e9, 120e9][: len(D)]
-    assert s["BB"]["vals"][0] == -60e9 and s["BB"]["vals"][3] == -55e9 and s["BB"]["side"] == "D"
+    assert s["AK"]["vals"] == [100e9, 130e9, 120e9, 120e9, 120e9, 120e9][: len(D)]
+    assert s["YP"]["vals"][0] == -60e9 and s["YP"]["vals"][3] == -55e9 and s["YP"]["side"] == "D"
 
 
 def test_inventory_lot_unit_and_investor_filter():
     lots = inventory.running(D, ROWS_INV, unit="lot", investor="all")
-    assert lots["AA"]["vals"][0] == 20e6 / 100
+    assert lots["AK"]["vals"][0] == 20e6 / 100
     only_f = inventory.running(D, ROWS_INV, unit="value", investor="foreign")
-    assert set(only_f) == {"AA"}
-    assert set(inventory.running(D, ROWS_INV, unit="value", investor="domestic")) == {"BB", "CC"}
+    assert set(only_f) == {"AK"}
+    assert set(inventory.running(D, ROWS_INV, unit="value", investor="domestic")) == {"YP", "CC"}
 
 
 def test_inventory_picks_the_biggest_buyers_and_sellers_in_order():
     s = inventory.running(D, ROWS_INV, unit="value", investor="all")
-    assert inventory.pick(s) == (["AA", "CC"], ["BB"])
+    assert inventory.pick(s) == (["AK", "CC"], ["YP"])
     many = {f"B{i}": {"side": "F", "vals": [float(i + 1)]} for i in range(9)} | {f"S{i}": {"side": "D", "vals": [-float(i + 1)]} for i in range(9)}
     buyers, sellers = inventory.pick(many)
     assert buyers == ["B8", "B7", "B6", "B5", "B4"] and sellers == ["S8", "S7", "S6", "S5", "S4"]
@@ -282,14 +282,14 @@ def inv_raw(**kw):
 def test_inventory_view_draws_solid_buyers_dashed_sellers_and_lists_them():
     v = inventory.build_view(inv_raw(), "BBCA", "3M", "value", "all")
     assert v["has_data"] and v["chart"] and v["chart_m"] and "stroke-dasharray=\"5 3\"" in v["chart"]
-    assert [r["code"] for r in v["table"]] == ["AA", "CC", "BB"] and v["table"][2]["dash"] and not v["table"][0]["dash"]
+    assert [r["code"] for r in v["table"]] == ["AK", "CC", "YP"] and v["table"][2]["dash"] and not v["table"][0]["dash"]
     assert v["table"][0]["net"] == "+120.0B" and v["table"][2]["net"] == "-55.0B"
     assert v["table"][0]["side"] == "Foreign" and v["table"][2]["side"] == "Domestic"
-    assert "Net buyers: AA +120B" in v["chart"] and "Net sellers: BB -55B" in v["chart"]
+    assert "Net buyers: AK +120B" in v["chart"] and "Net sellers: YP -55B" in v["chart"]
 
 
 def test_inventory_chart_needs_five_days_and_something_to_draw():
-    line = {"code": "AA", "kind": "buy", "color": "#fff", "vals": [1.0, 2.0, 3.0]}
+    line = {"code": "AK", "kind": "buy", "color": "#fff", "vals": [1.0, 2.0, 3.0]}
     assert charts.inventory_chart(D[:3], [line], [1.0, 2.0, 3.0]) is None
     assert charts.inventory_chart(D, [], [1.0] * len(D)) is None
     svg = charts.inventory_chart(D, [{**line, "vals": [1.0] * len(D)}], [None] * len(D))
@@ -364,3 +364,25 @@ def test_the_pages_name_the_sessions_without_a_complete_table(client, monkeypatc
     monkeypatch.setattr(stalker, "load", lambda b, w: stalk_raw(missing=[date(2026, 11, 4)]))
     t = _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", "", client.get("/stalker?broker=YU&window=5").text))
     assert "1 exchange session in this span has no broker table at all (2026-11-04)" in t
+
+
+def test_inventory_and_stalker_call_foreign_the_houses_of_the_shared_list():
+    # Audit 6 Dec 2026: inventory used each row's stored side_flag, stalker the flag of a house's last 5 rows; the transaction chart,
+    # Broker map and /ranking use FOREIGN_BROKERS. A row stored with the wrong flag must not change the page.
+    from vg.sources.vektorgauss import FOREIGN_BROKERS
+
+    rows = [flow(D[0], "AK", "D", 10e9, 0, 2e6, 0), flow(D[0], "YP", "F", 0, 10e9, 0, 2e6)]   # flags the other way round
+    s = inventory.running([D[0]], rows, unit="value", investor="foreign")
+    assert "AK" in FOREIGN_BROKERS and "YP" not in FOREIGN_BROKERS
+    assert set(s) == {"AK"} and s["AK"]["side"] == "F"
+    assert set(inventory.running([D[0]], rows, unit="value", investor="domestic")) == {"YP"}
+
+
+def test_the_liquid_filters_use_the_engines_rule_more_than_the_line():
+    # The engine and the glossary say MORE than Rp5 billion; listing and home used "at least". A stock at exactly the line is not liquid.
+    from vg.engine import LIQUID_VALUE_IDR
+    from vg.web import listing
+
+    rows = [{"ticker": "EDGE", "value_raw": LIQUID_VALUE_IDR}, {"ticker": "OVER", "value_raw": LIQUID_VALUE_IDR + 1}]
+    rows = [{**r, "search": r["ticker"]} for r in rows]
+    assert [r["ticker"] for r in listing.apply(rows, listing.clean({"liquid": "1"}))] == ["OVER"]

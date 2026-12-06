@@ -307,7 +307,7 @@ def _row(r: dict, wl: set, held: set) -> dict:
         # raw values for server-side filtering and sorting
         "price_raw": close, "chg_raw": chg, "bpi_raw": bpi, "overlap_raw": overlap, "aggr_raw": ratio, "haka_raw": haka,
         "value_raw": r.get("value"), "n_tags": len(tags),
-        "liquid": (r.get("value") or 0) >= listing.LIQUID_VALUE_IDR,
+        "liquid": (r.get("value") or 0) > listing.LIQUID_VALUE_IDR,     # the engine's rule: MORE than Rp5B
         "cost": cost, "cost_raw": cost["raw"],
         "fb": fb, "fb_share": fb["share"] if fb else None, "fb_certain": bool(fb and fb["certain_buy"] and fb["narrow"]),
         "search": " ".join([r["ticker"], r.get("tags") or "", *[glossary.plain_tag(t) for t in tags],
@@ -477,7 +477,7 @@ def apply(rows: list[dict], p: dict) -> list[dict]:
     elif p["view"] == "fbound":
         out = [r for r in out if r["fb_certain"]]
     if p["liquid"]:
-        out = [r for r in out if (r.get("value_raw") or 0) >= listing.LIQUID_VALUE_IDR]
+        out = [r for r in out if (r.get("value_raw") or 0) > listing.LIQUID_VALUE_IDR]
     if p["wl"]:
         out = [r for r in out if r["in_wl"] or r["held"]]
     field = SORTS[p["sort"]][0]

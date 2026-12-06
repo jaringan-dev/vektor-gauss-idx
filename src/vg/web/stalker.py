@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 
+from ..sources.vektorgauss import FOREIGN_BROKERS
 from . import fmt
 
 # A stock-day's table is complete when what was bought and what was sold agree (every trade has two sides).
@@ -113,7 +114,9 @@ def load_brokers() -> list[dict]:
         last = cur.fetchone()[0]
         names_from = (last - timedelta(days=NAME_DAYS)) if last else date(1900, 1, 1)
         cur.execute(BROKERS_SQL, (names_from,))
-        return [{"code": c, "foreign": bool(fh), "name": n or "", "last": lt} for c, fh, n, lt in cur.fetchall()]
+        # "Foreign" = the shared FOREIGN_BROKERS list, as on the transaction chart, Broker map and /ranking (audit 6 Dec 2026: this page
+        # used the feed's side_flag of the last 5 rows; in Nov 2026 both gave the same houses, but two definitions can drift apart).
+        return [{"code": c, "foreign": c in FOREIGN_BROKERS, "name": n or "", "last": lt} for c, _fh, n, lt in cur.fetchall()]
 
 
 def describe(brokers: list[dict]) -> list[dict]:

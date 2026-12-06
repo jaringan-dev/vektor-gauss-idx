@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
+from ..sources.vektorgauss import FOREIGN_BROKERS
 from . import charts, fmt
 
 RANGES = (("2W", 10), ("1M", 21), ("3M", 63), ("6M", 126), ("YTD", None), ("1Y", 250))
@@ -31,6 +32,12 @@ COVERAGE_MIN = 0.8               # share of the period's days that must have a c
 DEFAULT_TICKER = "BBCA"
 _CODE = re.compile(r"^[A-Z0-9]{4}$")
 _FLAG = {"domestic": "D", "foreign": "F"}
+
+
+def _side(code: str) -> str:
+    """'F' for a house in the shared FOREIGN_BROKERS list, else 'D': the same definition as the transaction chart, Broker map and /ranking
+    (audit 6 Dec 2026: this page used the side_flag stored on each row)."""
+    return "F" if code in FOREIGN_BROKERS else "D"
 
 
 def clean_ticker(raw: str | None) -> str:
@@ -99,7 +106,8 @@ def running(days: list[date], rows: list[tuple], *, unit: str, investor: str) ->
     index = {d: i for i, d in enumerate(days)}
     daily: dict[str, list[float]] = {}
     side: dict[str, str | None] = {}
-    for d, code, flag, bval, sval, bvol, svol in rows:
+    for d, code, _stored_flag, bval, sval, bvol, svol in rows:
+        flag = _side(code)
         if want and flag != want:
             continue
         i = index.get(d)
@@ -109,7 +117,8 @@ def running(days: list[date], rows: list[tuple], *, unit: str, investor: str) ->
         daily.setdefault(code, [0.0] * len(days))[i] += net
         side[code] = flag
     traded: dict[str, set] = {}
-    for d, code, flag, *_r in rows:
+    for d, code, _stored_flag, *_r in rows:
+        flag = _side(code)
         if (not want or flag == want) and d in index:
             traded.setdefault(code, set()).add(index[d])
     out = {}

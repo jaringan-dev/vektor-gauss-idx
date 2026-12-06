@@ -45,7 +45,7 @@ def apply(rows: list[dict], p: dict) -> list[dict]:
     if p["quad"]:
         out = [r for r in out if r.get("quad") == p["quad"]]
     if p["liquid"]:
-        out = [r for r in out if (r.get("value_raw") or 0) >= LIQUID_VALUE_IDR]
+        out = [r for r in out if (r.get("value_raw") or 0) > LIQUID_VALUE_IDR]     # the engine's rule: MORE than Rp5B
     if p["flow"] == "in":
         out = [r for r in out if (r.get("nff_w1_raw") or 0) > 0]
     elif p["flow"] == "out":
