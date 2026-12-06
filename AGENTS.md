@@ -67,7 +67,9 @@ tidak tersedia. Setiap butir berasal dari kejadian 22-24 Nov.
   dibaca ke variabel shell tanpa dicetak, misalnya login curl:
   `A=$(.venv/bin/python -c "from vg.config import CONFIG as C; print(C.web_user+':'+C.web_password)")`. SSH ke VPS memakai
   `-i <kunci> -o IdentitiesOnly=yes`, tidak dengan `StrictHostKeyChecking=no`. Kuncinya beda per shell di PC: WSL `~/.ssh/vg_helipod`,
-  Windows (Git Bash/PowerShell) `~/.ssh/helipod_ed25519` (dicek 4 Des 2026). Jangan menambah `known_hosts` atau mencoba
+  Windows (Git Bash/PowerShell) `~/.ssh/helipod_ed25519` (dicek 4 Des 2026), laptop Linux (thinkpad) `~/.ssh/vg_helipod` (kunci
+  sendiri, komentar `thinkpad-linux vg deploy 2026-12-06`; host `ubuntu@vektorgauss.biz.id`, host key dipin dan cocok dengan sidik jari
+  di CHECKPOINT.md; dicek 6 Des 2026; mencabutnya = hapus baris itu dari `~/.ssh/authorized_keys` di VPS). Jangan menambah `known_hosts` atau mencoba
   login ke server lain tanpa diminta; pekerjaan untuk repo lain tidak memakai akses vektor-gauss.
 - **Laporan ke pemilik.** Bahasa Indonesia, singkat, mulai dari hasil: apa yang berubah, apa yang dicek dan bagaimana, apa yang
   belum dicek atau masih menunggu keputusan. Setiap perubahan dicatat lewat `scripts/log_change.sh`, lalu bagian Hasil diisi dari
