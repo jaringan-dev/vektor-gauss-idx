@@ -371,7 +371,7 @@ _UPCOMING_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
 @app.get("/", response_class=HTMLResponse)
 def home(q: str = "", view: str = "", liquid: str = "0", wl: str = "0", sort: str = "bpi", dir: str = "",  # `dir` is the public query-string name
          page: str = "1", fresh: bool = False) -> HTMLResponse:
-    """The interactive score screener: header cards + a sortable, filterable table (BPI, shared houses, aggressor ratio, wash badge)."""
+    """The interactive score screener: a sortable, filterable table (BPI, shared houses, aggressor ratio, wash badge)."""
     p = homemod.clean({"q": q, "view": view, "liquid": liquid, "wl": wl, "sort": sort, "dir": dir, "page": page})
     ctx: dict = {"active_page": "home", "error": None, "session_date": None, "v": None, "rows": [], "p": p, "pg": None,
                  "chips": homemod.chips(p), "sorts": {k: homemod.sort_link(p, k) for k in homemod.SORTS}, "q_text": p["q"],

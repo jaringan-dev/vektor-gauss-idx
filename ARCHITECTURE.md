@@ -161,7 +161,9 @@ TradeRecorder) harus tetap nonaktif: feed hanya mengizinkan satu koneksi WebSock
 
 Dua tabel broker sengaja terpisah. `broker_flows` hanya memuat 20 broker dengan net beli terbesar per saham per hari (bawaan feed, tanpa
 net seller) dan memberi makan sinyal `BROKER-*` yang sedang diuji forward, jadi isinya tidak boleh berubah. `broker_flows_full` memuat
-semua broker (beli sama dengan jual) dengan harga kuota yang sama, dan hanya dibaca halaman Broker stalker dan Broker inventory. Sebuah
+semua broker (beli sama dengan jual) dengan harga kuota yang sama. Halaman yang membacanya (dicek 6 Des 2026): Broker stalker, Broker
+inventory, Transaction chart, Retail flow, Broker map dan grafik di /stock, serta panel broker /ranking; juga uji riset (retail, group,
+uptrend) dan pemeriksaan kualitas. Sebuah
 stock-day disimpan di sana hanya bila lengkap (beli dan jual cocok dalam 1%).
 
 ## 4. Pengolahan
@@ -241,7 +243,7 @@ Aset front-end (15 Nov 2026): CSS, JS, dan font tidak lagi inline di template. `
 | Business groups | `/groups` | `groups.py` (daftar grup DIKURASI MANUAL di kode, 8 grup, dibaca dari peta konglomerat Sectors.app 2026-11-12 — bukan data resmi, bukan hasil hitung); `price_bars`, `tickers` |
 | Indices | `/indices` | `indices.py`; `index_bars` (1d/1w/1m/YTD dihitung dari close sendiri; indeks yang berhenti dipisah; konstituen indeks TIDAK ada di data) |
 | Exchange calendar | `/calendar` | `tradingcal.py` (holiday dates from `tradeflow.NON_TRADING_DAYS`, sessions from `trading_calendar`) |
-| Track record | `/track-record`, `/eval` | `edge.py`, `web/status.py` (sampel minimum = `FORWARD-REGISTER.md` §5: ≥300 sinyal, ≥60 hari bersinyal; `engine.eval_tags` `n_days`); `signal_log` |
+| Track record | `/track-record`, `/eval` | `edge.py`, `web/status.py` (sampel minimum = `FORWARD-REGISTER.md` §5: ≥300 sinyal, ≥60 hari bersinyal; `engine.eval_tags` `n_days`); `engine.EVAL_SOURCE` (`signal_log` sebelum `FREEZE_SINCE` 9 Nov 2026, `signal_snapshot` sesudahnya) |
 | Stop dan target | `/risk-test` (`?scope=all\|liquid&r=1\|2\|3`) | `risk_eval.py`, `web/riskview.py` (panel alasan keluar + MAE/MFE, bar ambigu, harga dibiarkan tanpa exit, signifikansi vs pasar; label status **Exploratory**; snapshot lama tanpa blok baru tetap tampil dan diberi petunjuk `vg risk-eval --save`) |
 | Apakah edge nyata | `/research` | `research.py` |
 | Halaman pola | `/pattern/{tag}` | `pattern.py` |
@@ -258,7 +260,7 @@ Aset front-end (15 Nov 2026): CSS, JS, dan font tidak lagi inline di template. `
 | Retail flow | `/retail-flow` (+ dua kotak di `/`) | `retailflow.py`; `broker_flows_full`, broker ritel = `RETAIL_BROKERS`. Per saham, 15 sesi bursa terakhir: net ritel (beli − jual) sebagai bagian dari nilai transaksi (jumlah `buy_val` semua broker = `price_bars.value`). Tampil bila \|net\| ≥ 5% nilai **atau** ≥ Rp50B (agar bank besar tetap tampil, ditandai "Rp rule"), rata-rata ≥ Rp1B/sesi, data ≥ 10 dari 15 sesi; urut per rupiah (bawaan) atau per % (`?sort=share`). Deskriptif. Bacaan kontrarian diuji 17 Nov 2026 dengan `research.py` (aturan yang sama, 2023 sampai Nov 2026): tidak terbukti setelah kontrol sektor + momentum, jauh di bawah biaya; teksnya di `retailflow.TESTED`. Kolom harga: harga acuan sebelum jendela → penutupan terakhir, perubahan dirantai harian (`close/prev`, aman dari split/rights), harga rata-rata ritel beli/jual (nilai/volume), dan harga sekarang dibanding rata-rata sisi itu. Di `/` judulnya "Non-retail flow" (ritel net jual) dan "Retail flow" (ritel net beli), dengan keterangan cara membaca. Versi teks: `vg retail-flow` (dipakai `scripts/trading_watchlist.sh`). Uji mingguan: `vg research-retail --save` (`retail_research.py`, Minggu lewat `scripts/weekly.sh`): aturan yang sama dari konstanta `retailflow.py` lewat `research.py` (termasuk jendela forward); hasilnya di snapshot `retail_flow_research_v1`, tampil sebagai panel "Weekly test" di `/retail-flow` dan label di kotak `/`. Dibuat 16 Nov 2026 lewat agen Hermes, dibangun ulang 17 Nov 2026 |
 | Insider filings | `/insider` | `insider.py`; `disclosure_holdings` JOIN `disclosure_filings` (formulir POJK 4/2024 dari pengumuman IDX, dikoleksi tiap malam), tanpa feed. Semua saham, default 30 hari menurut tanggal lapor; filter saham, nama (persis), aksi, pelapor (direksi/komisaris, 5%+, pengendali), urutan (tanggal/nilai/perubahan). Baris bukan transaksi pasar (`disclosure_rules.non_market_reason`: repo, gadai, hibah, grup, opsi) disembunyikan secara default, dihitung, dan tidak pernah diurutkan di atas baris pasar. Est. value = lembar × harga formulir, atau × close hari itu (ditandai est.), atau kosong. `insider_trades` (arjum) tidak dipakai: cakupan dan kesegaran lebih rendah (cek VPS 5 Des 2026). Pengumpulan lengkap sejak Jul 2026 (`FULL_SINCE`). Deskriptif. Rencana: `RENCANA-INSIDER.md`. Dibuat 5 Des 2026 |
 | System health | `/health`, `/system` | `status.py`, `watch.py`, `runlog.py` |
-| Coverage | `/coverage`, `/coverage/missing` | `coverage.py` |
+| Coverage | `/coverage`, `/coverage/missing` (privat, `_PRIVATE_PATHS`) | `coverage.py` |
 | Panduan | `/guide` | `glossary.py` |
 | Login superadmin | `/login`, `/logout` | `auth.py` (1 Des 2026): situs publik; kata sandi `.env` (`VG_WEB_USER`/`VG_WEB_PASSWORD`) membuka cookie sesi `vg_session` (HMAC-SHA256, 12 jam, kunci `VG_WEB_SECRET` atau kata sandi). Tanpa sesi: halaman privat (`/health /system /research /coverage`) 404, holdings dan watchlist pribadi tersembunyi, POST ubah data 403. `app._is_public()` menentukan per permintaan; `VG_WEB_PUBLIC=1` memaksa publik untuk semua (login mati). Throttle login = throttle Basic |
 | Cek hidup | `/healthz` | untuk `vg.status` dan penjadwal |

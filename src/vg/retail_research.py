@@ -15,7 +15,7 @@ table, which covers its 15 recent sessions.
 The measuring is `research.py` unchanged: entry at the next session's VWAP, 5-session total return, size x liquidity leave-out
 benchmark, sector + momentum adjusted, winsorized, per-signal costs, block bootstrap, two-way clustering, half-year folds, regimes,
 BH q-values, and a FORWARD window from FORWARD_SINCE: 18 Nov 2026, the first session after the rule took its final form on 17 Nov
-(thresholds incl. the Rp50B rule). NOT the project's VG_FORWARD_SINCE (4 Sep 2026, fixed for the engine tags): the retail rule was
+(thresholds incl. the Rp50B rule). NOT the project's VG_FORWARD_SINCE (4 Sep 2026 when this was written; 9 Nov 2026 = engine.FREEZE_SINCE on the VPS since then): the retail rule was
 written with those September-November days in view, so for it they are in-sample.
 
 Reads stored rows only (temp tables, dropped at commit): no feed call. `run` returns research.run's payload; `save_snapshot` keeps

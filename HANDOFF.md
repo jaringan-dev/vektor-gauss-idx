@@ -12,7 +12,8 @@ _State as of 2026-09-27 (session 6). Phase 1 is **running**, forward-test clock 
   `claude/project-ini-progress-blwa3y`.
 
 - **Gate ("Decision point" below) is not reached yet.** Forward-test clock started
-  `VG_FORWARD_SINCE=2026-09-04`. Re-read the forward block of `vg eval` /
+  `VG_FORWARD_SINCE=2026-09-04`; since 9 Nov 2026 the VPS runs `VG_FORWARD_SINCE=2026-11-09` (= `engine.FREEZE_SINCE`,
+  checked 6 Dec 2026), first forward evaluation not before ~12-15 Feb 2027. Re-read the forward block of `vg eval` /
   `vg digest --weekly` **on or after ~2026-11-04** (~2 months) before deciding
   anything about paid data or Phase 2. Don't spend money before then.
 - **Candidates actually being watched:** `FLOAT-ASING-PADAT`, `TIKET-BESAR-AKUM`
