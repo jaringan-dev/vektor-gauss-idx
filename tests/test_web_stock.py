@@ -538,6 +538,24 @@ def test_pattern_page_shows_the_research_evidence_when_available(client, monkeyp
     assert "Edge [interval]" not in client.get("/pattern/BROKER2-ASING-AKUM").text
 
 
+def test_public_visitors_do_not_get_the_private_research_numbers_on_the_pattern_page(client, monkeypatch):
+    # Owner decision 6 Dec 2026: /research is private, so its intervals, q-value, folds and regimes are not shown on public /pattern pages.
+    import datetime as dt
+
+    from vg.web import pattern as patternmod
+
+    monkeypatch.setattr(patternmod, "load", lambda t: _pattern_raw())
+    monkeypatch.setattr(webapp.engine, "latest_signal_date", lambda: date(2026, 11, 5))
+    monkeypatch.setattr(webapp, "_cached_view_rows", lambda since, fresh=False: ([_fwd_row()], 0.0, True))
+    monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (None, None))
+    monkeypatch.setattr(webapp, "_research_snapshot", lambda: (_research_payload(), dt.datetime(2026, 11, 3, 23, 0)))
+    monkeypatch.setattr(webapp.CONFIG, "web_public", True, raising=False)
+    t = re.sub(r"<script.*?</script>", "", client.get("/pattern/BROKER2-ASING-AKUM").text, flags=re.S)     # the glossary popover data names every term
+    for needle in ("Edge [interval]", "q-value", "by half-year", "Market up (60-day trend)", "Is the edge real?"):
+        assert needle not in t, needle
+    assert "Month by month" in t or "BROKER2-ASING-AKUM" in t                    # the rest of the page is still there
+
+
 def test_research_glossary_terms_exist_for_every_term_the_page_uses():
     from vg.web import glossary
 

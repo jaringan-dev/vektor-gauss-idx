@@ -1356,8 +1356,10 @@ def pattern_detail(tag: str, fresh: bool = False) -> HTMLResponse:
             forward = next((r for r in _cached_view_rows(CONFIG.forward_since)[0] if r["tag"] == code), None)
         full = next((r for r in _cached_view_rows(None)[0] if r["tag"] == code), None)
         ctx["v"] = patternmod.build_view(raw, forward, full, _rule_all_targets(code))
-        rp, _c = _research_snapshot()
         ctx["research_row"] = None
+        # /research is private (_PRIVATE_PATHS); its per-pattern numbers stay private too (owner decision 6 Dec 2026: the public
+        # /pattern page showed the intervals, q-value, folds and regimes while only hiding the link).
+        rp = None if _is_public() else _research_snapshot()[0]
         if rp:
             r = rp["results"].get("all", {}).get("full", {}).get(code)
             ctx["research_row"] = _research_row(code, r) if r else None
