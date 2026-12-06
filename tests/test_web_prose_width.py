@@ -25,14 +25,13 @@ _CSS = Path("src/vg/web/static/css/base.css").read_text(encoding="utf-8")
 def _rules(css: str) -> list[tuple[str, str, str]]:
     """(media condition or '', selector list, declarations) for every rule, one level of @media deep."""
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
-    out, i = [], 0
+    out = []
     for m in re.finditer(r"@media([^{]*)\{((?:[^{}]*\{[^{}]*\})*)\s*\}|([^{}@]+)\{([^{}]*)\}", css):
         if m.group(1) is not None:
             for sel, dec in re.findall(r"([^{}]+)\{([^{}]*)\}", m.group(2)):
                 out.append((m.group(1).strip(), sel.strip(), dec))
         else:
             out.append(("", m.group(3).strip(), m.group(4)))
-        i = m.end()
     return out
 
 
@@ -53,15 +52,21 @@ def test_panel_prose_has_no_reading_width_cap(sel):
     assert widths and all(v == "none" for v in widths), (sel, widths)     # the old 72ch cap left the right of the panel empty
 
 
-@pytest.mark.parametrize("sel", [".answer", ".panel > p", ".panel > .note", "details > p", ".panel > ul:not([class]) > li"])
-def test_panel_prose_is_justified_on_wide_screens_only(sel):
-    aligns = _decl(sel, "text-align")
-    assert aligns == [("(min-width:641px)", "justify")], (sel, aligns)
+@pytest.mark.parametrize("sel", ["main", "footer"])
+def test_every_page_justifies_by_inheritance_on_wide_screens_only(sel):
+    # Set on the container, so nested prose (card grids, notes under a chart, the executive summary) inherits it: on the live
+    # stock page of 6 Dec 2026 those stayed ragged while only direct panel children were justified.
+    assert _decl(sel, "text-align") == [("(min-width:641px)", "justify")], sel
 
 
-def test_a_list_with_a_class_is_a_card_grid_and_is_not_justified():
-    for sel in (".panel > ul > li", ".panel > ul:not(.legend) > li"):
-        assert not _decl(sel, "text-align"), sel
+def test_table_cells_keep_their_own_alignment_so_numbers_never_inherit_justify():
+    assert ("", "right") in _decl("td", "text-align") and ("", "right") in _decl("th", "text-align")
+    assert ("", "left") in _decl("td:first-child", "text-align")
+
+
+@pytest.mark.parametrize("sel", ["main p", "main li", ".answer"])
+def test_justified_prose_is_hyphenated_on_wide_screens(sel):
+    assert _decl(sel, "hyphens") == [("(min-width:641px)", "auto")], sel
 
 
 def _how_to(html: str) -> str:
@@ -99,3 +104,15 @@ def test_edge_research_explains_every_verdict_and_the_column_order(client, monke
                    "<b>Too little data</b>", "<b>Reliable shortfall</b>", "stricter from left to right", "95% interval"):
         assert needle in h, needle
     assert re.search(r"allowing for \d+ patterns", h)
+
+
+def test_headings_are_never_justified_and_the_hero_keeps_its_centring():
+    # home.html "Cash dividends by size <span class=note>...</span>" wraps to two lines; justified, its first line spread into wide gaps.
+    def align(whole_selector):
+        return [(m, v.strip()) for m, sels, dec in _rules(_CSS) if sels == whole_selector
+                for k, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", dec) if k == "text-align"]
+
+    assert align("main :is(h1, h2, h3, h4, h5, h6, summary)") == [("(min-width:641px)", "left")]
+    assert align("main .hero :is(h1, h2, h3, h4, h5, h6)") == [("(min-width:641px)", "inherit")]
+    home = Path("src/vg/web/static/css/home.css").read_text(encoding="utf-8")
+    assert re.search(r"^\.hero \{[^}]*text-align:center;", home, re.M)          # what the hero headings inherit

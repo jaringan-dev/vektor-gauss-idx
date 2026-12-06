@@ -669,13 +669,19 @@ p, li, dd, .note, .answer { text-wrap:pretty; overflow-wrap:break-word; }
 .panel .note, .note { font-size:13px; line-height:1.5; margin:0 0 var(--s-3); }
 
 /* Prose fills its panel and is justified (owner, 6 Dec 2026: "rata kiri kanan tanpa menyisakan ruang kosong", for every page). Until then
-   panel prose stopped at a 72ch reading width, which left the right part of a panel empty above its full-width table. On a phone the
-   text stays left-aligned: justified narrow lines open wide gaps between words. Lists justify only when they are plain text lists
-   (no class); a list with a class is a grid of cards or chips and keeps its own alignment. */
+   panel prose stopped at a 72ch reading width, which left the right part of a panel empty above its full-width table. Justify is set on
+   main and the footer and inherited, so every wrapped line in a paragraph, list, card or note is justified, while anything with its own
+   alignment keeps it (table cells: right, first column left; centred headings and badges). A single line looks the same as before.
+   Hyphenation (prose elements only) keeps justified lines from opening wide gaps. On a phone the text stays left-aligned: justified
+   narrow lines open wide gaps between words. */
 .panel > p, .panel > .note, .answer p, .answer .q, details > p, details > ul, details > ol, .panel > ul:not(.legend), .panel > ol { max-width:none; }
 @media (min-width:641px) {
-  .answer, .panel > p, .panel > .note, .panel > .wide-note, details > p, .panel > ul:not([class]) > li, .panel > ol:not([class]) > li,
-  details > ul:not([class]) > li, details > ol:not([class]) > li { text-align:justify; hyphens:auto; -webkit-hyphens:auto; }
+  main, footer { text-align:justify; }
+  main p, main li, main dd, .answer, footer p { hyphens:auto; -webkit-hyphens:auto; }
+  /* Headings never justify: a two-line heading spread its first line into wide gaps ("Cash dividends by size" on the home page,
+     6 Dec 2026). The hero is the one centred container; its headings take its centring again. */
+  main :is(h1, h2, h3, h4, h5, h6, summary) { text-align:left; }
+  main .hero :is(h1, h2, h3, h4, h5, h6) { text-align:inherit; }
 }
 /* "How to read this page" (the Patterns pages): numbered steps in plain words. */
 .howread ol { margin:0; padding-left:1.4em; line-height:1.55; }
