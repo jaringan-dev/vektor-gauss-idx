@@ -668,8 +668,18 @@ p, li, dd, .note, .answer { text-wrap:pretty; overflow-wrap:break-word; }
 .panel { padding:var(--s-4) 20px; margin-bottom:var(--s-4); }
 .panel .note, .note { font-size:13px; line-height:1.5; margin:0 0 var(--s-3); }
 
-/* Prose: lines stop near 72 characters; tables and card grids keep the full panel width. */
-.panel > p, .panel > .note, .answer p, .answer .q, details > p, details > ul, details > ol, .panel > ul:not(.legend), .panel > ol { max-width:72ch; }
+/* Prose fills its panel and is justified (owner, 6 Dec 2026: "rata kiri kanan tanpa menyisakan ruang kosong", for every page). Until then
+   panel prose stopped at a 72ch reading width, which left the right part of a panel empty above its full-width table. On a phone the
+   text stays left-aligned: justified narrow lines open wide gaps between words. Lists justify only when they are plain text lists
+   (no class); a list with a class is a grid of cards or chips and keeps its own alignment. */
+.panel > p, .panel > .note, .answer p, .answer .q, details > p, details > ul, details > ol, .panel > ul:not(.legend), .panel > ol { max-width:none; }
+@media (min-width:641px) {
+  .answer, .panel > p, .panel > .note, .panel > .wide-note, details > p, .panel > ul:not([class]) > li, .panel > ol:not([class]) > li,
+  details > ul:not([class]) > li, details > ol:not([class]) > li { text-align:justify; hyphens:auto; -webkit-hyphens:auto; }
+}
+/* "How to read this page" (the Patterns pages): numbered steps in plain words. */
+.howread ol { margin:0; padding-left:1.4em; line-height:1.55; }
+.howread li + li { margin-top:6px; }
 .panel li + li { margin-top:var(--s-1); }
 
 /* Links: a clear underline that sits clear of the descenders. */

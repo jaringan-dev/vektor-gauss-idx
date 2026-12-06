@@ -66,6 +66,22 @@
       day <i>after</i> the signal (the signal only exists after the close), and adjusted for splits, bonus shares, rights issues and cash
       dividends using the exchange's own reference prices. The old method bought at the signal-day close and adjusted for splits only,
       which turned some rights issues into losses of up to 96%; its 5-day edge is kept in the "old method" column for comparison.</div>
+    <div class="panel howread" id="how-to-read">
+      <h2>How to read this page</h2>
+      <ol>
+        <li><b>Start with the verdict column</b> of the <a href="#forward">Forward test</a> table further down. <b>Above cost</b>: the pattern's
+          average result is still positive after about {{ cost_bp }} bp of trading costs. <b>Below cost</b>: there is enough data, but costs eat the result.
+          <b>Inconclusive</b> or a <b>small n</b> badge: too few signals to say anything yet.</li>
+        <li><b>Edge</b> is the return of the flagged stocks minus the average of all stocks on the same days. An edge 5d of +1.0% means the flagged stocks
+          rose one percentage point more than the market in the 5 sessions after the signal. An edge smaller than the trading cost (about
+          {{ '%.1f' % ((cost_bp or 0) / 100) }}%) is used up by the cost.</li>
+        <li><b>Hit rate</b> only means something next to the <b>market hit rate</b>: a pattern that ends higher 55% of the time adds nothing if all
+          stocks did so 55% of the time.</li>
+        <li>The first tables (expectancy, shape of the returns, luck and costs, portfolio) use the <b>in-sample</b> history, when the rules were designed:
+          raw figures that tend to look better than reality. Only the forward test counts{% if first_eval_t %}, and the final verdict is worked out at the
+          first forward evaluation ({{ first_eval_t }}){% endif %}.</li>
+      </ol>
+    </div>
     <div class="panel" id="expectancy">
       <h2>Expectancy by horizon</h2>
       {% if edge_rows %}
@@ -156,7 +172,7 @@
       <p class="note">One of the two patterns has no stored outcome yet, so there is nothing to compare.</p>
     </div>
     {% endif %}
-    <div class="panel">
+    <div class="panel" id="forward">
       <h2>{{ term('forward_test', 'Forward test') }}{% if forward_since %} — since {{ forward_since }}{% endif %}</h2>
       <p class="note">
         Signals after the forward start only: the sample the register will judge, here measured with this page's simpler screen. Patterns with n &lt; {{ min_n }} are marked <a class="badge warn t" href="/guide#small_n" data-term="small_n">small n</a>

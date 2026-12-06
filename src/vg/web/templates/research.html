@@ -32,6 +32,23 @@
       {% if n_avoid %}{{ n_avoid }} pattern{{ 's' if n_avoid != 1 else '' }} {{ 'show' if n_avoid != 1 else 'shows' }} a reliable shortfall: after the pattern, the stocks did worse than matched peers. It describes the past; it is not a trade instruction.{% endif %}</p>
       </details></div>
 
+    <div class="panel howread" id="how-to-read">
+      <h2>How to read this page</h2>
+      <ol>
+        <li><b>Read the sentence in the box above</b> ("… of … patterns survive"), then the <b>Verdict</b> column at the right of the table.</li>
+        <li><b>The verdicts, from strongest to weakest.</b> <b>Candidate</b>: survives every test, including costs. <b>Real but too small to pay the
+          costs</b>: the effect exists but is smaller than the cost of trading it. <b>Weak</b>, <b>Fades after sector and momentum controls</b> or
+          <b>Depends on clipping extreme returns</b>: the result may be luck, a hot sector, a recent run-up or a few extreme moves rather than the
+          pattern. <b>Too little data</b>: not judged. <b>Reliable shortfall</b>: after the pattern the stocks did consistently worse than similar stocks;
+          it describes the past.</li>
+        <li><b>The columns get stricter from left to right.</b> Raw edge compares with all stocks; matched edge only with stocks of the same size and
+          liquidity; then sector and momentum are removed; finally costs. If a number shrinks from one column to the next, that part of the result came
+          from small stocks, the sector, momentum or costs, not from the pattern.</li>
+        <li><b>The range in brackets</b> is the 95% interval; <b>bold</b> means the whole range is above zero. A <b>q</b> below 0.10 (bold) means the result
+          still stands after allowing for {{ n_patterns }} patterns being tested at once, when a few would look good by luck alone.</li>
+      </ol>
+    </div>
+
     <div class="panel">
       <h2>Results by pattern</h2>
       <nav class="nav" aria-label="Scope and sample">

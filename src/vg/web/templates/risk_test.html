@@ -31,6 +31,23 @@
       whether the unknowable order of stop and target inside one day matters, and whether any pattern beats the market-wide rule at all, with the corrections that
       testing many patterns requires. Nothing here is validated, and nothing here is ready to trade.</div>
 
+    <div class="panel howread" id="how-to-read">
+      <h2>How to read this page</h2>
+      <ol>
+        <li><b>Compare every pattern with the bold first row</b>, "All stocks (same rule)": the same stop and target applied to every stock on the
+          same days. A pattern only adds something when its result is better than that row; a pattern that does no better is no different from picking
+          stocks at random.</li>
+        <li><b>R</b> is the distance from the entry price down to the stop ({{ stop_atr }} × ATR). A target of 2R sits twice that distance above the entry.
+          A trade ends at the stop, at the target, or after {{ horizon }} trading days, whichever comes first.</li>
+        <li><b>net</b> is the average result per trade after costs. Above zero (green): the average trade gained; below zero (red): the average trade
+          lost. <b>stop / target / time</b> are the shares of trades that ended each way, and <b>win</b> is the share that ended above zero.</li>
+        <li>The last table answers "more than luck?": a cell passes only when its whole 95% range is above zero <i>and</i> its q-value is below 0.10;
+          <b>thin</b> means too few trades to test.</li>
+        <li>A stop and a target limit losses; they do not create an edge. If a pattern does not beat the first row, moving the stop or target does not
+          change that (the sensitivity grid shows it).</li>
+      </ol>
+    </div>
+
     <div class="panel">
       <h2>Results by pattern</h2>
       <nav class="nav" aria-label="Scope">
