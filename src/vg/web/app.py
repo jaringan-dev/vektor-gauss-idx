@@ -1087,13 +1087,20 @@ def _track_by_tag() -> dict:
 _RISK_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
 
 
-def _risk_snapshot():
-    """(payload, computed_at_epoch) of the saved stop/target backtest, or (None, None). Never raises."""
+def _risk_snapshot_or_error():
+    """(payload, computed_at, error): error is the failure text when the snapshot could not be READ (DB down), so /risk-test can say
+    so instead of "No analysis saved yet" (audit 6 Dec 2026)."""
     try:
         snap, _wall, _hit = _RISK_CACHE.get_or_compute(("risk",), lambda: risk_eval.load_snapshot() or (None, None), version=_snapshot_version())
-    except Exception:  # noqa: BLE001 — table missing / DB down: pages simply omit the evidence panel
-        return None, None
+    except Exception as exc:  # noqa: BLE001 — table missing / DB down
+        return None, None, f"{type(exc).__name__}: {exc}"
     payload, computed = snap
+    return payload, computed, None
+
+
+def _risk_snapshot():
+    """(payload, computed_at_epoch) of the saved stop/target backtest, or (None, None). Never raises: other pages simply omit the panel."""
+    payload, computed, _err = _risk_snapshot_or_error()
     return payload, computed
 
 
@@ -1138,13 +1145,20 @@ def _risk_rows(payload: dict, scope: str) -> list[dict]:
 _RESEARCH_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
 
 
-def _research_snapshot():
-    """(payload, computed_at) of the saved K10-K13 analysis, or (None, None). Never raises."""
+def _research_snapshot_or_error():
+    """(payload, computed_at, error): error is the failure text when the snapshot could not be READ, so /research can say so instead
+    of "No analysis saved yet" (audit 6 Dec 2026)."""
     try:
         snap, _wall, _hit = _RESEARCH_CACHE.get_or_compute(("research",), lambda: research.load_snapshot() or (None, None), version=_snapshot_version())
-    except Exception:  # noqa: BLE001
-        return None, None
-    return snap
+    except Exception as exc:  # noqa: BLE001
+        return None, None, f"{type(exc).__name__}: {exc}"
+    return snap[0], snap[1], None
+
+
+def _research_snapshot():
+    """(payload, computed_at) of the saved K10-K13 analysis, or (None, None). Never raises."""
+    payload, computed, _err = _research_snapshot_or_error()
+    return payload, computed
 
 
 def _ci_cell(e: dict) -> dict:
@@ -1183,7 +1197,8 @@ def research_page(scope: str = "all", sample: str = "full") -> HTMLResponse:
     scope = "liquid" if scope == "liquid" else "all"
     sample = "forward" if sample == "forward" else "full"
     payload, computed = _research_snapshot()
-    ctx: dict = {"active_page": "research", "scope": scope, "sample": sample, "payload": payload, "error": None}
+    err = None if payload else _research_snapshot_or_error()[2]      # nothing saved, or the read failed: say which
+    ctx: dict = {"active_page": "research", "scope": scope, "sample": sample, "payload": payload, "error": err}
     if payload:
         res = payload["results"].get(scope, {}).get(sample, {})
         rows = [_research_row(t, r) for t, r in sorted(res.items(), key=lambda kv: -kv[1]["n"])]
@@ -1255,7 +1270,8 @@ def risk_test(scope: str = "all", r: str = "2") -> HTMLResponse:
     scope = "liquid" if scope == "liquid" else "all"
     r = riskview.pick_r(r)
     payload, computed = _risk_snapshot()
-    ctx: dict = {"active_page": "risk", "scope": scope, "payload": payload, "error": None, "r": r, "r_keys": riskview.R_KEYS}
+    err = None if payload else _risk_snapshot_or_error()[2]
+    ctx: dict = {"active_page": "risk", "scope": scope, "payload": payload, "error": err, "r": r, "r_keys": riskview.R_KEYS}
     if payload:
         ctx.update(exit_rows=riskview.exit_rows(payload, scope, r), ambiguity=riskview.ambiguity(payload, scope, r),
                    path_rows=riskview.path_rows(payload, scope), inference=riskview.inference_view(payload, scope),

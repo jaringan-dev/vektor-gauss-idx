@@ -268,9 +268,24 @@ def test_risk_test_page_states_the_result_and_the_limits(client, monkeypatch):
 
 
 def test_risk_test_page_without_a_saved_snapshot_says_how_to_create_it(client, monkeypatch):
-    monkeypatch.setattr(webapp, "_risk_snapshot", lambda: (None, None))
+    monkeypatch.setattr(webapp.risk_eval, "load_snapshot", lambda: None)      # the table answers: nothing saved
+    webapp._RISK_CACHE.clear()
     r = client.get("/risk-test")
     assert r.status_code == 200 and "vg risk-eval --save" in r.text
+
+
+def test_risk_and_research_pages_say_the_snapshot_could_not_be_read_when_the_database_fails(client, monkeypatch):
+    # Audit 6 Dec 2026: a DB failure read as "No analysis saved yet", sending the owner to re-run a test that was saved fine.
+    def boom():
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(webapp.risk_eval, "load_snapshot", boom)
+    monkeypatch.setattr(webapp.research, "load_snapshot", boom)
+    webapp._RISK_CACHE.clear()
+    webapp._RESEARCH_CACHE.clear()
+    for path in ("/risk-test", "/research"):
+        t = client.get(path).text
+        assert "db down" in t and "No analysis saved yet" not in t, path
 
 
 def test_stock_page_shows_the_evidence_next_to_the_levels(client, monkeypatch):
@@ -516,7 +531,8 @@ def test_research_page_reports_survivors_and_labels_everything_else(client, monk
 
 
 def test_research_page_without_a_snapshot_says_how_to_create_it(client, monkeypatch):
-    monkeypatch.setattr(webapp, "_research_snapshot", lambda: (None, None))
+    monkeypatch.setattr(webapp.research, "load_snapshot", lambda: None)
+    webapp._RESEARCH_CACHE.clear()
     r = client.get("/research")
     assert r.status_code == 200 and "vg research --save" in r.text
 
@@ -1053,3 +1069,19 @@ def test_pattern_history_hides_the_old_domicile_tag_next_to_a_v2_one_but_the_ver
     assert 'href="/pattern/BROKER2-DOMISILI-KONFIRM"' in hist and 'href="/pattern/BROKER-DOMISILI-DIVERGEN"' not in hist
     today = t[t.index('aria-label="Patterns flagged today with their verdicts"'):]
     assert 'href="/pattern/BROKER-DOMISILI-DIVERGEN"' in today[:today.index("</table>")]
+
+
+def test_research_verdicts_say_unreadable_not_unresearched_when_the_snapshot_cannot_be_read(monkeypatch):
+    # Audit 6 Dec 2026: a DB failure made the stock summary say today's patterns were "not researched yet".
+    from vg import research
+    from vg.web import narrative
+
+    def boom():
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(research, "load_snapshot", boom)
+    v = stockmod.research_verdicts(["BROKER2-ASING-AKUM"])
+    assert v == {"BROKER2-ASING-AKUM": "Research result could not be read"}
+    assert stockmod.research_verdicts([]) == {}
+    lines = " ".join(narrative.broker_summary({}, ["BROKER2-ASING-AKUM"], v, {}))
+    assert "could not be read" in lines and "not researched yet" not in lines

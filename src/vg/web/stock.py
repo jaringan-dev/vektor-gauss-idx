@@ -7,6 +7,7 @@ so it is unit-tested without a database. Read-only; no new methodology: every nu
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date, timedelta
 
@@ -249,7 +250,9 @@ def research_verdicts(tags: list[str]) -> dict[str, str] | None:
 
         snap = load_snapshot()
     except Exception:  # noqa: BLE001 - a missing table or a DB hiccup must not take the stock page down
-        return None
+        # ...but it must not read as "not researched yet" either (audit 6 Dec 2026): say the result could not be read, and log why.
+        logging.getLogger(__name__).exception("stock page: research snapshot could not be read")
+        return {t: "Research result could not be read" for t in tags}
     if not snap:
         return None
     res = ((snap[0] or {}).get("results") or {}).get("all", {}).get("full", {})
