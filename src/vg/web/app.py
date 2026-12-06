@@ -274,6 +274,7 @@ app.add_middleware(AuthMiddleware, creds=lambda: (CONFIG.web_user, "" if CONFIG.
                    soft=True, secret=lambda: CONFIG.web_secret)
 app.mount("/static", _Static(directory=str(_STATIC_DIR)), name="static")
 app.include_router(chartapi.router)             # /api/chart/... JSON for the interactive charts (chartapi.py)
+chartapi.data_version = lambda: _data_version()   # looked up at call time, so the charts follow the same token as the pages
 
 
 # Formatting lives in fmt.py (shared with the plain-language summaries); short aliases keep the call sites readable.
@@ -298,6 +299,16 @@ def _data_version() -> int | None:
     with connect() as conn, conn.cursor() as cur:
         cur.execute("SELECT max(run_id) FROM run_log")
         return cur.fetchone()[0]
+
+
+def _snapshot_version():
+    """Change token for the saved analyses (`analysis_snapshot`: research, risk test, zone/group/foreign tests, retail test). They are
+    written by `--save` commands, not by the EOD run, so `_data_version()` does not move with them (audit 6 Dec 2026: a new
+    `vg research --save` stayed hidden behind the old cached snapshot). A handful of rows: one cheap read."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT max(computed_at), count(*) FROM analysis_snapshot")
+        ts, n = cur.fetchone()
+    return (str(ts), n)
 
 
 def _cached_view_rows(since, fresh: bool = False) -> tuple[list[dict], float, bool]:
@@ -350,7 +361,7 @@ def _first_eval_t() -> str:
 
 # Pattern pages run several aggregate queries (about 1.5 s cold) but only change after the EOD run, so the built view is kept for
 # 10 minutes per pattern; `?fresh=1` recomputes. The page prints when it was built, so the cache is never hidden.
-_PATTERN_CACHE = TTLCache(ttl_seconds=600, serve_stale=True)
+_PATTERN_CACHE = TTLCache(ttl_seconds=600, serve_stale=True, wait_on_new_version=True)
 
 
 _HOME_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
@@ -416,18 +427,18 @@ def retail_flow(sort: str = "") -> HTMLResponse:
     srt = retailflowmod.clean_sort(sort)
 
     def work():
-        raw = _ANALYSIS_CACHE.get_or_compute(("retail-flow",), retailflowmod.load_latest)[0]
+        raw = _ANALYSIS_CACHE.get_or_compute(("retail-flow",), retailflowmod.load_latest, version=_data_version())[0]
         return retailflowmod.build(raw, srt)
     return _analysis({"active_page": "retail_flow", "error": None, "v": None, "rt": _retail_test()}, "retail_flow.html", work)
 
 
-_RETAIL_TEST_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
+_RETAIL_TEST_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
 
 
 def _retail_test() -> dict | None:
     """The saved weekly retail-flow test (retail_research.summary), or None before the first run. Never raises."""
     try:
-        snap, _wall, _hit = _RETAIL_TEST_CACHE.get_or_compute(("retail-test",), lambda: retail_research.load_snapshot() or (None, None))
+        snap, _wall, _hit = _RETAIL_TEST_CACHE.get_or_compute(("retail-test",), lambda: retail_research.load_snapshot() or (None, None), version=_snapshot_version())
     except Exception:  # noqa: BLE001
         return None
     payload, computed = snap
@@ -648,7 +659,7 @@ def _screener_view() -> tuple:
     return sd, rows
 
 
-_ROTATION_CACHE = TTLCache(ttl_seconds=600)
+_ROTATION_CACHE = TTLCache(ttl_seconds=600, wait_on_new_version=True)
 
 
 @app.get("/rotation", response_class=HTMLResponse)
@@ -658,7 +669,7 @@ def rotation(sector: str = "", freq: str = "daily", tail: str = str(rotmod.TAIL_
     ctx: dict = {"active_page": "rotation", "error": None, "v": None, "p": p, "chips": rotmod.chips(p),
                  "quad_words": rotmod.QUADRANT_WORDS, "computed_at": None, "cache_hit": False}
     try:
-        raw, wall, ctx["cache_hit"] = _ROTATION_CACHE.get_or_compute(("rotation", p["sector"]), lambda: rotmod.load(p["sector"]), fresh=fresh)
+        raw, wall, ctx["cache_hit"] = _ROTATION_CACHE.get_or_compute(("rotation", p["sector"]), lambda: rotmod.load(p["sector"]), fresh=fresh, version=_data_version())
         ctx["v"] = rotmod.build_view(raw, p)
         ctx["computed_at"] = datetime.fromtimestamp(wall).strftime("%H:%M")  # noqa: DTZ006 — local wall-clock label
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
@@ -666,7 +677,7 @@ def rotation(sector: str = "", freq: str = "daily", tail: str = str(rotmod.TAIL_
     return _render("rotation.html", ctx)
 
 
-_GROUPS_CACHE = TTLCache(ttl_seconds=300)
+_GROUPS_CACHE = TTLCache(ttl_seconds=300, wait_on_new_version=True)
 
 
 @app.get("/groups", response_class=HTMLResponse)
@@ -675,7 +686,7 @@ def business_groups(group: str = "", sort: str = "") -> HTMLResponse:
     p = groupsmod.clean({"group": group, "sort": sort})
     ctx: dict = {"active_page": "groups", "error": None, "v": None}
     try:
-        raw, _wall, _hit = _GROUPS_CACHE.get_or_compute(("groups",), groupsmod.load)
+        raw, _wall, _hit = _GROUPS_CACHE.get_or_compute(("groups",), groupsmod.load, version=_data_version())
         ctx["v"] = groupsmod.build_view(raw, p)
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
@@ -724,7 +735,7 @@ def insider_filings(request: Request) -> HTMLResponse:
     return _render("insider.html", ctx)
 
 
-_INDICES_CACHE = TTLCache(ttl_seconds=300)
+_INDICES_CACHE = TTLCache(ttl_seconds=300, wait_on_new_version=True)
 
 
 @app.get("/indices", response_class=HTMLResponse)
@@ -734,14 +745,14 @@ def indices(group: str = "", sort: str = "", code: str = "", range: str = "") ->
     ctx: dict = {"active_page": "indices", "error": None, "v": None}
     try:
         raw, _wall, _hit = _INDICES_CACHE.get_or_compute(("indices", p["code"], p["range"]),
-                                                         lambda: indicesmod.load(p["code"], indicesmod.RANGES[p["range"]]))
+                                                         lambda: indicesmod.load(p["code"], indicesmod.RANGES[p["range"]]), version=_data_version())
         ctx["v"] = indicesmod.build_view(raw, p)
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
     return _render("indices.html", ctx)
 
 
-_CALENDAR_CACHE = TTLCache(ttl_seconds=300)
+_CALENDAR_CACHE = TTLCache(ttl_seconds=300, wait_on_new_version=True)
 
 
 @app.get("/calendar", response_class=HTMLResponse)
@@ -751,7 +762,7 @@ def exchange_calendar(month: str = "") -> HTMLResponse:
     p = tradingcal.clean({"month": month}, today)
     ctx: dict = {"active_page": "calendar", "error": None, "v": None}
     try:
-        raw, _wall, _hit = _CALENDAR_CACHE.get_or_compute(("traded", p["month"].year), lambda: tradingcal.load(date(p["month"].year - 1, 1, 1)))
+        raw, _wall, _hit = _CALENDAR_CACHE.get_or_compute(("traded", p["month"].year), lambda: tradingcal.load(date(p["month"].year - 1, 1, 1)), version=_data_version())
         ctx["v"] = tradingcal.build_view(raw, p, today)
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
@@ -842,7 +853,7 @@ def ranking(h: str = "5d") -> HTMLResponse:
     return _render("ranking.html", ctx)
 
 
-_MOVERS_CACHE = TTLCache(ttl_seconds=300)
+_MOVERS_CACHE = TTLCache(ttl_seconds=300, wait_on_new_version=True)
 _MOVERS_FEED_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=40, wait_on_new_version=True)
 
 
@@ -867,7 +878,7 @@ def movers(board: str = "gainer", liquid: str = "0", reg: str = "0", d: str = Qu
     return _render("movers.html", ctx)
 
 
-_ANALYSIS_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
+_ANALYSIS_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
 
 
 def _analysis(ctx: dict, template: str, work) -> HTMLResponse:
@@ -885,7 +896,7 @@ def seasonality(ticker: str = "", years: str = "") -> HTMLResponse:
     t, y = seasonalmod.clean_ticker(ticker), seasonalmod.clean_years(years)
 
     def work():
-        res, _w, _h = _ANALYSIS_CACHE.get_or_compute(("season", t, y), lambda: seasonalmod.load(t, y))
+        res, _w, _h = _ANALYSIS_CACHE.get_or_compute(("season", t, y), lambda: seasonalmod.load(t, y), version=_data_version())
         return seasonalmod.build_view(res, t, y)
     return _analysis({"active_page": "seasonality", "error": None, "v": None}, "seasonality.html", work)
 
@@ -896,7 +907,7 @@ def balance(ticker: str = "", months: str = "") -> HTMLResponse:
     t, m = balancemod.clean_ticker(ticker), balancemod.clean_months(months)
 
     def work():
-        rows, _w, _h = _ANALYSIS_CACHE.get_or_compute(("balance", t, m), lambda: balancemod.load(t, m))
+        rows, _w, _h = _ANALYSIS_CACHE.get_or_compute(("balance", t, m), lambda: balancemod.load(t, m), version=_data_version())
         return balancemod.build_view(rows, t, m)
     return _analysis({"active_page": "balance", "error": None, "v": None}, "balance.html", work)
 
@@ -912,7 +923,7 @@ def stalker(broker: str = "", window: str = "", foreign: str = "0") -> HTMLRespo
 
     def work():
         brokers, _w1, _h1 = _BROKERS_CACHE.get_or_compute(("brokers",), stalkermod.load_brokers)
-        raw = _ANALYSIS_CACHE.get_or_compute(("stalk", b, w), lambda: stalkermod.load(b, w))[0] if b else {"days": [], "rows": []}
+        raw = _ANALYSIS_CACHE.get_or_compute(("stalk", b, w), lambda: stalkermod.load(b, w), version=_data_version())[0] if b else {"days": [], "rows": []}
         return stalkermod.build_view(raw, brokers, b, w, foreign == "1")
     return _analysis({"active_page": "stalker", "error": None, "v": None}, "stalker.html", work)
 
@@ -969,7 +980,7 @@ def inventory(ticker: str = "", range_: str = Query("", alias="range"), unit: st
     u, i = inventorymod.clean_unit(unit), inventorymod.clean_investor(investor)
 
     def work():
-        raw, _w, _h = _ANALYSIS_CACHE.get_or_compute(("inv", t, r), lambda: inventorymod.load(t, r))
+        raw, _w, _h = _ANALYSIS_CACHE.get_or_compute(("inv", t, r), lambda: inventorymod.load(t, r), version=_data_version())
         return inventorymod.build_view(raw, t, r, u, i)
     return _analysis({"active_page": "inventory", "error": None, "v": None}, "inventory.html", work)
 
@@ -980,7 +991,7 @@ def transaction_chart(ticker: str = "", range_: str = Query("", alias="range")) 
     t, r = txchartmod.clean_ticker(ticker), txchartmod.clean_range(range_)
 
     def work():
-        raw, _w, _h = _ANALYSIS_CACHE.get_or_compute(("txchart", t, r), lambda: txchartmod.load(t, r))
+        raw, _w, _h = _ANALYSIS_CACHE.get_or_compute(("txchart", t, r), lambda: txchartmod.load(t, r), version=_data_version())
         return txchartmod.build_view(raw, t, r)
     return _analysis({"active_page": "txchart", "error": None, "v": None}, "txchart.html", work)
 
@@ -1073,38 +1084,38 @@ def _track_by_tag() -> dict:
     }
 
 
-_RISK_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
+_RISK_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
 
 
 def _risk_snapshot():
     """(payload, computed_at_epoch) of the saved stop/target backtest, or (None, None). Never raises."""
     try:
-        snap, _wall, _hit = _RISK_CACHE.get_or_compute(("risk",), lambda: risk_eval.load_snapshot() or (None, None))
+        snap, _wall, _hit = _RISK_CACHE.get_or_compute(("risk",), lambda: risk_eval.load_snapshot() or (None, None), version=_snapshot_version())
     except Exception:  # noqa: BLE001 — table missing / DB down: pages simply omit the evidence panel
         return None, None
     payload, computed = snap
     return payload, computed
 
 
-_ZONE_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
+_ZONE_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
 
 
 def _zone_evidence() -> dict:
     """Does a saved pre-registered test allow price-zone / broker-group areas on the stock chart? Never raises: no snapshot or a DB error means
     "not passed". The broker-group test (`group_research`) rides along under "groups" so the note under the chart can say what it found."""
     try:
-        snap, _wall, _hit = _ZONE_CACHE.get_or_compute(("zones",), lambda: zones_research.load_snapshot() or (None, None))
+        snap, _wall, _hit = _ZONE_CACHE.get_or_compute(("zones",), lambda: zones_research.load_snapshot() or (None, None), version=_snapshot_version())
         payload, computed = snap
         ev = zones_research.evidence(payload, computed)
     except Exception:  # noqa: BLE001 — table missing / DB down: nothing is drawn and the page says no test has passed
         ev = {"known": False, "passed": False}
     try:
-        gsnap, _wall, _hit = _ZONE_CACHE.get_or_compute(("groups",), lambda: group_research.load_snapshot() or (None, None))
+        gsnap, _wall, _hit = _ZONE_CACHE.get_or_compute(("groups",), lambda: group_research.load_snapshot() or (None, None), version=_snapshot_version())
         ev["groups"] = group_research.evidence(*gsnap)
     except Exception:  # noqa: BLE001
         ev["groups"] = {"known": False, "passed": False, "groups": []}
     try:
-        fsnap, _wall, _hit = _ZONE_CACHE.get_or_compute(("foreign20",), lambda: foreign20_research.load_snapshot() or (None, None))
+        fsnap, _wall, _hit = _ZONE_CACHE.get_or_compute(("foreign20",), lambda: foreign20_research.load_snapshot() or (None, None), version=_snapshot_version())
         ev["forward"] = foreign20_research.evidence(*fsnap)
     except Exception:  # noqa: BLE001
         ev["forward"] = foreign20_research.evidence(None)
@@ -1124,13 +1135,13 @@ def _risk_rows(payload: dict, scope: str) -> list[dict]:
     return out
 
 
-_RESEARCH_CACHE = TTLCache(ttl_seconds=300, serve_stale=True)
+_RESEARCH_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
 
 
 def _research_snapshot():
     """(payload, computed_at) of the saved K10-K13 analysis, or (None, None). Never raises."""
     try:
-        snap, _wall, _hit = _RESEARCH_CACHE.get_or_compute(("research",), lambda: research.load_snapshot() or (None, None))
+        snap, _wall, _hit = _RESEARCH_CACHE.get_or_compute(("research",), lambda: research.load_snapshot() or (None, None), version=_snapshot_version())
     except Exception:  # noqa: BLE001
         return None, None
     return snap
@@ -1350,7 +1361,7 @@ def pattern_detail(tag: str, fresh: bool = False) -> HTMLResponse:
         ctx["not_found"] = True
         return _render("pattern.html", ctx, status_code=404)
     try:
-        raw, _wall, _hit = _PATTERN_CACHE.get_or_compute(("pattern", code, engine.latest_signal_date()), lambda: patternmod.load(code), fresh=fresh)
+        raw, _wall, _hit = _PATTERN_CACHE.get_or_compute(("pattern", code, engine.latest_signal_date()), lambda: patternmod.load(code), fresh=fresh, version=_data_version())
         forward = full = None
         if CONFIG.forward_since:
             forward = next((r for r in _cached_view_rows(CONFIG.forward_since)[0] if r["tag"] == code), None)
@@ -1390,14 +1401,14 @@ def stock_detail(ticker: str, capital: float | None = None, risk_pct: float | No
         ctx["risk_pct"] = rp
         # The same 15-session retail flow as /retail-flow and the boxes on / (retailflow.one), on its own: a failure only hides that panel.
         try:
-            rraw = _ANALYSIS_CACHE.get_or_compute(("rf-one", t), lambda: retailflowmod.load_one(t))[0]
+            rraw = _ANALYSIS_CACHE.get_or_compute(("rf-one", t), lambda: retailflowmod.load_one(t), version=_data_version())[0]
             ctx["rfo"] = retailflowmod.one(rraw, t)
             ctx["rf_status_short"] = retail_research.status(_retail_test())
         except Exception as exc:  # noqa: BLE001
             ctx["rfo"], ctx["rfo_error"] = None, type(exc).__name__
         # The transaction chart (running net by broker group), 6 months, on its own: a failure only hides that panel.
         try:
-            txraw = _ANALYSIS_CACHE.get_or_compute(("txchart", t, txchartmod.DEFAULT_RANGE), lambda: txchartmod.load(t, txchartmod.DEFAULT_RANGE))[0]
+            txraw = _ANALYSIS_CACHE.get_or_compute(("txchart", t, txchartmod.DEFAULT_RANGE), lambda: txchartmod.load(t, txchartmod.DEFAULT_RANGE), version=_data_version())[0]
             ctx["txv"] = txchartmod.build_view(txraw, t, txchartmod.DEFAULT_RANGE, uid="txs")
         except Exception as exc:  # noqa: BLE001
             ctx["txv"], ctx["tx_error"] = None, type(exc).__name__

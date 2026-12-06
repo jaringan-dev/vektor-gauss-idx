@@ -86,6 +86,7 @@ def _no_live_data_version(monkeypatch):
         yield
         return
     monkeypatch.setattr(app, "_data_version", lambda: 0)
+    monkeypatch.setattr(app, "_snapshot_version", lambda: 0)
     yield
 
 

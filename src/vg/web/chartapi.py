@@ -39,7 +39,10 @@ INTRADAY_SESSIONS = 20                    # how many of the newest sessions with
 MINUTE_FROM, MINUTE_TO = 9 * 60, 16 * 60  # regular session, minutes since 00:00 exchange time (the closing auction trades at 16:00)
 SHARES_PER_LOT = 100
 KINDS = ("candles", "bpi", "flow", "retail", "txchart", "patterns", "phase")
-_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=512)    # daily bars change once a day, after the EOD
+_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=512, wait_on_new_version=True)    # daily bars change once a day, after the EOD
+# The data-version token (app._data_version: newest run_log id), set by the app when it mounts this router. Without it the charts on
+# /stock kept the bars from before the evening run on the first visit after it while the page around them was new (audit 6 Dec 2026).
+data_version = None
 
 
 def _num(v: Any) -> float | None:
@@ -332,7 +335,7 @@ def api_chart(kind: str, ticker: str, interval: str = "1d") -> JSONResponse:
     if kind not in KINDS or not TICKER_RE.match(t) or interval not in INTERVALS or (kind != "candles" and interval != "1d"):
         return _fail("bad_params", kind, t[:8], interval[:4])
     try:
-        body = _CACHE.get_or_compute((kind, t, interval), lambda: build(kind, t, interval))[0]
+        body = _CACHE.get_or_compute((kind, t, interval), lambda: build(kind, t, interval), version=data_version() if data_version else None)[0]
     except Exception:  # any failure here only costs the page its interactive chart; the SVG stays
         log.exception("chart api: %s for %s failed", kind, t)
         return _fail("unavailable", kind, t, interval)
