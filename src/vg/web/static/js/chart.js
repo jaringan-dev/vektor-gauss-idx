@@ -600,7 +600,7 @@
   function mountInventory(host) {                                        // /inventory: running net of ten brokers, closing price underneath
     var d = inlineData(host);
     if (!d || !d.days || d.days.length < 2 || !d.lines || !d.lines.length) return Promise.resolve(false);
-    var ctx = { host: host, chart: null, legend: null };
+    var ctx = { host: host, chart: null, legend: null, only: null };   // only = the code of the one broker shown, null = all (kept across a theme redraw)
     host.hidden = false;
     ctx.legend = makeLegend(host);
     var fv = d.unit === "lot" ? function (v) { return (v < 0 ? "-" : "+") + fmt(Math.abs(v), 0); } : money;
@@ -613,11 +613,13 @@
       sizeHost(host, hasClose ? 420 : 340);
       var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p)));
       layoutTables(host);
+      var series = [];
       d.lines.forEach(function (ln) {
         // the broker's code beside the end of its line (a dot = it kept to one side, see inventory.steady), its running total in the line's colour on the price axis (6 Dec 2026)
         var s = chart.addSeries(LW.LineSeries, { color: ln.color, lineWidth: 2, lineStyle: ln.dash ? LW.LineStyle.Dashed : LW.LineStyle.Solid, title: ln.code + (ln.steady ? " \u25cf" : ""),
                                                  priceFormat: { type: "custom", formatter: fv, minMove: 1 }, lastValueVisible: true, priceLineVisible: false }, 0);
         s.setData(d.days.map(function (t, i) { return ln.vals[i] === null || ln.vals[i] === undefined ? { time: t } : { time: t, value: ln.vals[i] }; }));   // null = a day without a complete table: a gap
+        series.push(s);
       });
       if (hasClose) {
         var cl = chart.addSeries(LW.LineSeries, { color: alpha(p.fg, 0.85), lineWidth: 1, title: "Close", priceFormat: { type: "price", precision: 0, minMove: 1 },
@@ -626,19 +628,32 @@
         try { var all = chart.panes(); all[0].setStretchFactor(5); all[1].setStretchFactor(2); } catch (e) { /* default pane heights */ }
       }
       while (ctx.legend.firstChild) ctx.legend.removeChild(ctx.legend.firstChild);
-      var vals = [], head = document.createElement("span");
+      var vals = [], items = [], head = document.createElement("span");
       head.className = "lwc-key";
       ctx.legend.appendChild(head);
-      d.lines.forEach(function (ln) {                                    // one coloured entry per broker; the number follows the crosshair
-        var item = document.createElement("span"), dot = document.createElement("i"), code = document.createElement("span"), val = document.createElement("b");
+      function isolate() {                                               // one broker picked: only its line (and its axis label) stays; the scale fits it
+        d.lines.forEach(function (ln, j) {
+          var on = !ctx.only || ctx.only === ln.code;
+          series[j].applyOptions({ visible: on });
+          items[j].setAttribute("aria-pressed", ctx.only === ln.code ? "true" : "false");
+          items[j].classList.toggle("off", !on);
+        });
+      }
+      d.lines.forEach(function (ln) {                                    // one coloured entry per broker; the number follows the crosshair; a click shows only that broker, a second click all
+        var item = document.createElement("button"), dot = document.createElement("i"), code = document.createElement("span"), val = document.createElement("b");
+        item.type = "button";
         item.className = "lwc-key";
+        item.title = "Show only " + ln.code + "; click again to show every broker";
+        item.addEventListener("click", function () { ctx.only = ctx.only === ln.code ? null : ln.code; isolate(); });
         dot.style.borderTopColor = ln.color;
         dot.className = ln.dash ? "dash" : "";
         code.textContent = ln.code + " ";
         item.appendChild(dot); item.appendChild(code); item.appendChild(val);
         ctx.legend.appendChild(item);
         vals.push(val);
+        items.push(item);
       });
+      isolate();
       function show(t) {
         var i = idx[t] === undefined ? d.days.length - 1 : idx[t];
         head.textContent = d.days[i] + (hasClose && d.closes[i] !== null && d.closes[i] !== undefined ? "  Close " + fmt(d.closes[i], 0) : "");

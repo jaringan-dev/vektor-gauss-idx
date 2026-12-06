@@ -43,7 +43,7 @@
       {% if v.partial %}<p class="note"><b>Fewer sessions than the period name suggests:</b> {{ v.range }} means up to {{ v.requested }} sessions, but only {{ v.n_days }} have a complete broker table for {{ v.ticker }}
         ({{ v.first }} to {{ v.last }}), because the complete table only exists from the day its collection began. The chart and the totals cover just those sessions.</p>{% endif %}
       <p class="note">Solid lines are the five biggest net buyers, dashed lines the five biggest net sellers, in {{ v.unit_word }}. The line underneath is the closing price.
-        Each line ends with the broker's code and its running total on the price axis.
+        Each line ends with the broker's code and its running total on the price axis. Click a broker in the key above the chart to show only its line; click it again to show them all.
         A <b>&#9679;</b> after the code and <span class="badge ready">Steady</span> in the table mark a broker that kept to one side: it was on the side of its period net on at least
         {{ v.steady_side }}% of the sessions it traded {{ v.ticker }}, and it traded on at least {{ v.steady_presence }}% of the sessions on the chart{% if not v.n_steady %} (none in this period){% endif %}.
         It describes what happened in the period, not what the price does next.</p>

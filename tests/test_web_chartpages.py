@@ -147,11 +147,17 @@ def test_chart_js_reads_embedded_data_only_as_json_and_registers_the_three_page_
 _NODE_HARNESS = r"""
 const fs = require("fs");
 const data = JSON.parse(process.argv[2]);
+const clicks = JSON.parse(process.argv[3] || "[]");          // broker codes to click in the key, one after the other
 const added = [];
+const buttons = [];
 function el(tag) {
-  return { tagName: tag, style: {}, children: [], className: "", textContent: "", hidden: true, classList: { add() {}, toggle() {} },
-           appendChild(c) { this.children.push(c); return c; }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
-           get firstChild() { return this.children[0] || null; }, setAttribute() {}, querySelectorAll() { return []; } };
+  const e = { tagName: tag, style: {}, children: [], className: "", textContent: "", hidden: true, attrs: {}, listeners: {}, classes: new Set(),
+              appendChild(c) { this.children.push(c); return c; }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
+              get firstChild() { return this.children[0] || null; }, setAttribute(k, v) { this.attrs[k] = String(v); }, querySelectorAll() { return []; },
+              addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); } };
+  e.classList = { add: (c) => e.classes.add(c), toggle: (c, on) => (on ? e.classes.add(c) : e.classes.delete(c)) };
+  if (tag === "button") buttons.push(e);
+  return e;
 }
 const script = { textContent: JSON.stringify(data) };
 const wrap = el("div");
@@ -171,12 +177,22 @@ global.document = { readyState: "complete", documentElement: {}, createElement: 
 global.LightweightCharts = {
   LineSeries: "Line", LineStyle: { Solid: 0, Dashed: 2 }, CrosshairMode: { Normal: 0 },
   createChart: () => ({
-    addSeries: (type, opts, paneIndex) => { added.push({ type, opts, pane: paneIndex }); return { setData() {} }; },
+    addSeries: (type, opts, paneIndex) => { const a = { type, opts, pane: paneIndex, visible: true }; added.push(a);
+                                            return { setData() {}, applyOptions(o) { if ("visible" in o) a.visible = o.visible; } }; },
     panes: () => [pane, pane], subscribeCrosshairMove() {}, timeScale: () => ({ fitContent() {} }), remove() {} }),
 };
 eval(fs.readFileSync(process.argv[1], "utf8"));
-setTimeout(() => process.stdout.write(JSON.stringify(added.map((a) => ({ pane: a.pane, title: a.opts.title, last: a.opts.lastValueVisible,
-  value: a.opts.priceFormat && a.opts.priceFormat.formatter ? a.opts.priceFormat.formatter(-1500) : null })))), 0);
+setTimeout(() => {
+  const visible = () => added.filter((a) => a.pane === 0).map((a) => a.visible);
+  const states = [];
+  for (const code of clicks) {
+    const b = buttons.find((x) => x.children.some((c) => c.textContent.trim() === code));
+    b.listeners.click.forEach((fn) => fn());
+    states.push({ visible: visible(), pressed: buttons.map((x) => x.attrs["aria-pressed"]), off: buttons.map((x) => x.classes.has("off")) });
+  }
+  process.stdout.write(JSON.stringify({ states, series: added.map((a) => ({ pane: a.pane, title: a.opts.title, last: a.opts.lastValueVisible,
+    value: a.opts.priceFormat && a.opts.priceFormat.formatter ? a.opts.priceFormat.formatter(-1500) : null })) }));
+}, 0);
 """
 
 
@@ -194,7 +210,7 @@ def test_inventory_chart_labels_each_broker_line_with_its_code_and_amount(unit, 
     lw = inventory.build_view(_inv_raw(), "BBCA", "3M", unit, "all")["lwc"]
     out = subprocess.run([node, "-e", _NODE_HARNESS, str(STATIC / "js" / "chart.js"), json.dumps(lw)],
                          capture_output=True, text=True, timeout=30, check=True).stdout
-    series = json.loads(out)
+    series = json.loads(out)["series"]
     brokers = [s for s in series if s["pane"] == 0]
     assert [ln["code"] for ln in lw["lines"]] == ["AK", "YP"] and all(ln["steady"] for ln in lw["lines"])   # both kept to their side every session
     assert [s["title"] for s in brokers] == ["AK \u25cf", "YP \u25cf"]
@@ -230,3 +246,22 @@ def test_inventory_marks_only_the_broker_that_kept_to_its_side(client, monkeypat
     assert len(steady_rows) == 1 and "AK" in steady_rows[0]
     flat = " ".join(t.split())
     assert "at least 70% of the sessions it traded BBCA" in flat and "at least 60% of the sessions on the chart" in flat and "not what the price does next" in flat
+
+
+# ---- a click on a broker in the key shows only that broker's line (6 Dec 2026) -------------------------------------------------------------
+
+def test_inventory_click_on_a_broker_shows_only_its_line_and_a_second_click_all():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    lw = inventory.build_view(_inv_raw(), "BBCA", "3M", "value", "all")["lwc"]
+    assert [ln["code"] for ln in lw["lines"]] == ["AK", "YP"]
+    out = subprocess.run([node, "-e", _NODE_HARNESS, str(STATIC / "js" / "chart.js"), json.dumps(lw), json.dumps(["YP", "AK", "AK"])],
+                         capture_output=True, text=True, timeout=30, check=True).stdout
+    yp, ak, back = json.loads(out)["states"]
+    assert yp == {"visible": [False, True], "pressed": ["false", "true"], "off": [True, False]}       # YP alone
+    assert ak == {"visible": [True, False], "pressed": ["true", "false"], "off": [False, True]}       # another broker: switch to it
+    assert back == {"visible": [True, True], "pressed": ["false", "false"], "off": [False, False]}    # the same broker again: every line back
