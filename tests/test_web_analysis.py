@@ -201,15 +201,15 @@ class Conn:
 
 
 def test_stalker_load_reads_nothing_per_broker_when_no_table_is_complete(monkeypatch):
-    cur = Cur([[(date(2026, 11, 6),), (date(2026, 11, 5),)], (963, 82)])
+    cur = Cur([[(date(2026, 11, 6),), (date(2026, 11, 5),)], [(date(2026, 11, 5),), (date(2026, 11, 6),)], (963, 82)])   # days, calendar, counts
     monkeypatch.setattr("vg.db.connect", lambda: Conn(cur))
     out = stalker.load("YU", 5)
-    assert out["n_pairs"] == 963 and out["n_complete"] == 82 and out["rows"] == [] and len(cur.sqls) == 2
+    assert out["n_pairs"] == 963 and out["n_complete"] == 82 and out["rows"] == [] and len(cur.sqls) == 3 and out["missing"] == []
     assert all(s.lstrip().upper().startswith(("SELECT", "WITH")) for s, _p in cur.sqls)
 
 
 def test_stalker_load_joins_only_complete_stock_days(monkeypatch):
-    cur = Cur([[(date(2026, 11, 6),)], (963, 800), [("BBCA", 1, 2, 3, 4)]])
+    cur = Cur([[(date(2026, 11, 6),)], [(date(2026, 11, 6),)], (963, 800), [("BBCA", 1, 2, 3, 4)]])
     monkeypatch.setattr("vg.db.connect", lambda: Conn(cur))
     out = stalker.load("YU", 1)
     assert out["rows"] == [("BBCA", 1, 2, 3, 4)] and out["n_complete"] == 800
@@ -310,23 +310,23 @@ def test_inventory_view_without_complete_days():
 
 
 def test_inventory_load_uses_only_complete_days(monkeypatch):
-    cur = Cur([[(D[0],), (D[1],)], [(D[0],), (D[1],)], [ROWS_INV[0]], [(D[0], 1000.0)]])
+    cur = Cur([[(D[1],), (D[0],)], [(D[0], True), (D[1], True)], [ROWS_INV[0]], [(D[0], 1000.0)]])
     monkeypatch.setattr("vg.db.connect", lambda: Conn(cur))
     out = inventory.load("BBCA", "3M")
     assert out["days"] == [D[0], D[1]] and out["n_all"] == 2 and out["closes"] == {D[0]: 1000.0}
     day_sql = cur.sqls[1][0]
-    assert "HAVING" in day_sql and "0.01" in day_sql and cur.sqls[0][1] == ("BBCA", 63)
-    assert all(s.lstrip().upper().startswith("SELECT") for s, _p in cur.sqls)
+    assert "0.01" in day_sql and cur.sqls[0][1] == {"t": "BBCA", "n": 63}
+    assert all(s.lstrip().upper().startswith(("SELECT", "WITH")) for s, _p in cur.sqls)
 
 
 def test_inventory_load_shows_nothing_when_only_a_few_quiet_days_are_complete(monkeypatch):
     period = [(D[i],) for i in range(5)]
-    cur = Cur([period, [(D[0],)]])                                          # 1 of 5 days complete: well under 80%
+    cur = Cur([period, [(D[0], True)] + [(D[i], False) for i in range(1, 5)]])   # 1 of 5 stored days complete: well under 80%
     monkeypatch.setattr("vg.db.connect", lambda: Conn(cur))
     out = inventory.load("BRNA", "1Y")
     assert out["days"] == [] and out["n_all"] == 5 and out["rows"] == [] and len(cur.sqls) == 2
     assert inventory.build_view(out, "BRNA", "1Y", "value", "all")["incomplete"]
-    cur2 = Cur([period, [(D[i],) for i in range(4)], [], []])               # 4 of 5 = 80%: enough
+    cur2 = Cur([period, [(D[i], i < 4) for i in range(5)], [], []])          # 4 of 5 = 80%: enough
     monkeypatch.setattr("vg.db.connect", lambda: Conn(cur2))
     assert len(inventory.load("BRNA", "1Y")["days"]) == 4
 
@@ -349,3 +349,18 @@ def test_the_sidebar_lists_the_four_pages_under_analysis(client):  # noqa: F811
     for href in ("/balance", "/seasonality", "/stalker", "/inventory"):
         assert f'href="{href}"' in t
     assert "Analysis" in t
+
+
+def test_the_pages_name_the_sessions_without_a_complete_table(client, monkeypatch):  # noqa: F811
+    # Audit 6 Dec 2026: a session with no complete broker table dropped off silently; now the page says how many and (stalker) which.
+    import re as _re
+
+    webapp._ANALYSIS_CACHE.clear()
+    monkeypatch.setattr(inventory, "load", lambda t, r: inv_raw(n_period=len(D) + 2))
+    t = _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", "", client.get("/inventory?ticker=BBCA&range=3M&unit=value&investor=all").text))
+    assert f"2 of the {len(D) + 2} sessions BBCA traded in this period are not on the chart" in t
+    webapp._ANALYSIS_CACHE.clear()
+    monkeypatch.setattr(stalker, "load_brokers", lambda: BROKERS)
+    monkeypatch.setattr(stalker, "load", lambda b, w: stalk_raw(missing=[date(2026, 11, 4)]))
+    t = _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", "", client.get("/stalker?broker=YU&window=5").text))
+    assert "1 exchange session in this span has no broker table at all (2026-11-04)" in t

@@ -65,25 +65,38 @@ def _f(v) -> float:
     return 0.0 if v is None else float(v)
 
 
+# The period is the stock's TRADED sessions (price_bars with volume), from the first day it has any row in the complete table, plus any
+# day that has broker rows: a session with no complete table is then a visible gap, not a day that silently drops off the axis
+# (audit 6 Dec 2026: brokerfull stores only complete tables, so a period read from that table alone could never contain a gap).
+PERIOD_SQL = (
+    "WITH first AS (SELECT min(session_date) AS f FROM broker_flows_full WHERE ticker = %(t)s), "
+    "d AS (SELECT p.session_date FROM price_bars p, first WHERE p.ticker = %(t)s AND p.session_date >= first.f AND p.volume > 0 "
+    "      UNION SELECT DISTINCT session_date FROM broker_flows_full WHERE ticker = %(t)s) "
+    "SELECT session_date FROM d ORDER BY session_date DESC LIMIT %(n)s"
+)
+
+
 def load(ticker: str, rng: str, gate: bool = True) -> dict:
-    """Every period day with broker data, the days whose table is complete, their rows, and the close of each period day.
-    `gate=False` skips the COVERAGE_MIN rule: the candle-chart pane shows the days that are not complete as gaps instead of showing nothing."""
+    """The period's traded sessions, the days whose broker table is complete, their rows, and the close of each period day.
+    `gate=False` skips the COVERAGE_MIN rule: the candle-chart pane shows the days that are not complete as gaps instead of showing nothing.
+    The COVERAGE_MIN rule compares complete days with the days that HAVE broker rows (as before): a session never collected for a
+    thinly traded stock is a gap on the chart, it does not empty the chart."""
     from ..db import connect
 
     n = dict(RANGES)[rng]
     with connect() as conn, conn.cursor() as cur:
-        if n is None:
-            cur.execute("SELECT DISTINCT session_date FROM broker_flows_full WHERE ticker = %s ORDER BY session_date", (ticker,))
-        else:
-            cur.execute("SELECT DISTINCT session_date FROM broker_flows_full WHERE ticker = %s ORDER BY session_date DESC LIMIT %s", (ticker, int(n)))
+        cur.execute(PERIOD_SQL, {"t": ticker, "n": n})          # LIMIT NULL = no limit ("ALL")
         period = sorted(r[0] for r in cur.fetchall())
         complete: list = []
+        stored: list = []
         if period:
-            cur.execute("SELECT session_date FROM broker_flows_full WHERE ticker = %s AND session_date = ANY(%s) GROUP BY session_date "
-                        f"HAVING sum(buy_val) > 0 AND abs(sum(buy_val) - sum(sell_val)) <= {COMPLETE_TOLERANCE} * sum(buy_val) "
-                        "ORDER BY session_date", (ticker, period))
-            complete = [r[0] for r in cur.fetchall()]
-        if gate and complete and len(complete) < COVERAGE_MIN * len(period):
+            cur.execute("SELECT session_date, sum(buy_val) > 0 AND abs(sum(buy_val) - sum(sell_val)) <= "
+                        f"{COMPLETE_TOLERANCE} * sum(buy_val) FROM broker_flows_full WHERE ticker = %s AND session_date = ANY(%s) "
+                        "GROUP BY session_date ORDER BY session_date", (ticker, period))
+            got = cur.fetchall()
+            stored = [d for d, _ok in got]
+            complete = [d for d, ok in got if ok]
+        if gate and complete and len(complete) < COVERAGE_MIN * len(stored):
             complete = []                                         # a few quiet days must not stand for the period
         rows: list[tuple] = []
         closes: dict = {}
@@ -93,7 +106,7 @@ def load(ticker: str, rng: str, gate: bool = True) -> dict:
             rows = cur.fetchall()
             cur.execute("SELECT session_date, close FROM price_bars WHERE ticker = %s AND session_date = ANY(%s)", (ticker, period))
             closes = {d: (None if c is None else float(c)) for d, c in cur.fetchall()}
-    return {"period": period, "complete": complete, "rows": rows, "closes": closes}
+    return {"period": period, "complete": complete, "rows": rows, "closes": closes, "n_stored": len(stored)}
 
 
 def cumulate(nets: list[float], present: list[bool]) -> list[float | None]:

@@ -34,7 +34,7 @@
       {{ txchart_table(v) }}
       {#- The long explanations come last, so the chart and the table are what is seen first. -#}
       <div class="tx-notes">
-      {% if v.partial %}<p class="note"><b>Fewer sessions than the period name suggests:</b> {{ v.range }} means up to {{ v.requested }} sessions, but only {{ v.n_all }} have broker data for {{ v.ticker }}.</p>{% endif %}
+      {% if v.partial %}<p class="note"><b>Fewer sessions than the period name suggests:</b> {{ v.range }} means up to {{ v.requested }} sessions, but {{ v.ticker }} traded on only {{ v.n_all }} sessions since its broker data begins.</p>{% endif %}
       {{ txchart_notes(v, false) }}
       <p class="note" data-lwc-note="phase" hidden><b>Quadrant bands behind the candles:</b> the quadrant the app already stores for each day, which is the direction of the price over 5 sessions crossed with the net foreign flow of the 5 sessions before the day.
         Blue = Accumulation, green = Markup, amber = Distribution, red = Markdown. A band is drawn only where the same quadrant held for 3 sessions in a row or more; days in shorter runs, neutral days and days without a stored quadrant have no colour.

@@ -84,6 +84,9 @@ DAYS_SQL = (
 )
 
 
+CALENDAR_SQL = "SELECT session_date FROM trading_calendar WHERE session_date BETWEEN %s AND %s"
+
+
 def clean_broker(raw: str | None) -> str | None:
     b = (raw or "").strip().upper()
     return b if _CODE.match(b) else None
@@ -141,6 +144,12 @@ def load(broker: str, window: int) -> dict:
     with connect() as conn, conn.cursor() as cur:
         cur.execute(DAYS_SQL, (int(window),))
         days = [r[0] for r in cur.fetchall()]
+        missing: list = []
+        if days:
+            # Exchange sessions in the same span that have NO broker table at all (a night the collection failed): before 6 Dec 2026 such
+            # a session silently dropped out of the window; now the page names it (audit 6 Dec 2026).
+            cur.execute(CALENDAR_SQL, (min(days), max(days)))
+            missing = sorted(set(r[0] for r in cur.fetchall()) - set(days))
         rows: list[tuple] = []
         n_pairs = n_complete = 0
         if days:
@@ -158,7 +167,7 @@ def load(broker: str, window: int) -> dict:
                     "JOIN ok USING (session_date, ticker) WHERE f.broker_code = %s AND f.session_date = ANY(%s) GROUP BY f.ticker",
                     (days, broker, days))
                 rows = cur.fetchall()
-    return {"days": sorted(days), "rows": rows, "n_pairs": int(n_pairs or 0), "n_complete": int(n_complete or 0)}
+    return {"days": sorted(days), "rows": rows, "n_pairs": int(n_pairs or 0), "n_complete": int(n_complete or 0), "missing": missing}
 
 
 def shape(rows: list[tuple]) -> list[dict]:
@@ -207,6 +216,7 @@ def build_view(raw: dict, brokers: list[dict], broker: str | None, window: int, 
         "n_pairs": n_pairs, "n_complete": n_complete,
         "incomplete": bool(days) and n_complete < COVERAGE_MIN * n_pairs, "partial": COVERAGE_MIN * n_pairs <= n_complete < n_pairs and n_pairs > 0,
         "days": days, "first": days[0] if days else None, "last": days[-1] if days else None,
+        "missing": [d.isoformat() for d in raw.get("missing") or []],
         "short": bool(days) and len(days) < window, "n_stocks": len(items),
         "buys": [_row(r) for r in buys[:LIMIT]], "sells": [_row(r) for r in sells[:LIMIT]],
         "n_buys": len(buys), "n_sells": len(sells),

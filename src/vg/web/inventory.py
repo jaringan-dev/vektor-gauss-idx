@@ -56,27 +56,31 @@ def _f(v) -> float:
 
 
 def load(ticker: str, rng: str) -> dict:
-    """The stock's broker rows for the newest sessions in the range, plus the close of each of those sessions."""
+    """The stock's broker rows for the complete days of the range, the close of each of those sessions, and the period's traded sessions.
+
+    The period is the stock's traded sessions (txchart.PERIOD_SQL, audit 6 Dec 2026), so a session without a complete broker table is
+    counted (`n_gap`) and named on the page instead of silently dropping off. The COVERAGE_MIN rule still compares complete days with
+    the days that HAVE broker rows: a session never collected for a thinly traded stock does not empty the chart."""
     from ..db import connect
+    from .txchart import PERIOD_SQL
 
     n = dict(RANGES)[rng]
     with connect() as conn, conn.cursor() as cur:
-        having = f"HAVING sum(buy_val) > 0 AND abs(sum(buy_val) - sum(sell_val)) <= {COMPLETE_TOLERANCE} * sum(buy_val)"
-        if rng == "YTD":
-            cur.execute("SELECT max(session_date) FROM broker_flows_full WHERE ticker = %s", (ticker,))
-            latest = cur.fetchone()[0]
-            cur.execute("SELECT DISTINCT session_date FROM broker_flows_full WHERE ticker = %s AND session_date >= %s ORDER BY session_date",
-                        (ticker, date(latest.year, 1, 1) if latest else date.today()))  # noqa: DTZ011 - local date, as elsewhere
-        else:
-            cur.execute("SELECT DISTINCT session_date FROM broker_flows_full WHERE ticker = %s ORDER BY session_date DESC LIMIT %s", (ticker, int(n)))
-        period = sorted(r[0] for r in cur.fetchall())                  # every day the period has broker data for
+        cur.execute(PERIOD_SQL, {"t": ticker, "n": n})
+        period = sorted(r[0] for r in cur.fetchall())
+        if rng == "YTD" and period:
+            period = [d for d in period if d >= date(period[-1].year, 1, 1)]
         days: list = []
+        stored: list = []
         if period:
-            cur.execute("SELECT session_date FROM broker_flows_full WHERE ticker = %s AND session_date = ANY(%s) GROUP BY session_date " + having +
-                        " ORDER BY session_date", (ticker, period))
-            days = [r[0] for r in cur.fetchall()]
-        n_all = len(period)
-        if days and len(days) < COVERAGE_MIN * n_all:
+            cur.execute("SELECT session_date, sum(buy_val) > 0 AND abs(sum(buy_val) - sum(sell_val)) <= "
+                        f"{COMPLETE_TOLERANCE} * sum(buy_val) FROM broker_flows_full WHERE ticker = %s AND session_date = ANY(%s) "
+                        "GROUP BY session_date ORDER BY session_date", (ticker, period))
+            got = cur.fetchall()
+            stored = [d for d, _ok in got]
+            days = [d for d, ok in got if ok]
+        n_stored = len(stored)
+        if days and len(days) < COVERAGE_MIN * n_stored:
             days = []                                                 # a few quiet days must not stand for the period: show nothing
         rows: list[tuple] = []
         closes: dict = {}
@@ -86,7 +90,7 @@ def load(ticker: str, rng: str) -> dict:
             rows = cur.fetchall()
             cur.execute("SELECT session_date, close FROM price_bars WHERE ticker = %s AND session_date = ANY(%s)", (ticker, days))
             closes = {d: (None if c is None else float(c)) for d, c in cur.fetchall()}
-    return {"days": days, "rows": rows, "closes": closes, "n_all": n_all}
+    return {"days": days, "rows": rows, "closes": closes, "n_all": n_stored, "n_period": len(period)}
 
 
 def running(days: list[date], rows: list[tuple], *, unit: str, investor: str) -> dict[str, dict]:
@@ -165,6 +169,8 @@ def build_view(raw: dict, ticker: str, rng: str, unit: str, investor: str) -> di
         "ranges": [{"key": k, "on": k == rng} for k, _n in RANGES], "units": [{"key": k, "label": lb, "on": k == unit} for k, lb in UNITS],
         "investors": [{"key": k, "label": lb, "on": k == investor} for k, lb in INVESTORS],
         "n_all": raw.get("n_all", 0), "incomplete": not days and bool(raw.get("n_all")),
+        # traded sessions of the period without a complete table: they are not on the chart and add nothing to the running position
+        "n_period": raw.get("n_period", len(days)), "n_gap": max(raw.get("n_period", len(days)) - len(days), 0) if days else 0,
         "has_data": bool(days), "n_days": len(days), "first": days[0] if days else None, "last": days[-1] if days else None,
         "requested": dict(RANGES).get(rng), "partial": bool(dict(RANGES).get(rng)) and 0 < len(days) < 0.9 * dict(RANGES)[rng],
         "short": 0 < len(days) < 5, "chart": chart, "chart_m": chart_m, "table": table, "n_brokers": len(series),

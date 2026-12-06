@@ -17,7 +17,7 @@
   <p class="note">Each line is the running net (rupiah bought minus sold) of one group of brokers, counted from zero on {{ v.first }}. Solid lines are the main groups, dashed lines the overlay
     and the small groups; every line is also named at its right end. The line underneath is the closing price. The groups come from the broker's code, not from who its client is,
     so each one is an <b>estimate</b>. Foreign, Retail, Institution and Zombi do not overlap, and because every rupiah bought is sold by someone they add up to about zero.</p>
-  {% if v.n_gap %}<p class="note"><b>{{ v.n_gap }} of {{ v.n_all }} sessions are gaps</b>: their broker table is missing or incomplete, so the lines break there and that day's net is not counted.</p>{% endif %}
+  {% if v.n_gap %}<p class="note"><b>{{ v.n_gap }} of {{ v.n_all }} sessions are gaps</b>: the stock traded but its broker table is missing or incomplete (broker data is collected for the liquid part of the market, and a table is kept only when bought and sold agree within 1%), so the lines break there and that day's net is not counted.</p>{% endif %}
   {% if not v.zombie_defined %}<p class="note"><b>Zombi is not drawn:</b> the list of houses that trade for their own account has not been set yet, and no code is guessed.</p>{% endif %}
   <p class="note"><b>Sultan</b> is the three houses with the largest net buying of {{ v.ticker }} over this period, picked afterwards from this stock's own data. A line chosen because it ended high always ends high:
     it shows who accumulated, not what comes next. <b>Not tested</b>: nothing here claims that any line leads the price. Descriptive only.</p>

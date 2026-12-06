@@ -227,8 +227,8 @@ class _Conn:
 def test_the_coverage_rule_can_be_skipped_so_the_pane_shows_gaps_instead_of_nothing(monkeypatch):
     period = [(d,) for d in DAYS[:5]]
     for gate, expect in ((True, []), (False, [DAYS[0]])):
-        cur = _Cur([period, [(DAYS[0],)], [(DAYS[0], "AK", "F", 1, 1, 0, 0)], [(DAYS[0], 1000.0)]])      # 1 of 5 days complete: under 80%
+        cur = _Cur([period, [(DAYS[0], True)] + [(d, False) for d in DAYS[1:5]], [(DAYS[0], "AK", "F", 1, 1, 0, 0)], [(DAYS[0], 1000.0)]])   # 1 of 5 stored days complete
         monkeypatch.setattr("vg.db.connect", lambda cur=cur: _Conn(cur))
         out = _REAL_LOAD("BBCA", "ALL", gate=gate)
         assert out["complete"] == expect and len(out["period"]) == 5
-        assert all(s.lstrip().upper().startswith("SELECT") for s, _p in cur.sqls)
+        assert all(s.lstrip().upper().startswith(("SELECT", "WITH")) for s, _p in cur.sqls)

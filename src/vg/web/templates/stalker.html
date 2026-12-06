@@ -65,6 +65,8 @@
       Only {{ v.n_complete }} of {{ v.n_pairs }} stock-days in this window have a complete broker table; the others are left out.</div>{% endif %}
     <div class="answer"><span class="q">{{ v.broker }}{% if v.broker_name %} · {{ v.broker_name }}{% endif %}</span>{% if v.broker_note %} <span class="badge warn">{{ v.broker_note }}</span>{% endif %}
       {{ v.first }} to {{ v.last }} ({{ v.days|length }} session{{ 's' if v.days|length != 1 else '' }}): {{ v.n_stocks }} stocks traded, total net {{ v.total_net or 'n/a' }}.
+      {% if v.missing %}<b>{{ v.missing|length }} exchange session{{ 's' if v.missing|length != 1 else '' }} in this span {{ 'have' if v.missing|length != 1 else 'has' }} no broker table at all</b>
+      ({{ v.missing|join(', ') }}), so {{ 'they are' if v.missing|length != 1 else 'it is' }} not in the totals.{% endif %}
       {% if v.short %}Only {{ v.days|length }} sessions of broker data exist, fewer than the {{ v.window }} asked for.{% endif %}</div>
     <div class="grid">
       <div class="panel"><h2>Net buy</h2>{{ board(v.buys, "Stocks " ~ v.broker ~ " bought, net", v.n_buys, 20) }}</div>
