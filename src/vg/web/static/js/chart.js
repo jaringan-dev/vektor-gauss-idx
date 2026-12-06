@@ -614,8 +614,8 @@
       var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p)));
       layoutTables(host);
       d.lines.forEach(function (ln) {
-        // the broker's code beside the end of its line, its running total in the line's colour on the price axis (6 Dec 2026: matching by colour alone was hard)
-        var s = chart.addSeries(LW.LineSeries, { color: ln.color, lineWidth: 2, lineStyle: ln.dash ? LW.LineStyle.Dashed : LW.LineStyle.Solid, title: ln.code,
+        // the broker's code beside the end of its line (a dot = it kept to one side, see inventory.steady), its running total in the line's colour on the price axis (6 Dec 2026)
+        var s = chart.addSeries(LW.LineSeries, { color: ln.color, lineWidth: 2, lineStyle: ln.dash ? LW.LineStyle.Dashed : LW.LineStyle.Solid, title: ln.code + (ln.steady ? " \u25cf" : ""),
                                                  priceFormat: { type: "custom", formatter: fv, minMove: 1 }, lastValueVisible: true, priceLineVisible: false }, 0);
         s.setData(d.days.map(function (t, i) { return ln.vals[i] === null || ln.vals[i] === undefined ? { time: t } : { time: t, value: ln.vals[i] }; }));   // null = a day without a complete table: a gap
       });

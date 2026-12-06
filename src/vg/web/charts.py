@@ -742,7 +742,7 @@ def inventory_chart(days: list[date], lines: list[dict], closes: list[float | No
         what = "net buyer" if ln["kind"] == "buy" else "net seller"
         tip = f'<title>{escape(ln["code"])} ({what}): {_fmt_inv(ln["vals"][-1], unit)} over the period</title>' if tips else ""
         body.append(f'<polyline points="{pts}" fill="none" stroke="{ln["color"]}" stroke-width="1.8"{dash}>{tip}</polyline>')
-        ends.append([y(ln["vals"][-1]), ln["code"], ln["color"]])
+        ends.append([y(ln["vals"][-1]), ln["code"] + (" \u25cf" if ln.get("steady") else ""), ln["color"]])   # dot = kept to one side (inventory.steady)
     ends.sort(key=lambda e: e[0])                                 # nudge the end labels apart so none sits on another
     for i in range(1, len(ends)):
         if ends[i][0] - ends[i - 1][0] < 11:

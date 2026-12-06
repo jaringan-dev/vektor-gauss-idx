@@ -29,6 +29,8 @@ INVESTORS = (("all", "All"), ("domestic", "Domestic brokers"), ("foreign", "Fore
 TOP = 5
 COMPLETE_TOLERANCE = 0.01
 COVERAGE_MIN = 0.8               # share of the period's days that must have a complete table; fewer and the running net would only reflect the quiet days
+STEADY_SIDE = 0.7                # "steady": on the side of its period net on at least this share of the sessions it traded the stock ...
+STEADY_PRESENCE = 0.6            # ... and it traded on at least this share of the sessions on the chart (owner's choice, 6 Dec 2026)
 DEFAULT_TICKER = "BBCA"
 _CODE = re.compile(r"^[A-Z0-9]{4}$")
 _FLAG = {"domestic": "D", "foreign": "F"}
@@ -142,6 +144,12 @@ def pick(series: dict[str, dict], top: int = TOP) -> tuple[list[str], list[str]]
     return buyers, sellers
 
 
+def steady(on_side: int, traded: int, n_days: int) -> bool:
+    """A broker that kept to one side: on its period side on >= STEADY_SIDE of the sessions it traded, and present on >= STEADY_PRESENCE of the
+    sessions on the chart, so a house that showed up a handful of times is not marked. Descriptive only: it says nothing about the price after."""
+    return n_days > 0 and traded >= STEADY_PRESENCE * n_days and on_side >= STEADY_SIDE * traded
+
+
 def _money(v: float, unit: str) -> str:
     return fmt.idr(v) if unit == "value" else f"{v:+,.0f}"
 
@@ -155,6 +163,9 @@ def build_view(raw: dict, ticker: str, rng: str, unit: str, investor: str) -> di
         lines.append({"code": code, "kind": "buy", "color": charts.INV_COLORS[i], "vals": series[code]["vals"]})
     for j, code in enumerate(sellers):
         lines.append({"code": code, "kind": "sell", "color": charts.INV_COLORS[TOP + j], "vals": series[code]["vals"]})
+    for ln in lines:
+        sr = series[ln["code"]]
+        ln["steady"] = steady(sr["days_up"] if ln["kind"] == "buy" else sr["days_down"], sr["days"], len(days))
     closes = [raw.get("closes", {}).get(d) for d in days]
     chart = charts.inventory_chart(days, lines, closes, unit=unit, uid="inv")
     chart_m = charts.inventory_chart(days, lines, closes, unit=unit, width=charts.W_MOBILE, uid="inv-m", tips=False)
@@ -164,7 +175,7 @@ def build_view(raw: dict, ticker: str, rng: str, unit: str, investor: str) -> di
         sr = series[ln["code"]]
         buy = ln["kind"] == "buy"
         on_side = sr["days_up"] if buy else sr["days_down"]
-        table.append({"code": ln["code"], "kind": "Net buyer" if buy else "Net seller", "dash": not buy,
+        table.append({"code": ln["code"], "kind": "Net buyer" if buy else "Net seller", "dash": not buy, "steady": ln["steady"],
                       "color": ln["color"], "side": flag.get(sr["side"], "?"), "net": _money(ln["vals"][-1], unit),
                       "cls": fmt.signcls(ln["vals"][-1]),
                       # on how many of the sessions it traded the stock it was on the side of its period net (steady vs one big day)
@@ -172,7 +183,8 @@ def build_view(raw: dict, ticker: str, rng: str, unit: str, investor: str) -> di
                       # the furthest the running position got on that side (a seller that first bought shows how much it gave back)
                       "extreme": _money(sr["peak"] if buy else sr["trough"], unit)})
     lwc = {"unit": unit, "days": [d.isoformat() for d in days], "closes": closes,
-           "lines": [{"code": ln["code"], "kind": ln["kind"], "color": ln["color"], "dash": ln["kind"] == "sell", "vals": ln["vals"]} for ln in lines]} if chart else None
+           "lines": [{"code": ln["code"], "kind": ln["kind"], "color": ln["color"], "dash": ln["kind"] == "sell", "steady": ln["steady"],
+                      "vals": ln["vals"]} for ln in lines]} if chart else None
     return {
         "lwc": lwc, "ticker": ticker, "range": rng, "unit": unit, "investor": investor,
         "ranges": [{"key": k, "on": k == rng} for k, _n in RANGES], "units": [{"key": k, "label": lb, "on": k == unit} for k, lb in UNITS],
@@ -183,5 +195,6 @@ def build_view(raw: dict, ticker: str, rng: str, unit: str, investor: str) -> di
         "has_data": bool(days), "n_days": len(days), "first": days[0] if days else None, "last": days[-1] if days else None,
         "requested": dict(RANGES).get(rng), "partial": bool(dict(RANGES).get(rng)) and 0 < len(days) < 0.9 * dict(RANGES)[rng],
         "short": 0 < len(days) < 5, "chart": chart, "chart_m": chart_m, "table": table, "n_brokers": len(series),
-        "unit_word": "rupiah" if unit == "value" else "lots",
+        "unit_word": "rupiah" if unit == "value" else "lots", "n_steady": sum(1 for ln in lines if ln["steady"]),
+        "steady_side": round(STEADY_SIDE * 100), "steady_presence": round(STEADY_PRESENCE * 100),
     }

@@ -196,7 +196,37 @@ def test_inventory_chart_labels_each_broker_line_with_its_code_and_amount(unit, 
                          capture_output=True, text=True, timeout=30, check=True).stdout
     series = json.loads(out)
     brokers = [s for s in series if s["pane"] == 0]
-    assert [s["title"] for s in brokers] == [ln["code"] for ln in lw["lines"]] == ["AK", "YP"]
+    assert [ln["code"] for ln in lw["lines"]] == ["AK", "YP"] and all(ln["steady"] for ln in lw["lines"])   # both kept to their side every session
+    assert [s["title"] for s in brokers] == ["AK \u25cf", "YP \u25cf"]
     assert all(s["last"] is True for s in brokers) and {s["value"] for s in brokers} == {amount}
     close = [s for s in series if s["pane"] == 1]
     assert len(close) == 1 and close[0]["last"] is False
+
+
+# ---- "Steady": a broker that kept to one side over the period (6 Dec 2026, thresholds chosen by the owner) ---------------------------------
+
+def test_steady_needs_both_the_side_share_and_the_presence():
+    assert inventory.steady(7, 10, 10) and inventory.steady(14, 20, 30)          # 70% on its side, present on 100% / 67% of the sessions
+    assert not inventory.steady(6, 10, 10)                                       # 60% on its side: it went back and forth
+    assert not inventory.steady(5, 5, 10)                                        # always on its side, but traded on only half the sessions
+    assert not inventory.steady(0, 0, 0)
+
+
+def test_inventory_marks_only_the_broker_that_kept_to_its_side(client, monkeypatch):  # noqa: F811
+    raw = _inv_raw()
+    days = raw["days"]
+    # XC ends a net buyer but sold on every third session (16 of 24 on its side = 67%): not steady; AK bought every session: steady
+    raw["rows"] = [r for r in raw["rows"] if r[1] == "AK"] + [(d, "XC", "D", 10 if i % 3 else 300, 50 if i % 3 else 10, 0, 0) for i, d in enumerate(days)]
+    v = inventory.build_view(raw, "BBCA", "3M", "value", "all")
+    flags = {r["code"]: r["steady"] for r in v["table"]}
+    assert flags == {"AK": True, "XC": False} and v["n_steady"] == 1
+    assert {ln["code"]: ln["steady"] for ln in v["lwc"]["lines"]} == flags
+    assert "AK \u25cf</text>" in v["chart"] and "XC \u25cf" not in v["chart"]        # the SVG fallback carries the same dot at the line's end
+    monkeypatch.setattr(inventory, "load", lambda t, r: raw)
+    webapp._ANALYSIS_CACHE.clear()
+    t = client.get("/inventory?ticker=BBCA&range=3M").text
+    rows = re.findall(r'<tr role="row">.*?</tr>', t.split('aria-label="Biggest net buyers and sellers of BBCA"')[1], re.S)
+    steady_rows = [r for r in rows if ">Steady</span>" in r]
+    assert len(steady_rows) == 1 and "AK" in steady_rows[0]
+    flat = " ".join(t.split())
+    assert "at least 70% of the sessions it traded BBCA" in flat and "at least 60% of the sessions on the chart" in flat and "not what the price does next" in flat
