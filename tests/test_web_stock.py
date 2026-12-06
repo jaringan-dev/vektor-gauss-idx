@@ -814,8 +814,10 @@ def test_the_menu_links_follow_the_document_order_and_each_target_exists_once(cl
     t = client.get("/stock/BBCA").text
     ids = [i for _, items in _toc_groups() for i, _ in items]
     assert len(ids) == len(set(ids))
-    seen = [(i, [m.start() for m in re.finditer(rf'id="{re.escape(i)}"', t)]) for i in ids]
+    seen = [(i, [m.start() for m in re.finditer(rf'\bid="{re.escape(i)}"', t)]) for i in ids]
     present = [(i, p[0]) for i, p in seen if p]
+    # 6 Dec 2026: the pattern began with a raw backspace (0x08) instead of \b, so it matched nothing and this test checked nothing.
+    assert len(present) >= 10, f"only {len(present)} of {len(ids)} menu targets found: the pattern no longer matches the page"
     assert all(len(p) == 1 for _, p in seen if p), seen          # an anchor that exists is unique
     assert [p for _, p in present] == sorted(p for _, p in present), present     # the menu reads in the order the page does
 
