@@ -754,7 +754,9 @@ footer { font-size:12.5px; line-height:1.55; }
 .lwc-key i.dash { border-top-style:dashed; }
 button.lwc-key { min-height:24px; padding:0 6px; margin-right:6px; border:1px solid transparent; border-radius:6px; background:none; color:inherit; font:inherit; cursor:pointer; }   /* /inventory: a broker in the key isolates its line */
 button.lwc-key:hover, button.lwc-key[aria-pressed="true"] { border-color:var(--border); }
-button.lwc-key.off { opacity:.45; }
+button.lwc-key.off, button.inv-pick.off { opacity:.45; }
+button.inv-pick { min-height:24px; padding:0 6px; border:1px solid var(--border); border-radius:6px; background:none; color:inherit; font:inherit; font-weight:600; cursor:pointer; }   /* /inventory: a broker code in the table isolates its line */
+button.inv-pick:hover, button.inv-pick[aria-pressed="true"] { border-color:var(--fg); }
 .lwc-tag { position:absolute; z-index:3; transform:translateY(-50%); padding:1px 6px; border-radius:3px; font-size:11px; line-height:1.4; font-weight:600; color:#fff; pointer-events:none; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .lwc-phasekey { margin:6px 0 0; font-size:12px; line-height:1.6; color:var(--muted); }
 .lwc-phaseitem { display:inline-flex; align-items:center; gap:5px; margin:0 12px 0 0; white-space:nowrap; color:var(--fg); }

@@ -607,6 +607,21 @@
     var hasClose = d.closes.some(function (c) { return c !== null && c !== undefined; });
     var idx = {};
     d.days.forEach(function (t, i) { idx[t] = i; });
+    function pick(code) { ctx.only = ctx.only === code ? null : code; if (ctx.isolate) ctx.isolate(); }
+    var rowBtn = {};                                                     // the broker codes in the table under the chart become the same switch
+    var panel = host.closest(".panel"), table = panel && panel.querySelector("table[data-inv-table]");
+    if (table) table.querySelectorAll("td[data-broker]").forEach(function (td) {
+      var code = td.getAttribute("data-broker"), b = document.createElement("button");
+      b.type = "button";
+      b.className = "inv-pick";
+      b.textContent = code;
+      b.title = "Show only " + code + " on the chart; click again to show every broker";
+      b.addEventListener("click", function () { pick(code); });
+      var last = td.lastChild;                                           // the code text after the line swatch
+      if (last && last.nodeType === 3) td.removeChild(last);
+      td.appendChild(b);
+      rowBtn[code] = b;
+    });
     function draw() {
       dropChart(ctx);
       var p = palette();
@@ -637,14 +652,17 @@
           series[j].applyOptions({ visible: on });
           items[j].setAttribute("aria-pressed", ctx.only === ln.code ? "true" : "false");
           items[j].classList.toggle("off", !on);
+          var rb = rowBtn[ln.code];
+          if (rb) { rb.setAttribute("aria-pressed", ctx.only === ln.code ? "true" : "false"); rb.classList.toggle("off", !on); }
         });
       }
+      ctx.isolate = isolate;
       d.lines.forEach(function (ln) {                                    // one coloured entry per broker; the number follows the crosshair; a click shows only that broker, a second click all
         var item = document.createElement("button"), dot = document.createElement("i"), code = document.createElement("span"), val = document.createElement("b");
         item.type = "button";
         item.className = "lwc-key";
         item.title = "Show only " + ln.code + "; click again to show every broker";
-        item.addEventListener("click", function () { ctx.only = ctx.only === ln.code ? null : ln.code; isolate(); });
+        item.addEventListener("click", function () { pick(ln.code); });
         dot.style.borderTopColor = ln.color;
         dot.className = ln.dash ? "dash" : "";
         code.textContent = ln.code + " ";

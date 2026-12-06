@@ -165,7 +165,12 @@ wrap.querySelector = (sel) => (sel === "script.lwc-data" ? script : null);
 wrap.insertBefore = () => {};
 const host = el("div");
 host.parentNode = wrap;
-host.closest = () => wrap;
+const tds = data.lines.map((ln) => { const td = el("td"); td.getAttribute = () => ln.code;
+  td.children.push(el("span"), { nodeType: 3, textContent: ln.code }); Object.defineProperty(td, "lastChild", { get() { return this.children[this.children.length - 1]; } });
+  return td; });
+const table = { querySelectorAll: (sel) => (sel === "td[data-broker]" ? tds : []) };
+const panel = { querySelector: (sel) => (sel === "table[data-inv-table]" ? table : null) };
+host.closest = (sel) => (sel === ".panel" ? panel : wrap);
 host.getAttribute = (a) => (a === "data-lwc" ? "inventory" : null);
 const pane = { setStretchFactor() {} };
 global.window = global;
@@ -185,10 +190,14 @@ eval(fs.readFileSync(process.argv[1], "utf8"));
 setTimeout(() => {
   const visible = () => added.filter((a) => a.pane === 0).map((a) => a.visible);
   const states = [];
-  for (const code of clicks) {
-    const b = buttons.find((x) => x.children.some((c) => c.textContent.trim() === code));
+  const keys = () => buttons.filter((x) => x.className === "lwc-key");
+  const rows = () => buttons.filter((x) => x.className === "inv-pick");
+  for (const click of clicks) {
+    const [where, code] = click.includes(":") ? click.split(":") : ["key", click];
+    const b = where === "row" ? rows().find((x) => x.textContent === code) : keys().find((x) => x.children.some((c) => c.textContent.trim() === code));
     b.listeners.click.forEach((fn) => fn());
-    states.push({ visible: visible(), pressed: buttons.map((x) => x.attrs["aria-pressed"]), off: buttons.map((x) => x.classes.has("off")) });
+    states.push({ visible: visible(), pressed: keys().map((x) => x.attrs["aria-pressed"]), off: keys().map((x) => x.classes.has("off")),
+                  rows: rows().map((x) => x.attrs["aria-pressed"]) });
   }
   process.stdout.write(JSON.stringify({ states, series: added.map((a) => ({ pane: a.pane, title: a.opts.title, last: a.opts.lastValueVisible,
     value: a.opts.priceFormat && a.opts.priceFormat.formatter ? a.opts.priceFormat.formatter(-1500) : null })) }));
@@ -262,6 +271,30 @@ def test_inventory_click_on_a_broker_shows_only_its_line_and_a_second_click_all(
     out = subprocess.run([node, "-e", _NODE_HARNESS, str(STATIC / "js" / "chart.js"), json.dumps(lw), json.dumps(["YP", "AK", "AK"])],
                          capture_output=True, text=True, timeout=30, check=True).stdout
     yp, ak, back = json.loads(out)["states"]
-    assert yp == {"visible": [False, True], "pressed": ["false", "true"], "off": [True, False]}       # YP alone
-    assert ak == {"visible": [True, False], "pressed": ["true", "false"], "off": [False, True]}       # another broker: switch to it
-    assert back == {"visible": [True, True], "pressed": ["false", "false"], "off": [False, False]}    # the same broker again: every line back
+    assert yp == {"visible": [False, True], "pressed": ["false", "true"], "off": [True, False], "rows": ["false", "true"]}       # YP alone
+    assert ak == {"visible": [True, False], "pressed": ["true", "false"], "off": [False, True], "rows": ["true", "false"]}       # another broker: switch
+    assert back == {"visible": [True, True], "pressed": ["false", "false"], "off": [False, False], "rows": ["false", "false"]}  # same again: every line
+
+
+def test_inventory_click_on_a_broker_code_in_the_table_does_the_same():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    lw = inventory.build_view(_inv_raw(), "BBCA", "3M", "value", "all")["lwc"]
+    out = subprocess.run([node, "-e", _NODE_HARNESS, str(STATIC / "js" / "chart.js"), json.dumps(lw), json.dumps(["row:AK", "YP", "row:YP"])],
+                         capture_output=True, text=True, timeout=30, check=True).stdout
+    ak, yp, back = json.loads(out)["states"]
+    assert ak["visible"] == [True, False] and ak["rows"] == ["true", "false"] and ak["pressed"] == ["true", "false"]   # the table and the key agree
+    assert yp["visible"] == [False, True] and yp["rows"] == ["false", "true"]                                         # the key, then ...
+    assert back["visible"] == [True, True] and back["rows"] == ["false", "false"]                                      # ... the table undoes it
+
+
+def test_inventory_table_names_each_broker_for_the_script(client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(inventory, "load", lambda t, r: _inv_raw())
+    webapp._ANALYSIS_CACHE.clear()
+    t = client.get("/inventory?ticker=BBCA&range=3M").text
+    table = t.split("data-inv-table")[1].split("</table>")[0]
+    assert re.findall(r'<td role="cell" class="key"[^>]*data-broker="([A-Z0-9]+)"', table) == ["AK", "YP"]

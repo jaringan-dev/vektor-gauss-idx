@@ -43,20 +43,20 @@
       {% if v.partial %}<p class="note"><b>Fewer sessions than the period name suggests:</b> {{ v.range }} means up to {{ v.requested }} sessions, but only {{ v.n_days }} have a complete broker table for {{ v.ticker }}
         ({{ v.first }} to {{ v.last }}), because the complete table only exists from the day its collection began. The chart and the totals cover just those sessions.</p>{% endif %}
       <p class="note">Solid lines are the five biggest net buyers, dashed lines the five biggest net sellers, in {{ v.unit_word }}. The line underneath is the closing price.
-        Each line ends with the broker's code and its running total on the price axis. Click a broker in the key above the chart to show only its line; click it again to show them all.
+        Each line ends with the broker's code and its running total on the price axis. Click a broker in the key above the chart, or its code in the table, to show only its line; click it again to show them all.
         A <b>&#9679;</b> after the code and <span class="badge ready">Steady</span> in the table mark a broker that kept to one side: it was on the side of its period net on at least
         {{ v.steady_side }}% of the sessions it traded {{ v.ticker }}, and it traded on at least {{ v.steady_presence }}% of the sessions on the chart{% if not v.n_steady %} (none in this period){% endif %}.
         It describes what happened in the period, not what the price does next.</p>
       {{ chart_lwc('inventory', none, v.chart, v.chart_m, 'Line chart: running net position of the five biggest net-buying and five biggest net-selling brokers of ' ~ v.ticker ~ ', ' ~ v.first ~ ' to ' ~ v.last ~ ', with the closing price underneath. The table below lists each broker.', none, none, none, v.lwc) }}
       <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
       <script src="{{ static_url('js/chart.js') }}" defer></script>
-      <table class="cards" role="table" aria-label="Biggest net buyers and sellers of {{ v.ticker }}">
+      <table class="cards" role="table" data-inv-table aria-label="Biggest net buyers and sellers of {{ v.ticker }}">
         <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader" style="text-align:left">Broker</th><th scope="col" role="columnheader">Role</th>
           <th scope="col" role="columnheader">Origin</th><th scope="col" role="columnheader">Net over the period</th>
           <th scope="col" role="columnheader" title="Sessions on the side of the period's net, of the sessions the broker traded the stock">Days on that side</th>
           <th scope="col" role="columnheader" title="The highest running position of a net buyer, the lowest of a net seller">Furthest point</th></tr></thead>
         <tbody role="rowgroup">{% for r in v.table %}<tr role="row">
-          <td role="cell" class="key" style="text-align:left"><span aria-hidden="true" style="display:inline-block;width:22px;height:0;border-top:3px {{ 'dashed' if r.dash else 'solid' }} {{ r.color }};vertical-align:middle;margin-right:6px"></span>{{ r.code }}</td>
+          <td role="cell" class="key" style="text-align:left" data-broker="{{ r.code }}"><span aria-hidden="true" style="display:inline-block;width:22px;height:0;border-top:3px {{ 'dashed' if r.dash else 'solid' }} {{ r.color }};vertical-align:middle;margin-right:6px"></span>{{ r.code }}</td>
           <td role="cell" data-label="Role">{{ r.kind }}{% if r.steady %} <span class="badge ready" title="On its side on at least {{ v.steady_side }}% of the sessions it traded, and traded on at least {{ v.steady_presence }}% of the sessions">Steady</span>{% endif %}</td><td role="cell" data-label="Origin">{{ r.side }}</td>
           <td role="cell" data-label="Net over the period" class="{{ r.cls }}">{{ r.net }}</td>
           <td role="cell" data-label="Days on that side">{{ r.days }}</td><td role="cell" data-label="Furthest point">{{ r.extreme }}</td></tr>{% endfor %}</tbody>
