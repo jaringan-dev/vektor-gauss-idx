@@ -46,7 +46,7 @@
     </div>
 
     <aside id="sidebar" class="sidebar" aria-label="Main navigation">
-      <div class="brand"><span class="mono" aria-hidden="true">VG</span><span class="full" style="display:inline;font-size:inherit;color:inherit;font-weight:inherit">Vektor Gauss</span> <span class="full">Superadmin</span></div>
+      <div class="brand"><span class="mono" aria-hidden="true">VG</span><span class="full" style="display:inline;font-size:inherit;color:inherit;font-weight:inherit">Vektor Gauss</span> {% if public_mode is not defined or not public_mode() %}<span class="full">Superadmin</span>{% endif %}</div>
       <nav aria-label="Screens">
         {% for g in nav_groups|default([]) %}
         <div class="grp">{{ g.title }}</div>

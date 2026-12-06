@@ -438,7 +438,7 @@ def test_screener_and_ranking_lists_become_cards_with_a_label_on_every_value(cli
     panel = {"title": "Biggest foreign buying", "note": "n", "total": 5,
              "rows": [{"rank": 1, "ticker": "BBCA", "quad": "AKUMULASI", "val": "+1B", "val_c": "pos", "price": "4,840",
                        "chg": {"t": "-2.8%", "c": "neg"}, "tags": "AKUM-ASING", "tag_list": ["AKUM-ASING"]}]}
-    monkeypatch.setattr(webapp, "_ranking_view", lambda h: (date(2026, 11, 3), "5d", [panel]))
+    monkeypatch.setattr(webapp, "_ranking_view", lambda h: (date(2026, 11, 3), "5d", [panel], []))
     r = client.get("/ranking").text
     assert 'class="cards"' in r and 'class="rk">#1<' in r and 'data-label="Net flow"' in r
 

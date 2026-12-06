@@ -32,6 +32,7 @@ from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as
 from . import balance as balancemod, chartapi, inventory as inventorymod, lbreprogress, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from . import txchart as txchartmod
 from . import insider as insidermod
+from . import ranking as rankingmod
 from . import auth
 from .auth import AuthMiddleware
 from . import status as gate
@@ -779,8 +780,7 @@ def screener(q: str = "", quad: str = "", liquid: str = "0", flow: str = "", wl:
     return _render("screener.html", ctx)
 
 
-def _rank_rows(column: str, desc: bool) -> tuple:
-    sd, total, raw = engine.rank_components(column, desc=desc, limit=15)
+def _ranked(raw: list[dict]) -> list[dict]:
     rows = []
     for i, r in enumerate(raw, 1):
         close, prev = r.get("close"), r.get("prev")
@@ -796,36 +796,47 @@ def _rank_rows(column: str, desc: bool) -> tuple:
                 "tag_list": glossary.split_tags(r.get("tags")),
             }
         )
-    return sd, total, rows
+    return rows
+
+
+def _rank_rows(column: str, desc: bool) -> tuple:
+    sd, total, raw = engine.rank_components(column, desc=desc, limit=15)
+    return sd, total, _ranked(raw)
 
 
 def _ranking_view(h: str) -> tuple:
-    """Build the four ranked panels for horizon h ('1d' or '5d')."""
+    """Build the four ranked panels for horizon h ('1d' or '5d'). The two foreign-flow panels rank IDX's foreign net (nff_d0, or nff_w1 =
+    the 5 sessions BEFORE the session); the two broker panels rank the complete broker table over the SAME days (ranking.py, audit
+    6 Dec 2026: the old columns came from the top-20 net buyers only and could not see selling)."""
     h = "1d" if h == "1d" else "5d"
     fcol = "nff_d0" if h == "1d" else "nff_w1"
-    bcol = "bkr_foreign_net_d0" if h == "1d" else "bkr_foreign_net_5d"
-    # (title, column, desc, note)
-    spec = [
-        ("Biggest foreign buying", fcol, True, "net foreign flow, largest inflow (whole market)"),
-        ("Biggest foreign selling", fcol, False, "net foreign flow, largest outflow (whole market)"),
-        ("Foreign brokers buying most", bcol, True, "net buying by foreign brokers (broker-feed stocks only)"),
-        ("Retail brokers selling most", "bkr_dom_retail_net", False,
-         "net selling by domestic retail brokers (broker-feed stocks only, always 1 day)"),
-    ]
     sd = None
     panels = []
-    for title, col, desc, note in spec:
-        s, total, rows = _rank_rows(col, desc)
+    for title, desc in (("Biggest foreign buying", True), ("Biggest foreign selling", False)):
+        s, total, rows = _rank_rows(fcol, desc)
         sd = sd or s
-        panels.append({"title": title, "note": note, "total": total, "rows": rows})
-    return sd, h, panels
+        panels.append({"title": title, "note": "net foreign flow, " + ("largest inflow" if desc else "largest outflow")
+                       + " (all foreign accounts, IDX, almost the whole market)", "total": total, "rows": rows})
+    days: list = []
+    if sd is not None:
+        with connect() as conn, conn.cursor() as cur:
+            b = rankingmod.load(cur, sd, h)
+        days = b["days"]
+        span = (f"{days[0]} to {days[-1]}" if len(days) > 1 else str(days[0])) if days else "no sessions"
+        full = "only stocks with a complete table that session" if len(days) == 1 else f"only stocks with a complete table on all {len(days)} sessions"
+        for title, key, what in (("Foreign brokers buying most", "foreign", "net buying by foreign broker houses"),
+                                 ("Retail brokers selling most", "retail", "net selling by retail-app broker houses")):
+            total, raw = b[key]
+            panels.append({"title": title, "note": f"{what}, {span}, from the complete broker table (every house, buying and selling); {full}",
+                           "total": total, "rows": _ranked(raw)})
+    return sd, h, panels, days
 
 
 @app.get("/ranking", response_class=HTMLResponse)
 def ranking(h: str = "5d") -> HTMLResponse:
-    ctx: dict = {"active_page": "ranking", "error": None, "session_date": None, "h": "5d", "panels": []}
+    ctx: dict = {"active_page": "ranking", "error": None, "session_date": None, "h": "5d", "panels": [], "days": []}
     try:
-        ctx["session_date"], ctx["h"], ctx["panels"] = _ranking_view(h)
+        ctx["session_date"], ctx["h"], ctx["panels"], ctx["days"] = _ranking_view(h)
     except Exception as exc:  # noqa: BLE001 — DB down / schema not applied: show it, don't hide it
         ctx["error"] = f"{type(exc).__name__}: {exc}"
     return _render("ranking.html", ctx)
