@@ -161,6 +161,203 @@ def manual_watchlist() -> list[str]:
         return []
 
 
+SUMMARY_N = 5                   # rows in each market-summary list (the home page boxes show 5 too)
+DOMINANT_N = 10                 # rows of the one-broker-over-half list; the rest is counted and linked
+
+
+def _tk(ticker: str, site: str) -> str:
+    """The stock code in bold, a link to its page on the dashboard when `site` is set (Telegram HTML)."""
+    t = html.escape(ticker)
+    return f'<a href="{html.escape(site)}/stock/{t}"><b>{t}</b></a>' if site else f"<b>{t}</b>"
+
+
+def _px(px: dict, ticker: str) -> str:
+    """'9.850  +1,2%' from {ticker: (close, prev)} (the session's price bar); '' when the stock has no bar."""
+    close, prev = px.get(ticker, (None, None))
+    if close is None:
+        return ""
+    chg = (close / prev - 1) if prev else None
+    return f"{_price(close)}  {_pct(chg)}"
+
+
+def _share(x: float | None) -> str:
+    return f"{x * 100:.0f}%" if x is not None else "n/a"
+
+
+_SIGN_SHORT = {"bpi5": "BPI 5 sesi", "buyer": "pembeli teratas sama", "net": "broker net konsisten", "haka": "HAKA dominan",
+               "retail": "ritel lepas, institusi ambil"}
+
+
+def load_summary(sd: date) -> dict:
+    """The market-summary lists of session `sd`, read with the dashboard's own code so the message and the site show the same stocks:
+    `web.home` (BPI, Accumulation signs agree, foreign and retail flow boxes) and `web.dominant` (one broker on more than half of the
+    buying). READ-ONLY. Each source fails on its own: its error name is kept under "errors" and printed in the message."""
+    out: dict = {"errors": {}, "px": {}}
+    try:
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT ticker, close, prev FROM price_bars WHERE session_date = %s", (sd,))
+            out["px"] = {t: (_f(c), _f(p)) for t, c, p in cur.fetchall()}
+    except Exception as exc:  # noqa: BLE001 - shown in the message
+        out["errors"]["px"] = type(exc).__name__
+    try:
+        from .web import home
+
+        v = home.build_view(home.load(sd))
+        rows = v["rows"]
+        bpi = sorted((r for r in rows if r["liquid"] and r["bpi_raw"] is not None), key=lambda r: (-r["bpi_raw"], r["ticker"]))
+        out["bpi"] = [{"t": r["ticker"], "bpi": r["bpi_raw"], "live": r["bpi_live"]} for r in bpi[:SUMMARY_N]]
+        out["n_bpi"] = len(bpi)
+        out["agree"] = [{"t": r["ticker"], "agree": r["ev"]["agree"], "known": r["ev"]["known"], "keys": r["ev"]["agree_keys"],
+                         "bpi5": r["bpi5d_raw"]} for r in v["clusters"]["agree"][:SUMMARY_N]]
+        out["n_agree"] = v["clusters"]["n_agree"]
+        if v.get("foreign_error"):
+            out["errors"]["foreign"] = v["foreign_error"]
+        elif v.get("foreign"):
+            f = v["foreign"]
+            out["foreign"] = {k: [{"t": r["ticker"], "net": r["net"], "share": r["share"]} for r in f[k][:SUMMARY_N]] for k in ("buy", "sell")}
+            out["foreign"].update(n_buy=f["n_buy"], n_sell=f["n_sell"], n_sessions=f["n_sessions"])
+        if v.get("retail_error"):
+            out["errors"]["retail"] = v["retail_error"]
+        elif v.get("retail"):
+            rf = v["retail"]
+            out["retail"] = {k: [{"t": r["ticker"], "net": r["net"], "share": r["share"]} for r in rf[k][:SUMMARY_N]] for k in ("buy", "sell")}
+            out["retail"].update(n_buy=rf["n_buy"], n_sell=rf["n_sell"], n_sessions=rf["n_sessions"])
+    except Exception as exc:  # noqa: BLE001 - shown in the message; the rest of the digest still goes out
+        out["errors"]["home"] = type(exc).__name__
+    try:
+        from .web import dominant
+
+        raw = dominant.load(sd)
+        dv = dominant.build_view(raw, [], dominant.DEFAULT_MIN_VALUE)
+        out["dominant"] = {"day": raw.get("day"), "min_value": dominant.DEFAULT_MIN_VALUE, "n": len(dv["buys"]),
+                           "rows": [{"t": r["ticker"], "code": r["code"], "share": r["share_raw"], "crossing": r["crossing"]}
+                                    for r in dv["buys"][:DOMINANT_N]]}
+    except Exception as exc:  # noqa: BLE001
+        out["errors"]["dominant"] = type(exc).__name__
+    return out
+
+
+def _err(errors: dict, *keys: str) -> str | None:
+    for k in keys:
+        if k in errors:
+            return f"   <i>tidak bisa dibaca ({html.escape(errors[k])})</i>"
+    return None
+
+
+def summary_lines(d: dict, site: str = "") -> list[str]:
+    """Pure. The MARKET SUMMARY block from `load_summary`'s dict. Every stock code links to its page; each list says its window and
+    rule in one short line. Descriptive only (no advice words; nothing here has passed the forward test)."""
+    px, errors = d.get("px") or {}, d.get("errors") or {}
+    L: list[str] = ["", _hr("MARKET SUMMARY")]
+
+    def section(title: str, sub: str) -> None:
+        L.append("")
+        L.append(f"<b>{title}</b>")
+        L.append(f"<i>{sub}</i>")
+
+    def row(i: int, t: str, rest: str) -> None:
+        p = _px(px, t)
+        L.append(f"{i}. {_tk(t, site)}  {p}  ·  {rest}" if p else f"{i}. {_tk(t, site)}  ·  {rest}")
+
+    section("BPI tertinggi", "saham likuid (nilai &gt; Rp5B), BPI 3 broker teratas sesi ini")
+    e = _err(errors, "home")
+    if e:
+        L.append(e)
+    elif not d.get("bpi"):
+        L.append("   belum ada BPI untuk sesi ini")
+    for i, r in enumerate(d.get("bpi") or [], 1):
+        row(i, r["t"], f"BPI {r['bpi'] * 100:+.1f} poin".replace(".", ",") + (" (dihitung)" if r.get("live") else ""))
+
+    section("Tanda akumulasi sepakat", "3+ tanda broker searah tanpa peringatan; urut jumlah tanda, lalu BPI 5 sesi")
+    if e:
+        L.append(e)
+    elif not d.get("agree"):
+        L.append("   tidak ada saham hari ini")
+    for i, r in enumerate(d.get("agree") or [], 1):
+        b5 = f"  ·  BPI 5s {r['bpi5'] * 100:+.1f}".replace(".", ",") if r.get("bpi5") is not None else ""
+        signs = ", ".join(_SIGN_SHORT.get(k, k) for k in r.get("keys") or [])
+        row(i, r["t"], f"{r['agree']}/{r['known']} tanda{b5}" + (f"\n      <i>{signs}</i>" if signs else ""))
+
+    f = d.get("foreign")
+    nf = f["n_sessions"] if f else 5
+    for side, title in (("buy", "Asing beli bersih"), ("sell", "Asing jual bersih")):
+        section(title, f"{nf} sesi sebelum sesi terakhir, rupiah terbesar dulu")
+        e = _err(errors, "home", "foreign")
+        if e:
+            L.append(e)
+        elif not f or not f[side]:
+            L.append("   tidak ada saham yang lolos batas (5% nilai atau Rp50B)")
+        for i, r in enumerate((f or {}).get(side) or [], 1):
+            row(i, r["t"], f"{_idr(r['net'])}  ({_share(abs(r['share']))} nilai)")
+
+    rf = d.get("retail")
+    nr = rf["n_sessions"] if rf else 15
+    for side, title, sub in (("sell", "Non-retail flow", "broker ritel jual bersih, institusi dan asing di sisi lain"),
+                             ("buy", "Retail flow", "broker ritel beli bersih")):
+        section(title, f"{sub}; {nr} sesi, rupiah terbesar dulu")
+        e = _err(errors, "home", "retail")
+        if e:
+            L.append(e)
+        elif not rf or not rf[side]:
+            L.append("   tidak ada saham yang lolos batas (5% nilai atau Rp50B)")
+        for i, r in enumerate((rf or {}).get(side) or [], 1):
+            row(i, r["t"], f"ritel {_idr(r['net'])}  ({_share(abs(r['share']))} nilai)")
+
+    dm = d.get("dominant")
+    when = f"sesi {dm['day']:%d %b}" if dm and dm.get("day") else "sesi terakhir"
+    section("Satu broker &gt; 50% pembelian", f"{when}, nilai transaksi Rp1B+, tabel broker lengkap")
+    e = _err(errors, "dominant")
+    if e:
+        L.append(e)
+    elif not dm or not dm["rows"]:
+        L.append("   tidak ada saham")
+    for i, r in enumerate((dm or {}).get("rows") or [], 1):
+        cross = f"  ·  ⚠️ crossing {r['crossing']}" if r.get("crossing") else ""
+        row(i, r["t"], f"{html.escape(r['code'])} {_share(r['share'])} dari pembelian{cross}")
+    if dm and dm["n"] > len(dm["rows"]):
+        more = f"+{dm['n'] - len(dm['rows'])} saham lain"
+        L.append(f'   <a href="{html.escape(site)}/dominant-broker">{more}</a>' if site else f"   {more}")
+    if "px" in errors:
+        L.append(f"<i>harga sesi tidak bisa dibaca ({html.escape(errors['px'])})</i>")
+    return L
+
+
+def watch_lines(t: str, *, close, prev, quad, cons, nff0, nff1, bkr_net, cr3, tags: set[str], prim: str | None,
+                held: bool, changed: bool, site: str = "") -> list[str]:
+    """Pure. One watchlist stock in two lines (a third only when the flow tags have a reading)."""
+    chg = (close / prev - 1) if (close and prev) else None
+    head = f"{_QUAD_EMOJI.get(quad or '', '▪️')} {_tk(t, site)}  {_price(close)}  <b>{_pct(chg)}</b>"
+    if quad:
+        head += f"  ·  {quad}"
+    if cons is not None:
+        head += f"  ·  asing {cons}/10"
+    if held:
+        head += "  📌"
+    if changed:
+        head += "  ⚡"
+    sub = f"   asing hari ini {_idr(nff0)}  ·  1 mgg {_idr(nff1)}"
+    if bkr_net is not None:
+        sub += f"  ·  broker asing {_idr(bkr_net)}"
+        if cr3 is not None:
+            sub += f"  ·  CR3 {cr3 * 100:.0f}%"
+    if tags:
+        sub += f"  ·  {len(tags)} tag"
+    out = [head, sub]
+    rd = _reading(prim, tags)
+    if rd:
+        out.append("   " + rd)
+    return out
+
+
+def daily_buttons(site: str) -> list[list[tuple[str, str]]] | None:
+    """URL buttons under the EOD message: the full lists behind each summary section. None without a site address."""
+    if not site:
+        return None
+    return [[("Dashboard", f"{site}/"), ("Ranking", f"{site}/ranking")],
+            [("Retail flow", f"{site}/retail-flow"), ("Broker > 50%", f"{site}/dominant-broker")],
+            [("Watchlist", f"{site}/market"), ("Screener", f"{site}/screener")]]
+
+
 def build_daily(session_date: date | None = None) -> str:
     wl = manual_watchlist()
     with connect() as conn, conn.cursor() as cur:
@@ -192,7 +389,10 @@ def build_daily(session_date: date | None = None) -> str:
                 "Jangan analisa data lama."
             )
 
-        # -- watchlist --------------------------------------------------
+        # -- market summary (the same lists as the dashboard's home page and /dominant-broker) ----------
+        L.extend(summary_lines(load_summary(sd), CONFIG.site_url))
+
+        # -- watchlist: two lines a stock; the full tag list is on the stock page -----------------
         tags_today = _tags_by_ticker(cur, sd, wl)
         prev = _prev_trading_day(cur, sd)
         tags_prev = _tags_by_ticker(cur, prev, wl) if prev else {}
@@ -201,9 +401,9 @@ def build_daily(session_date: date | None = None) -> str:
         if wl:
             cur.execute(
                 """
-                SELECT pb.ticker, pb.close, pb.prev, sc.atr14, sc.nff_d0, sc.nff_w1,
-                       sc.foreign_consistency_10d, sc.quadrant, sc.ksei_foreign_trend_3m,
-                       sc.avg_ticket_z, sc.data_flags, sc.bkr_foreign_net_d0, sc.bkr_cr3, pb.volume
+                SELECT pb.ticker, pb.close, pb.prev, sc.nff_d0, sc.nff_w1,
+                       sc.foreign_consistency_10d, sc.quadrant,
+                       sc.bkr_foreign_net_d0, sc.bkr_cr3, pb.volume
                 FROM price_bars pb
                 LEFT JOIN signal_components sc
                        ON sc.session_date = pb.session_date AND sc.ticker = pb.ticker
@@ -216,127 +416,23 @@ def build_daily(session_date: date | None = None) -> str:
             L.append("")
             L.append(_hr("WATCHLIST"))
             for t in wl:
-                L.append("")
                 r = byt.get(t)
                 note = _halt_note(t, halts.get(t), r[-1] if r is not None else None)
                 if note:
                     L.append(note)
                     continue
                 if r is None:
-                    L.append(f"▪️ <b>{t}</b>  — tidak diperdagangkan")
+                    L.append(f"▪️ {_tk(t, CONFIG.site_url)}  — tidak diperdagangkan")
                     continue
-                _, close, prv, atr, nff0, nff1, cons, quad, kf, atz, flags, bkr_net, bkr_cr3, _vol = r
-                chg1 = (float(close) / float(prv) - 1) if (close and prv) else None
+                _, close, prv, nff0, nff1, cons, quad, bkr_net, bkr_cr3, _vol = r
                 tset = tags_today.get(t, set())
                 prim = _primary(tset)
                 changed = bool(prev) and _primary(tags_prev.get(t, set())) != prim
-                ann = sorted(x for x in tset if x not in _FLOW_TAGS)
+                L.extend(watch_lines(t, close=_f(close), prev=_f(prv), quad=quad, cons=cons, nff0=_f(nff0), nff1=_f(nff1),
+                                     bkr_net=_f(bkr_net), cr3=_f(bkr_cr3), tags=tset, prim=prim,
+                                     held=t in held, changed=changed, site=CONFIG.site_url))
 
-                head = (
-                    f"{_QUAD_EMOJI.get(quad or '', '▪️')} <b>{t}</b>"
-                    f"   {_price(close)}   <b>{_pct(chg1)}</b>"
-                )
-                if t in held:
-                    head += "   📌"
-                if changed:
-                    head += "   ⚡"
-                L.append(head)
-
-                ctx: list[str] = []
-                if quad:
-                    ctx.append(quad)
-                if cons is not None:
-                    ctx.append(f"asing {cons}/10")
-                ctx.append(f"KSEI %asing {_TREND.get(kf, '?')}")
-                if atz is not None and abs(float(atz)) >= 1.0:
-                    ctx.append(f"tiket z{float(atz):+.1f}".replace(".", ","))
-                if prim in ("AKUM-ASING", "DISTRIBUSI-ASING"):
-                    ctx.append(f"<b>{prim}</b>")
-                L.append("   " + "  ·  ".join(ctx))
-
-                L.append(
-                    f"   Asing bersih — hari ini {_idr(_f(nff0))}"
-                    f"   ·   1 minggu terakhir {_idr(_f(nff1))}"
-                )
-
-                # Broker-house foreign net + concentration (vektorgauss feed) — a
-                # different lens than the domicile-based "Asing bersih" above.
-                bn = _f(bkr_net)
-                if bn is not None:
-                    bline = f"   Broker asing net {_idr(bn)}"
-                    cr = _f(bkr_cr3)
-                    if cr is not None:
-                        bline += f"  ·  CR3 {cr * 100:.0f}%"
-                    L.append(bline)
-
-                marks = [_annot(a) for a in ann]
-                for fl in flags or []:
-                    if fl not in ann and fl != "CROSSING-TINGGI":
-                        marks.append("⚠️ " + fl)
-                if marks:
-                    L.append("   " + "  ·  ".join(marks))
-
-                rd = _reading(prim, tset)
-                if rd:
-                    L.append("   " + rd)
-
-        # -- radar ----------------------------------------------------
-        radar_tags = list(CONFIG.radar_tags)
-        if radar_tags:
-            cur.execute(
-                """
-                SELECT sl.ticker,
-                       string_agg(DISTINCT sl.tag, ', ' ORDER BY sl.tag) AS tags,
-                       sc.nff_w1, sc.atr14, pb.close, pb.prev,
-                       sc.bkr_foreign_net_d0, sc.bkr_cr3
-                FROM signal_log sl
-                JOIN signal_components sc
-                  ON sc.session_date = sl.session_date AND sc.ticker = sl.ticker
-                JOIN price_bars pb
-                  ON pb.session_date = sl.session_date AND pb.ticker = sl.ticker
-                WHERE sl.session_date = %s AND sl.tag = ANY(%s)
-                  AND NOT (sl.ticker = ANY(%s))
-                GROUP BY sl.ticker, sc.nff_w1, sc.atr14, pb.close, pb.prev,
-                         sc.bkr_foreign_net_d0, sc.bkr_cr3
-                ORDER BY sc.nff_w1 DESC NULLS LAST
-                LIMIT 12
-                """,
-                (sd, radar_tags, wl or [""]),
-            )
-            radar = cur.fetchall()
-            if radar:
-                L.append("")
-                L.append(_hr("RADAR"))
-                L.append("<i>" + " / ".join(radar_tags) + "  ·  di luar watchlist</i>")
-                for t, tags, nff1, _atr, close, prv, bkr_net, bkr_cr3 in radar:
-                    cf = _f(close)
-                    chg1 = (cf / float(prv) - 1) if (cf and prv) else None
-                    L.append("")
-                    L.append(f"<b>{t}</b>   {_price(close)}   <b>{_pct(chg1)}</b>")
-                    sub = f"   Asing bersih 1 minggu terakhir {_idr(_f(nff1))}   ·   {tags}"
-                    # Broker-house foreign net + concentration (vektorgauss, Tier 3) —
-                    # the measure that fires BROKER-ASING-AKUM; distinct from nff.
-                    bn = _f(bkr_net)
-                    if bn is not None:
-                        line = f"\n   Broker asing net {_idr(bn)}"
-                        cr = _f(bkr_cr3)
-                        if cr is not None:
-                            line += f"  ·  CR3 {cr * 100:.0f}%"
-                        sub += line
-                    L.append(sub)
-
-        # -- totals ---------------------------------------------------
-        cur.execute(
-            "SELECT tag, count(*) FROM signal_log WHERE session_date = %s GROUP BY tag",
-            (sd,),
-        )
-        counts = sorted(cur.fetchall(), key=lambda r: (-r[1], r[0]))
-        if counts:
-            w = max(len(tag) for tag, _ in counts)
-            body = "\n".join(f"{tag.ljust(w)}  {n:>3}" for tag, n in counts)
-            L.append("")
-            L.append(_hr("SINYAL HARI INI"))
-            L.append(f"<pre>{html.escape(body, quote=False)}</pre>")
+        # The per-tag count table (SINYAL HARI INI) was taken off on 6 Dec 2026 (owner's request); the counts are on the dashboard.
 
     L.append("")
     legend = "⚡ tag utama berubah dari sesi lalu"
@@ -346,7 +442,7 @@ def build_daily(session_date: date | None = None) -> str:
 
     foot = (
         "<i>Analisis data publik IDX/KSEI untuk pemakaian pribadi. "
-        "Sinyal masih tahap uji (bobot 0)."
+        "Sinyal masih tahap uji (bobot 0). Market summary deskriptif: belum ada daftar yang lulus uji forward."
     )
     foot += "</i>"
     L.append(foot)
@@ -407,11 +503,11 @@ def build_weekly_eval() -> str:
 
     paper_rows = paper.report()
     if any(r["n_open"] + r["n_win"] + r["n_loss"] + r["n_timeout"] for r in paper_rows):
-        parts.append("\n<b>PAPER TRADING</b> (simulasi mekanis berbasis ATR, bukan sinyal aksi)")
+        parts.append("\n<b>PAPER TRADING</b> (simulasi mekanis berbasis ATR, bukan saran)")
         parts.append(f"<pre>{_paper_table(paper_rows)}</pre>")
         parts.append(
             "<i>winrate = win/(win+loss), timeout tak dihitung. avgR = realized "
-            f"R-multiple. Hold maks {paper.MAX_HOLD_DAYS} hari bursa. Probation — "
+            f"R-multiple. Posisi simulasi ditutup paling lama {paper.MAX_HOLD_DAYS} hari bursa. Probation — "
             "informasional, bukan gate forward-test itu sendiri.</i>"
         )
 

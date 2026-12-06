@@ -120,6 +120,9 @@ class Settings(BaseSettings):
     # --- Telegram -----------------------------------------------------------------------
     telegram_bot_token: str = Field("", repr=False)
     telegram_chat_id: str = ""
+    # Public address of the dashboard. The EOD digest links every stock code to <site_url>/stock/<code> and puts buttons to the full
+    # pages under the message. Blank = plain text, no links and no buttons.
+    site_url: str = "https://vektorgauss.biz.id"
 
     # --- universe -----------------------------------------------------------------------
     watchlist: _Csv = ()
@@ -187,6 +190,11 @@ class Settings(BaseSettings):
         if not sep or scheme.lower() not in ("socks5", "socks5h", "http", "https"):
             raise ValueError("must be blank or a socks5h:// / socks5:// / http(s):// proxy URL")
         return v
+
+    @field_validator("site_url")
+    @classmethod
+    def _check_site_url(cls, v: str) -> str:
+        return _http_url(v, field="site_url", allow_blank=True)
 
     @field_validator("feed_base_url", "healthcheck_url")
     @classmethod

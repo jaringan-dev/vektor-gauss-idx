@@ -83,7 +83,10 @@ class TelegramSender:
     def configured(self) -> bool:
         return bool(self.token and self.chat_id)
 
-    def send(self, text: str, parse_mode: str | None = "HTML", silent: bool = False) -> int:
+    def send(self, text: str, parse_mode: str | None = "HTML", silent: bool = False,
+             buttons: list[list[tuple[str, str]]] | None = None) -> int:
+        """Send `text` (cut into pieces when long). `buttons`: rows of (label, https URL), drawn as URL buttons under the LAST piece,
+        so they sit at the end of the message; opening one needs no bot process (Telegram opens the link itself)."""
         if not self.configured:
             raise RuntimeError(
                 "VG_TELEGRAM_BOT_TOKEN / VG_TELEGRAM_CHAT_ID not set — use --dry-run to preview"
@@ -93,11 +96,13 @@ class TelegramSender:
         chunks = _balance(_split(text)) if html_mode else _split(text)
         mode = parse_mode if parse_mode and parse_mode.lower() != "plain" else None     # "plain" = no parse mode (not a Telegram value)
         with httpx.Client(timeout=CONFIG.http_timeout) as client:
-            for chunk in chunks:
+            for i, chunk in enumerate(chunks):
                 try:
                     body = {"chat_id": self.chat_id, "text": chunk, "disable_web_page_preview": True, "disable_notification": silent}
                     if mode:
                         body["parse_mode"] = mode
+                    if buttons and i == len(chunks) - 1:
+                        body["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u} for t, u in row] for row in buttons]}
                     resp = client.post(url, json=body)
                     resp.raise_for_status()
                 except httpx.HTTPStatusError as exc:

@@ -1031,7 +1031,7 @@ def main(argv: list[str] | None = None) -> int:
             print("VG_TELEGRAM_BOT_TOKEN / VG_TELEGRAM_CHAT_ID not set. Preview:\n")
             print(text)
             return 1
-        n = sender.send(text)
+        n = sender.send(text, buttons=None if args.weekly else digest.daily_buttons(CONFIG.site_url))
         print(f"sent ({n} message{'s' if n > 1 else ''})")
         return 0
 

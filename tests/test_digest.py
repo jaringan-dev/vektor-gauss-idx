@@ -82,7 +82,12 @@ def test_reading_describes_the_flow_and_stays_quiet_otherwise():
 
 
 # Words that turn a description into an instruction or a trade plan (audit BL-03).
-_ADVICE = re.compile(r"(BUY|SELL|ADD|REDUCE|AVOID|HOLD|WATCH|SL|AKSI)|stop-?loss|target|lots?|trailing", re.IGNORECASE)
+# 6 Dec 2026: this line held raw backspace characters (0x08) where `\b` was meant, so it never matched anything and the scan below
+# could not fail. Word boundaries keep "WATCHLIST" / "Watchlist" (a section name) and "sell" inside a word out of it.
+_ADVICE = re.compile(r"\b(BUY|SELL|ADD|REDUCE|AVOID|HOLD|WATCH|SL|AKSI)\b|stop-?loss|\btarget\b|\blots?\b|trailing", re.IGNORECASE)
+# Dictionary keys of the dashboard's flow boxes (web.foreignflow / web.retailflow: "buy" / "sell" sides). The digest reads them, never prints
+# them: the printed labels are "Asing beli bersih" / "Asing jual bersih" (test_digest_summary checks the rendered text).
+_DATA_KEYS = {"buy", "sell"}
 
 
 def test_no_reading_contains_advice_words():
@@ -101,7 +106,8 @@ def test_digest_module_has_no_trade_call_machinery_and_no_advice_strings():
                   if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body
                   and isinstance(n.body[0], ast.Expr) and isinstance(getattr(n.body[0], "value", None), ast.Constant)}
     bad = [n.value for n in ast.walk(tree)
-           if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings and _ADVICE.search(n.value)]
+           if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings and n.value not in _DATA_KEYS
+           and _ADVICE.search(n.value)]
     assert bad == [], bad
 
 
