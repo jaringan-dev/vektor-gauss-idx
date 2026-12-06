@@ -42,12 +42,12 @@
       {% if v.n_gap %}<p class="note"><b>{{ v.n_gap }} of the {{ v.n_period }} sessions {{ v.ticker }} traded in this period are not on the chart</b>: their broker table is missing or incomplete (broker data is collected for the liquid part of the market, and a table is kept only when bought and sold agree within 1%), so the running positions skip those days and do not count them.</p>{% endif %}
       {% if v.partial %}<p class="note"><b>Fewer sessions than the period name suggests:</b> {{ v.range }} means up to {{ v.requested }} sessions, but only {{ v.n_days }} have a complete broker table for {{ v.ticker }}
         ({{ v.first }} to {{ v.last }}), because the complete table only exists from the day its collection began. The chart and the totals cover just those sessions.</p>{% endif %}
-      <p class="note">Solid lines are the five biggest net buyers, dashed lines the five biggest net sellers, in {{ v.unit_word }}. The line underneath is the closing price.
+      <p class="note">Solid lines are the five biggest net buyers, dashed lines the five biggest net sellers, in {{ v.unit_word }}. Underneath are the daily price candles: hollow when the stock closed above its open, solid when below; a session without an open price has no candle.
         Each line ends with the broker's code and its running total on the price axis. Click a broker in the key above the chart, or its code in the table, to show only its line; click it again to show them all.
         A <b>&#9679;</b> after the code and <span class="badge ready">Steady</span> in the table mark a broker that kept to one side: it was on the side of its period net on at least
         {{ v.steady_side }}% of the sessions it traded {{ v.ticker }}, and it traded on at least {{ v.steady_presence }}% of the sessions on the chart{% if not v.n_steady %} (none in this period){% endif %}.
         It describes what happened in the period, not what the price does next.</p>
-      {{ chart_lwc('inventory', none, v.chart, v.chart_m, 'Line chart: running net position of the five biggest net-buying and five biggest net-selling brokers of ' ~ v.ticker ~ ', ' ~ v.first ~ ' to ' ~ v.last ~ ', with the closing price underneath. The table below lists each broker.', none, none, none, v.lwc) }}
+      {{ chart_lwc('inventory', none, v.chart, v.chart_m, 'Line chart: running net position of the five biggest net-buying and five biggest net-selling brokers of ' ~ v.ticker ~ ', ' ~ v.first ~ ' to ' ~ v.last ~ ', with the daily price candles underneath. The table below lists each broker.', none, none, none, v.lwc) }}
       <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
       <script src="{{ static_url('js/chart.js') }}" defer></script>
       <table class="cards" role="table" data-inv-table aria-label="Biggest net buyers and sellers of {{ v.ticker }}">

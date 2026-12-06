@@ -48,6 +48,7 @@ def _stock_answers():
     return [("WITH first AS", [(d,) for d in reversed(D)]),                      # traded sessions, newest first
             ("GROUP BY session_date ORDER BY session_date", [(d, True) for d in STORED]),
             ("SELECT session_date, broker_code", [(d, "AK", "F", 1e9, 5e8, 1, 1) for d in STORED]),
+            ("SELECT session_date, open, high, low, close", [(d, None if d == D[1] else 990, 1010, 980, 1000) for d in D]),   # 25 Nov: no open
             ("SELECT session_date, close", [(d, 1000) for d in D])]
 
 
@@ -65,8 +66,11 @@ def test_inventory_counts_the_traded_sessions_it_cannot_draw(monkeypatch):
     monkeypatch.setattr(db, "connect", lambda: _Cur(_stock_answers()))
     raw = inventory.load("BBCA", "1M")
     assert raw["days"] == STORED and raw["n_period"] == 5 and raw["n_all"] == 4
+    assert raw["bars"][D[0]] == (990.0, 1010.0, 980.0, 1000.0) and raw["closes"][D[0]] == 1000.0
     v = inventory.build_view(raw, "BBCA", "1M", "value", "all")
     assert v["n_gap"] == 1 and v["n_period"] == 5
+    # the price under the lines is a candle per day; the day without an open has none (never an open made up)
+    assert [inventory.candle(raw["bars"][d]) for d in (D[0], D[1])] == [{"open": 990.0, "high": 1010.0, "low": 980.0, "close": 1000.0}, None]
 
 
 def test_a_stock_collected_only_on_some_days_is_not_emptied_by_the_coverage_rule(monkeypatch):

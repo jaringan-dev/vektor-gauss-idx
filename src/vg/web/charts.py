@@ -719,13 +719,14 @@ def _fmt_inv(v: float, unit: str) -> str:
 
 
 def inventory_chart(days: list[date], lines: list[dict], closes: list[float | None], *, unit: str = "value", width: int = W,
-                    uid: str = "inv", tips: bool = True) -> str | None:
+                    uid: str = "inv", tips: bool = True, ohlc: list[dict | None] | None = None) -> str | None:
     """lines: [{code, kind ('buy' | 'sell'), color, vals}], `vals` the running net (rupiah or lots) per day, starting from 0 at the first day.
-    Net-buy lines are solid, net-sell lines dashed (direction is never colour-only). The price (close) sits in its own panel underneath on
-    its own scale. None with fewer than 5 days or nothing to draw."""
+    Net-buy lines are solid, net-sell lines dashed (direction is never colour-only). The price sits in its own panel underneath on its own
+    scale: daily candles from `ohlc` ([{open, high, low, close} | None] per day; hollow = closed above the open, solid = below, a None day has
+    no candle), or the close line when fewer than 2 days have a candle. None with fewer than 5 days or nothing to draw."""
     if len(days) < 5 or not lines:
         return None
-    xs, _step = _x_positions(len(days), width)
+    xs, step = _x_positions(len(days), width)
     top, mid_bottom = PAD_T, 250
     p_top, p_bottom = 276, 336
     lo = min([0.0] + [v for ln in lines for v in ln["vals"]])
@@ -750,7 +751,24 @@ def inventory_chart(days: list[date], lines: list[dict], closes: list[float | No
     for ey, code, col in ends:
         body.append(f'<text x="{xs[-1] + 5:.1f}" y="{ey + 4:.1f}" fill="{col}" font-weight="700">{escape(code)}</text>')
     prices = [c for c in closes if c is not None]
-    if len(prices) >= 2:
+    bars = [(d, x, b) for d, x, b in zip(days, xs, ohlc or []) if b]
+    if len(bars) >= 2:                                            # daily candles: hollow = closed above the open, solid = below (not colour alone)
+        lo_p, hi_p = min(b["low"] for *_k, b in bars), max(b["high"] for *_k, b in bars)
+        yp = _scale(lo_p, hi_p, p_top, p_bottom)
+        cw = max(1.5, min(9.0, step * 0.62))
+        for d, x, b in bars:
+            up = b["close"] >= b["open"]
+            col = "var(--pos)" if up else "var(--neg)"
+            top_b, bot_b = yp(max(b["open"], b["close"])), yp(min(b["open"], b["close"]))
+            tip = (f'<title>{d.isoformat()}  O {_fmt_price(b["open"])}  H {_fmt_price(b["high"])}  L {_fmt_price(b["low"])}  '
+                   f'C {_fmt_price(b["close"])}</title>') if tips else ""
+            body.append(f'<g class="inv-candle">{tip}<line x1="{x:.1f}" x2="{x:.1f}" y1="{yp(b["high"]):.1f}" y2="{yp(b["low"]):.1f}" stroke="{col}"/>'
+                        f'<rect x="{x - cw / 2:.1f}" y="{top_b:.1f}" width="{cw:.1f}" height="{max(1.0, bot_b - top_b):.1f}" '
+                        f'fill="{"none" if up else col}" stroke="{col}"/></g>')
+        body.append(f'<text x="{PAD_L + 2}" y="{p_top + 9}" fill="var(--muted)">{_fmt_price(hi_p)}</text>'
+                    f'<text x="{PAD_L + 2}" y="{p_bottom - 2}" fill="var(--muted)">{_fmt_price(lo_p)}</text>'
+                    f'<text x="{width - PAD_R + 4}" y="{p_top + 9}" fill="var(--muted)">price</text>')
+    elif len(prices) >= 2:
         yp = _scale(min(prices), max(prices), p_top, p_bottom)
         seg = " ".join(f"{x:.1f},{yp(c):.1f}" for x, c in zip(xs, closes) if c is not None)
         body.append(f'<polyline points="{seg}" fill="none" stroke="var(--fg)" stroke-width="1.5" opacity=".85">'
@@ -763,7 +781,8 @@ def inventory_chart(days: list[date], lines: list[dict], closes: list[float | No
     buyers = ", ".join(f'{ln["code"]} {_fmt_inv(ln["vals"][-1], unit)}' for ln in lines if ln["kind"] == "buy")
     sellers = ", ".join(f'{ln["code"]} {_fmt_inv(ln["vals"][-1], unit)}' for ln in lines if ln["kind"] == "sell")
     desc = (f"Running net position in {unit_word} of the biggest net-buying brokers (solid lines) and net-selling brokers (dashed lines) over "
-            f"{len(days)} sessions, {days[0].isoformat()} to {days[-1].isoformat()}" + (", with the closing price underneath. " if len(prices) >= 2 else ". ") +
+            f"{len(days)} sessions, {days[0].isoformat()} to {days[-1].isoformat()}" +
+            (", with the daily price candles underneath. " if len(bars) >= 2 else ", with the closing price underneath. " if len(prices) >= 2 else ". ") +
             f"Net buyers: {buyers or 'none'}. Net sellers: {sellers or 'none'}. The table below the chart lists the same figures.")
     return _svg(uid, p_bottom + PAD_B, "Broker inventory", desc, "".join(body), width)
 

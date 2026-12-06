@@ -1,5 +1,7 @@
 """Broker inventory (`/inventory`): for one stock, the running net position of the five biggest net-buying and five biggest net-selling brokers
-over a chosen period (2 weeks ... 1 year), counted from zero on the first day, with the closing price underneath.
+over a chosen period (2 weeks ... 1 year), counted from zero on the first day, with the daily price candles underneath (6 Dec 2026; before: a close
+line). A session without an open price gets no candle: an open is never made up (same rule as chartapi). Prices are as stored, not split-adjusted, like
+the broker lots above them.
 
 A broker's "inventory" here is the sum of its daily net (bought minus sold) in the period - what it accumulated or gave up while we watched,
 not its absolute holding (no data source reports that). It is summed from the complete broker table (`broker_flows_full`), so it needs broker data
@@ -65,7 +67,7 @@ def _f(v) -> float:
 
 
 def load(ticker: str, rng: str) -> dict:
-    """The stock's broker rows for the complete days of the range, the close of each of those sessions, and the period's traded sessions.
+    """The stock's broker rows for the complete days of the range, the open/high/low/close of each of those sessions, and the period's traded sessions.
 
     The period is the stock's traded sessions (txchart.PERIOD_SQL, audit 6 Dec 2026), so a session without a complete broker table is
     counted (`n_gap`) and named on the page instead of silently dropping off. The COVERAGE_MIN rule still compares complete days with
@@ -93,13 +95,27 @@ def load(ticker: str, rng: str) -> dict:
             days = []                                                 # a few quiet days must not stand for the period: show nothing
         rows: list[tuple] = []
         closes: dict = {}
+        bars: dict = {}
         if days:
             cur.execute("SELECT session_date, broker_code, side_flag, buy_val, sell_val, buy_vol, sell_vol FROM broker_flows_full "
                         "WHERE ticker = %s AND session_date = ANY(%s)", (ticker, days))
             rows = cur.fetchall()
-            cur.execute("SELECT session_date, close FROM price_bars WHERE ticker = %s AND session_date = ANY(%s)", (ticker, days))
-            closes = {d: (None if c is None else float(c)) for d, c in cur.fetchall()}
-    return {"days": days, "rows": rows, "closes": closes, "n_all": n_stored, "n_period": len(period)}
+            cur.execute("SELECT session_date, open, high, low, close FROM price_bars WHERE ticker = %s AND session_date = ANY(%s)", (ticker, days))
+            for d, o, h, lo, c in cur.fetchall():
+                closes[d] = None if c is None else float(c)
+                bars[d] = tuple(None if v is None else float(v) for v in (o, h, lo, c))
+    return {"days": days, "rows": rows, "closes": closes, "bars": bars, "n_all": n_stored, "n_period": len(period)}
+
+
+def candle(bar: tuple | None) -> dict | None:
+    """(open, high, low, close) -> the candle the charts draw, or None when the session has no open, high, low or close
+    (never an open borrowed from the close)."""
+    if not bar:
+        return None
+    o, h, lo, c = bar
+    if not o or not h or not lo or not c:
+        return None
+    return {"open": o, "high": max(h, o, c), "low": min(lo, o, c), "close": c}
 
 
 def running(days: list[date], rows: list[tuple], *, unit: str, investor: str) -> dict[str, dict]:
@@ -167,8 +183,9 @@ def build_view(raw: dict, ticker: str, rng: str, unit: str, investor: str) -> di
         sr = series[ln["code"]]
         ln["steady"] = steady(sr["days_up"] if ln["kind"] == "buy" else sr["days_down"], sr["days"], len(days))
     closes = [raw.get("closes", {}).get(d) for d in days]
-    chart = charts.inventory_chart(days, lines, closes, unit=unit, uid="inv")
-    chart_m = charts.inventory_chart(days, lines, closes, unit=unit, width=charts.W_MOBILE, uid="inv-m", tips=False)
+    ohlc = [candle(raw.get("bars", {}).get(d)) for d in days]
+    chart = charts.inventory_chart(days, lines, closes, unit=unit, uid="inv", ohlc=ohlc)
+    chart_m = charts.inventory_chart(days, lines, closes, unit=unit, width=charts.W_MOBILE, uid="inv-m", tips=False, ohlc=ohlc)
     flag = {"F": "Foreign", "D": "Domestic"}
     table = []
     for ln in lines:
@@ -182,7 +199,7 @@ def build_view(raw: dict, ticker: str, rng: str, unit: str, investor: str) -> di
                       "days": f"{on_side}/{sr['days']}" if sr["days"] else "n/a",
                       # the furthest the running position got on that side (a seller that first bought shows how much it gave back)
                       "extreme": _money(sr["peak"] if buy else sr["trough"], unit)})
-    lwc = {"unit": unit, "days": [d.isoformat() for d in days], "closes": closes,
+    lwc = {"unit": unit, "days": [d.isoformat() for d in days], "closes": closes, "ohlc": ohlc,
            "lines": [{"code": ln["code"], "kind": ln["kind"], "color": ln["color"], "dash": ln["kind"] == "sell", "steady": ln["steady"],
                       "vals": ln["vals"]} for ln in lines]} if chart else None
     return {

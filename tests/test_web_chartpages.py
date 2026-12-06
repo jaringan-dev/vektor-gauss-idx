@@ -104,7 +104,8 @@ def test_index_page_embeds_the_history_and_marks_what_the_browser_will_update(id
 def _inv_raw(n=24):
     days = [date(2026, 10, 13) + timedelta(days=i) for i in range(n)]
     rows = [(d, "AK", "F", 100 + i, 50, 1000, 500) for i, d in enumerate(days)] + [(d, "YP", "D", 10, 80, 100, 800) for d in days]
-    return {"days": days, "rows": rows, "closes": {d: 6000.0 + i for i, d in enumerate(days)}, "n_all": n}
+    bars = {d: (None if i == 3 else 5990.0 + i, 6010.0 + i, 5980.0 + i, 6000.0 + i) for i, d in enumerate(days)}   # day 4: no open price
+    return {"days": days, "rows": rows, "closes": {d: 6000.0 + i for i, d in enumerate(days)}, "bars": bars, "n_all": n}
 
 
 def test_inventory_view_hands_over_the_lines_the_svg_draws_with_their_colours_and_the_closes():
@@ -115,6 +116,8 @@ def test_inventory_view_hands_over_the_lines_the_svg_draws_with_their_colours_an
     assert by["AK"]["kind"] == "buy" and by["AK"]["dash"] is False and by["YP"]["kind"] == "sell" and by["YP"]["dash"] is True
     assert len(by["AK"]["vals"]) == 24 and by["AK"]["color"] != by["YP"]["color"]
     assert [r["code"] for r in v["table"]] == [ln["code"] for ln in lw["lines"]]                    # the table beneath lists the same brokers, same order
+    assert len(lw["ohlc"]) == 24 and lw["ohlc"][0] == {"open": 5990.0, "high": 6010.0, "low": 5980.0, "close": 6000.0}
+    assert lw["ohlc"][3] is None                                                                    # no open: no candle, never one made up
     assert inventory.build_view({"days": [], "rows": [], "closes": {}, "n_all": 0}, "BBCA", "3M", "value", "all")["lwc"] is None
 
 
@@ -180,10 +183,10 @@ global.MutationObserver = function () { this.observe = () => {}; };
 global.document = { readyState: "complete", documentElement: {}, createElement: el,
                     querySelectorAll: (sel) => (sel === "[data-lwc]" ? [host] : []) };
 global.LightweightCharts = {
-  LineSeries: "Line", LineStyle: { Solid: 0, Dashed: 2 }, CrosshairMode: { Normal: 0 },
+  LineSeries: "Line", CandlestickSeries: "Candlestick", LineStyle: { Solid: 0, Dashed: 2 }, CrosshairMode: { Normal: 0 },
   createChart: () => ({
     addSeries: (type, opts, paneIndex) => { const a = { type, opts, pane: paneIndex, visible: true }; added.push(a);
-                                            return { setData() {}, applyOptions(o) { if ("visible" in o) a.visible = o.visible; } }; },
+                                            return { setData(rows) { a.data = rows; }, applyOptions(o) { if ("visible" in o) a.visible = o.visible; } }; },
     panes: () => [pane, pane], subscribeCrosshairMove() {}, timeScale: () => ({ fitContent() {} }), remove() {} }),
 };
 eval(fs.readFileSync(process.argv[1], "utf8"));
@@ -199,7 +202,7 @@ setTimeout(() => {
     states.push({ visible: visible(), pressed: keys().map((x) => x.attrs["aria-pressed"]), off: keys().map((x) => x.classes.has("off")),
                   rows: rows().map((x) => x.attrs["aria-pressed"]) });
   }
-  process.stdout.write(JSON.stringify({ states, series: added.map((a) => ({ pane: a.pane, title: a.opts.title, last: a.opts.lastValueVisible,
+  process.stdout.write(JSON.stringify({ states, series: added.map((a) => ({ pane: a.pane, type: a.type, data: a.pane === 1 ? a.data : null, title: a.opts.title, last: a.opts.lastValueVisible,
     value: a.opts.priceFormat && a.opts.priceFormat.formatter ? a.opts.priceFormat.formatter(-1500) : null })) }));
 }, 0);
 """
@@ -224,8 +227,44 @@ def test_inventory_chart_labels_each_broker_line_with_its_code_and_amount(unit, 
     assert [ln["code"] for ln in lw["lines"]] == ["AK", "YP"] and all(ln["steady"] for ln in lw["lines"])   # both kept to their side every session
     assert [s["title"] for s in brokers] == ["AK \u25cf", "YP \u25cf"]
     assert all(s["last"] is True for s in brokers) and {s["value"] for s in brokers} == {amount}
-    close = [s for s in series if s["pane"] == 1]
-    assert len(close) == 1 and close[0]["last"] is False
+    price = [s for s in series if s["pane"] == 1]
+    assert len(price) == 1 and price[0]["last"] is False
+
+
+def test_inventory_price_under_the_lines_is_daily_candles():
+    """The price pane was a close line; it is now one candlestick series with each day's open/high/low/close, and a day without an open
+    stays on the axis with no candle (6 Dec 2026)."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    lw = inventory.build_view(_inv_raw(), "BBCA", "3M", "value", "all")["lwc"]
+    out = subprocess.run([node, "-e", _NODE_HARNESS, str(STATIC / "js" / "chart.js"), json.dumps(lw)],
+                         capture_output=True, text=True, timeout=30, check=True).stdout
+    price = [s for s in json.loads(out)["series"] if s["pane"] == 1]
+    assert [s["type"] for s in price] == ["Candlestick"]
+    data = price[0]["data"]
+    assert len(data) == 24 and data[0] == {"time": lw["days"][0], "open": 5990.0, "high": 6010.0, "low": 5980.0, "close": 6000.0}
+    assert data[3] == {"time": lw["days"][3]}
+
+
+def test_inventory_falls_back_to_the_close_line_without_any_open_price():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    raw = _inv_raw()
+    raw["bars"] = {d: (None, None, None, c) for d, c in raw["closes"].items()}
+    lw = inventory.build_view(raw, "BBCA", "3M", "value", "all")["lwc"]
+    assert not any(lw["ohlc"])
+    out = subprocess.run([node, "-e", _NODE_HARNESS, str(STATIC / "js" / "chart.js"), json.dumps(lw)],
+                         capture_output=True, text=True, timeout=30, check=True).stdout
+    price = [s for s in json.loads(out)["series"] if s["pane"] == 1]
+    assert [(s["type"], s["title"]) for s in price] == [("Line", "Close")]
 
 
 # ---- "Steady": a broker that kept to one side over the period (6 Dec 2026, thresholds chosen by the owner) ---------------------------------

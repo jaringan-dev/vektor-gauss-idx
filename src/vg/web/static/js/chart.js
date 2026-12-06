@@ -597,14 +597,16 @@
     return Promise.resolve(true);
   }
 
-  function mountInventory(host) {                                        // /inventory: running net of ten brokers, closing price underneath
+  function mountInventory(host) {                                        // /inventory: running net of ten brokers, daily price candles underneath (6 Dec 2026)
     var d = inlineData(host);
     if (!d || !d.days || d.days.length < 2 || !d.lines || !d.lines.length) return Promise.resolve(false);
     var ctx = { host: host, chart: null, legend: null, only: null };   // only = the code of the one broker shown, null = all (kept across a theme redraw)
     host.hidden = false;
     ctx.legend = makeLegend(host);
     var fv = d.unit === "lot" ? function (v) { return (v < 0 ? "-" : "+") + fmt(Math.abs(v), 0); } : money;
-    var hasClose = d.closes.some(function (c) { return c !== null && c !== undefined; });
+    var ohlc = d.ohlc || [];
+    var hasCandle = ohlc.some(function (b) { return !!b; });           // a day without an open is null: no candle, never an open made up
+    var hasClose = hasCandle || d.closes.some(function (c) { return c !== null && c !== undefined; });
     var idx = {};
     d.days.forEach(function (t, i) { idx[t] = i; });
     function pick(code) { ctx.only = ctx.only === code ? null : code; if (ctx.isolate) ctx.isolate(); }
@@ -625,7 +627,7 @@
     function draw() {
       dropChart(ctx);
       var p = palette();
-      sizeHost(host, hasClose ? 420 : 340);
+      sizeHost(host, hasCandle ? 480 : hasClose ? 420 : 340);              // candles need more height than a close line to be read
       var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p)));
       layoutTables(host);
       var series = [];
@@ -636,12 +638,16 @@
         s.setData(d.days.map(function (t, i) { return ln.vals[i] === null || ln.vals[i] === undefined ? { time: t } : { time: t, value: ln.vals[i] }; }));   // null = a day without a complete table: a gap
         series.push(s);
       });
-      if (hasClose) {
+      if (hasCandle) {
+        var cs = chart.addSeries(LW.CandlestickSeries, Object.assign(candleOptions(p), { title: "Price", priceFormat: { type: "price", precision: 0, minMove: 1 },
+                                                                                       lastValueVisible: false, priceLineVisible: false }), 1);
+        cs.setData(d.days.map(function (t, i) { var b = ohlc[i]; return b ? { time: t, open: b.open, high: b.high, low: b.low, close: b.close } : { time: t }; }));
+      } else if (hasClose) {
         var cl = chart.addSeries(LW.LineSeries, { color: alpha(p.fg, 0.85), lineWidth: 1, title: "Close", priceFormat: { type: "price", precision: 0, minMove: 1 },
                                                   lastValueVisible: false, priceLineVisible: false }, 1);
         cl.setData(d.days.map(function (t, i) { return d.closes[i] === null || d.closes[i] === undefined ? { time: t } : { time: t, value: d.closes[i] }; }));
-        try { var all = chart.panes(); all[0].setStretchFactor(5); all[1].setStretchFactor(2); } catch (e) { /* default pane heights */ }
       }
+      if (hasClose) try { var all = chart.panes(); all[0].setStretchFactor(5); all[1].setStretchFactor(hasCandle ? 3 : 2); } catch (e) { /* default pane heights */ }
       while (ctx.legend.firstChild) ctx.legend.removeChild(ctx.legend.firstChild);
       var vals = [], items = [], head = document.createElement("span");
       head.className = "lwc-key";
@@ -674,7 +680,9 @@
       isolate();
       function show(t) {
         var i = idx[t] === undefined ? d.days.length - 1 : idx[t];
-        head.textContent = d.days[i] + (hasClose && d.closes[i] !== null && d.closes[i] !== undefined ? "  Close " + fmt(d.closes[i], 0) : "");
+        var b = ohlc[i];
+        head.textContent = d.days[i] + (b ? "  O " + fmt(b.open, 0) + "  H " + fmt(b.high, 0) + "  L " + fmt(b.low, 0) + "  C " + fmt(b.close, 0)
+                                          : d.closes[i] !== null && d.closes[i] !== undefined ? "  Close " + fmt(d.closes[i], 0) : "");
         d.lines.forEach(function (ln, j) { vals[j].textContent = ln.vals[i] === null || ln.vals[i] === undefined ? "no data" : fv(ln.vals[i]); });
       }
       show(d.days[d.days.length - 1]);

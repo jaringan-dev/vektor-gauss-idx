@@ -296,6 +296,23 @@ def test_inventory_chart_needs_five_days_and_something_to_draw():
     assert svg and "<polyline" in svg and ">price<" not in svg and "closing price" not in svg          # no closes -> no price panel
 
 
+def test_inventory_chart_draws_the_price_as_daily_candles():
+    """The price panel under the broker lines: one candle per day with open/high/low/close (hollow = closed above the open, solid = below),
+    no close line; a day without a candle is left empty (6 Dec 2026)."""
+    line = {"code": "AK", "kind": "buy", "color": "#fff", "vals": [float(i) for i in range(len(D))]}
+    ohlc = [{"open": 100.0, "high": 112.0, "low": 95.0, "close": 110.0 if i % 2 == 0 else 98.0} for i in range(len(D))]
+    ohlc[1] = None
+    svg = charts.inventory_chart(D, [line], [c and c["close"] for c in ohlc], ohlc=ohlc)
+    candles = svg.split('<g class="inv-candle">')[1:]
+    assert len(candles) == len(D) - 1
+    assert svg.count("<polyline") == 1                                                     # the broker line only: no close line
+    up = [c for c in candles if 'fill="none"' in c]
+    down = [c for c in candles if 'fill="var(--neg)"' in c]
+    assert len(up) == sum(1 for c in ohlc if c and c["close"] > c["open"]) and len(up) + len(down) == len(candles)
+    assert f"{D[0].isoformat()}  O 100  H 112  L 95  C 110" in svg and D[1].isoformat() + "  O" not in svg
+    assert "daily price candles underneath" in svg and ">price<" in svg
+
+
 def test_inventory_end_labels_do_not_overlap():
     lines = [{"code": f"B{i}", "kind": "buy", "color": "#fff", "vals": [0.0, 0.0, 0.0, 0.0, 100.0]} for i in range(5)]
     svg = charts.inventory_chart(D[:5], lines, [1.0] * 5)
@@ -310,10 +327,11 @@ def test_inventory_view_without_complete_days():
 
 
 def test_inventory_load_uses_only_complete_days(monkeypatch):
-    cur = Cur([[(D[1],), (D[0],)], [(D[0], True), (D[1], True)], [ROWS_INV[0]], [(D[0], 1000.0)]])
+    cur = Cur([[(D[1],), (D[0],)], [(D[0], True), (D[1], True)], [ROWS_INV[0]], [(D[0], 990.0, 1010.0, 980.0, 1000.0)]])
     monkeypatch.setattr("vg.db.connect", lambda: Conn(cur))
     out = inventory.load("BBCA", "3M")
     assert out["days"] == [D[0], D[1]] and out["n_all"] == 2 and out["closes"] == {D[0]: 1000.0}
+    assert out["bars"] == {D[0]: (990.0, 1010.0, 980.0, 1000.0)} and "open, high, low, close" in cur.sqls[3][0]
     day_sql = cur.sqls[1][0]
     assert "0.01" in day_sql and cur.sqls[0][1] == {"t": "BBCA", "n": 63}
     assert all(s.lstrip().upper().startswith(("SELECT", "WITH")) for s, _p in cur.sqls)
