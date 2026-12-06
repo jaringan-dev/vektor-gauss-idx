@@ -69,6 +69,14 @@ def test_justified_prose_is_hyphenated_on_wide_screens(sel):
     assert _decl(sel, "hyphens") == [("(min-width:641px)", "auto")], sel
 
 
+def test_horizon_tables_keep_figures_on_one_line_and_let_the_badge_wrap_on_wide_screens():
+    # Live 6 Dec 2026, /track-record "Is it more than luck": `.note { text-wrap:pretty }` let the "range · q" line wrap in a nowrap cell
+    # while a 52-character verdict badge could not, so the columns without a badge (H+3, H+10) were squeezed: 307 / 77 / 307 / 78 px.
+    assert _decl("table.hz td .note", "white-space") == [("(min-width:641px)", "nowrap")]
+    assert _decl("table.hz td .badge", "white-space") == [("(min-width:641px)", "normal")]
+    assert ("", "pretty") in _decl(".note", "text-wrap")          # the cause stays for prose; only the horizon table overrides it
+
+
 def _how_to(html: str) -> str:
     m = re.search(r'<div class="panel howread" id="how-to-read">.*?</ol>', html, re.DOTALL)
     assert m, "no How to read panel"

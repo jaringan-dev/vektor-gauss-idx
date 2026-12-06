@@ -360,3 +360,16 @@ def test_the_edge_inference_panel_names_its_research_universe_next_to_the_sites_
     out = _re.sub(r"\s+", " ", _re.sub(r"<[^>]+>", "", _tracker(edge_inf=inf, edge_inf_scope="all")))
     assert "the research universe: traded value ≥ Rp5 billion that day" in out
     assert "liquid filters use more than the same line" in out
+
+
+def test_the_edge_inference_table_is_a_horizon_table_and_the_other_tracker_tables_are_not():
+    # The `hz` class shares the four horizon columns evenly (base.css); live 6 Dec 2026 they were 307 / 77 / 307 / 78 px.
+    import re as _re
+
+    from vg.web import edge
+
+    inf = edge.inference_view({"results": {"all": {}, "liquid": {}}, "family_size": {"all": 0}, "params": {"liquid_idr": 5_000_000_000}}, "all")
+    out = _tracker(edge_inf=inf, edge_inf_scope="all")
+    tables = _re.findall(r'<table class="([^"]*)"[^>]*aria-label="([^"]+)"', out)
+    hz = [label for cls, label in tables if "hz" in cls.split()]
+    assert hz == ["Edge after costs by pattern and horizon"], tables
