@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from ..engine import LIQUID_VALUE_IDR
 from . import fmt
 from .glossary import quad_key, quad_word
 
-LIQUID_VALUE_IDR = 5_000_000_000
 LIST_SIZE = 8
 IHSG_LOOKBACK = 21        # sessions back for the "1 month" change of the Composite (21 trading days is about a month)
 IHSG_SESSIONS = 5         # ... and for the "5 sessions" change

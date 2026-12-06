@@ -17,6 +17,7 @@ from __future__ import annotations
 from datetime import date
 
 from ..db import connect
+from ..engine import LIQUID_VALUE_IDR
 from . import fmt
 
 # (key, label, what it ranks) - the order of the pills.
@@ -32,7 +33,6 @@ DEFAULT_BOARD = "gainer"
 LIMIT = 20                       # rows in the table
 PREVIEW = 3                      # leaders shown per board in the summary strip
 RECENT_SESSIONS = 30             # sessions offered in the date picker
-LIQUID_VALUE_IDR = 5_000_000_000  # same line as engine.LIQUID_VALUE_IDR (a test guards it)
 
 _NUMERIC = ("close", "prev", "volume", "value", "frequency", "nonreg_volume", "nonreg_value", "nonreg_frequency", "listed_shares")
 

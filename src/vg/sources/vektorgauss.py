@@ -63,8 +63,9 @@ from .base import (
 # is foreign but whose order flow is overwhelmingly domestic retail. Tagging them
 # 'F' would pollute the net-foreign signal. Decide per your own method before
 # moving any of these up:
-#     YP Mirae Asset (KR) · AG Kiwoom (KR) · XA/XC KB Valbury (KR) ·
-#     SS Samuel (part KR) — the classic Korean-owned retail houses.
+#     YP Mirae Asset (KR) · AG Kiwoom (KR) · CP KB Valbury (KR) · XA NH Korindo (KR) ·
+#     IF Samuel (part KR) — the classic Korean-owned retail houses. (Codes as the feed names them, checked
+#     6 Dec 2026: XC is Ajaib and SS is Supra, not KB Valbury / Samuel as this note once said.)
 FOREIGN_BROKERS: frozenset[str] = frozenset({
     "AK",   # UBS Sekuritas Indonesia
     "KZ",   # CLSA Sekuritas Indonesia

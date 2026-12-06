@@ -42,6 +42,15 @@ def test_the_liquid_line_is_the_one_the_evaluation_uses():
     assert movers.LIQUID_VALUE_IDR == engine.LIQUID_VALUE_IDR
 
 
+def test_the_web_pages_use_the_engines_liquid_line_not_a_copy():
+    # Audit 6 Dec 2026: listing, movers and today each wrote their own 5_000_000_000. `is` (not ==): the same object, i.e. imported,
+    # so a change in the engine reaches every page.
+    from vg.web import listing, today
+
+    for mod in (listing, movers, today):
+        assert mod.LIQUID_VALUE_IDR is engine.LIQUID_VALUE_IDR, mod.__name__
+
+
 def test_change_needs_a_positive_previous_close():
     assert movers.change(row("A", close=110, prev=100)) == pytest.approx(0.10)
     assert movers.change(row("A", close=110, prev=None)) is None

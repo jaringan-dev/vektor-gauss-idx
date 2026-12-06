@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
+from ..engine import LIQUID_VALUE_IDR  # noqa: F401 — the one liquid line (coverage.py imports it from here)
+
 PER_PAGE = 50
-LIQUID_VALUE_IDR = 5_000_000_000
 QUADS = (("AKUMULASI", "Accumulation"), ("MARKUP", "Markup"), ("DISTRIBUSI", "Distribution"), ("MARKDOWN", "Markdown"))
 # sort key -> (raw field, natural first direction)
 SORTS = {"ticker": ("ticker", "asc"), "price": ("price_raw", "desc"), "change": ("chg_raw", "desc"), "foreign_today": ("nff_d0_raw", "desc"),
