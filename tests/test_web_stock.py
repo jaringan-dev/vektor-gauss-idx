@@ -162,6 +162,14 @@ def test_stock_page_renders_the_explanations_the_plan_calls_for(client, monkeypa
     assert len(re.findall(r"<th[ >]", zones)) == 4 and zones.count('<th scope="col">') == 4          # a11y audit 3 Dec: the four column headers had no scope
 
 
+def test_zone_bpi_note_names_the_one_session_top5_figure_and_what_was_tested(client, monkeypatch):
+    # Audit 6 Dec 2026: the note printed the ONE-session top-5 BPI next to "the 5-session BPI test", as if the number were the tested one.
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_raw()))
+    t = re.sub(r"<[^>]+>", "", client.get("/stock/BBCA").text)
+    assert "BPI of the top 5 houses, this session only: +12.0%" in t
+    assert "test of its 5-session average" in t and "BPI today:" not in t
+
+
 def test_unknown_or_malformed_tickers_are_404_not_500(client, monkeypatch):
     monkeypatch.setattr(stockmod, "load", lambda t: None)
     for path in ("/stock/ZZZZ", "/stock/not-a-ticker", "/stock/AB"):

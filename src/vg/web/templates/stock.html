@@ -506,7 +506,7 @@
          The latest close is {% if v.zones.band.where == 'inside' %}inside it{% else %}{{ v.zones.band.gap }} {{ v.zones.band.where }} it{% endif %}.
          The average price comes from the top 25 gross buyers only, so it is a lower bound of what everyone paid.</p>
       {% endif %}
-      {% if v.zones.bpi5 %}<p class="note">{{ term('bpi', 'BPI') }} today: {{ v.zones.bpi5 }}. Shown as context only: the pre-registered 5-session BPI test found no edge, so it moves no level.</p>{% endif %}
+      {% if v.zones.bpi5 %}<p class="note">{{ term('bpi', 'BPI') }} of the top 5 houses, this session only: {{ v.zones.bpi5 }}. Shown as context only: the pre-registered test of its 5-session average (broker test, top fifth among liquid stocks) found no edge, so it moves no level.</p>{% endif %}
       <form method="get" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:end">
         <label>Capital for trading (Rp million)<br>
           <input class="filter" style="max-width:200px" name="capital" type="number" min="1" step="any" inputmode="decimal" value="{{ capital if capital else '' }}" placeholder="e.g. 100">
