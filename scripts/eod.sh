@@ -15,6 +15,8 @@
 #   VG_ENV_FILE         env file to load instead of .env (shadow rehearsal: .env.shadow)
 #   VG_EOD_MODE         full (default) | shadow: IDX/KSEI + quality gate + compute only, no feed quota, no backup/replica/ping
 #   VG_RELAY_WAIT_MINUTES  how long to wait for the home relay (VG_IDX_PROXY port) before going on without it (default 30)
+#   VG_EOD_RERUN_FOR    YYYY-MM-DD, set by scripts/eod_retry.sh (or by hand) when an earlier session is run again: no weekly digest, and
+#                       after midnight no market cap / rankings / screener (they are stored under today's date)
 #
 # Writes to stdout (so it shows in the Actions log). Redirect yourself for cron.
 set -u
@@ -73,7 +75,7 @@ run_or_alert() {
 
 # Relay pre-check. Where the machine is a datacenter VPS, IDX is reached through the home PC (VG_IDX_PROXY=socks5h://127.0.0.1:1080 opened
 # by `ssh -R` from the PC's Task "VektorGauss-Relay"). If the tunnel is not up yet, wait for it (VG_RELAY_WAIT_MINUTES, default 30);
-# if the PC never opens it, say so loudly and go on: the feed's price history then fills the gap (collect-price-history below).
+# if the PC never opens it, say so loudly and go on without IDX data; scripts/eod_retry.sh runs the EOD again when the relay connects.
 RELAY_OK=1
 if [ -n "${VG_IDX_PROXY:-}" ]; then
   _hp="${VG_IDX_PROXY#*://}"; _hp="${_hp%%/*}"; RHOST="${_hp%:*}"; RPORT="${_hp##*:}"
@@ -84,7 +86,7 @@ if [ -n "${VG_IDX_PROXY:-}" ]; then
   done
   if [ "$RELAY_OK" -eq 0 ]; then
     echo "!! home relay on $RHOST:$RPORT is DOWN: IDX steps will fail tonight (is the home PC on? Task VektorGauss-Relay)"
-    notify "⚠️ Vektor Gauss EOD $TODAY: relay rumah mati (port $RPORT). Data IDX malam ini tidak diambil; harga diisi dari feed. Nyalakan PC rumah."
+    notify "⚠️ Vektor Gauss EOD $TODAY: relay rumah mati (port $RPORT). Data IDX belum diambil, jadi harga hari ini belum ada. Nyalakan PC rumah: EOD diulang otomatis bila relay tersambung (19:00-22:59 atau 00:30-06:59)."
   fi
 fi
 
@@ -155,9 +157,13 @@ feed vg collect-broker-inventory --universe || true
 # Company data from the arjum feed (26 Nov 2026; web pages only, nothing in the engine reads it): the whole market's market cap (~20 requests), the feed's
 # daily rankings (4) and its screener list (1). Best-effort. The statements and insider backfills are NOT here: they are run by hand, outside this
 # window, with the owner's permission and a daily cap (vg collect-financials / collect-insiders --plan).
-feed vg collect-market-cap || true
-feed vg collect-movers || true
-feed vg collect-screener || true
+if [ -n "${VG_EOD_RERUN_FOR:-}" ] && [ "$VG_EOD_RERUN_FOR" != "$TODAY" ]; then
+  echo "-- rerun for $VG_EOD_RERUN_FOR: market cap, rankings and screener skipped (they are stored under today's date) --"
+else
+  feed vg collect-market-cap || true
+  feed vg collect-movers || true
+  feed vg collect-screener || true
+fi
 # Rebuild the split/bonus/dividend factors from today's corp_actions (~1 min) so adjusted prices and returns never run on
 # factors that miss a newly announced action (audit 2026-11-07: they were last rebuilt by hand, days behind). Best-effort.
 vg compute-adj || true
@@ -173,7 +179,7 @@ vg paper-update        # open/resolve FLOAT-ASING-PADAT / TIKET-BESAR-AKUM paper
 # file is stored; once it is, this is a no-op (no download). Best-effort and idempotent.
 vg collect-ownership --pending || true
 
-if [ "$(date +%u)" -eq 1 ]; then
+if [ "$(date +%u)" -eq 1 ] && [ -z "${VG_EOD_RERUN_FOR:-}" ]; then
   echo "-- Monday: weekly eval --"
   vg digest --weekly || true
 fi

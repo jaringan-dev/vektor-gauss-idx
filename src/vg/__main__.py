@@ -369,6 +369,9 @@ def build_parser() -> argparse.ArgumentParser:
     itd = sub.add_parser("is-trading-day", help="exit 0 if the date is an exchange session day (weekday, not a holiday), 1 if not; used by scripts/eod.sh")
     itd.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="default: today in Jakarta")
 
+    ips = sub.add_parser("idx-price-stored", help="exit 0 if that session has IDX price rows, 3 if not; used by scripts/eod_retry.sh")
+    ips.add_argument("--date", required=True, metavar="YYYY-MM-DD")
+
     ffc = sub.add_parser("collect-free-float",
                          help="real free float per issuer from the monthly registry reports (LBRE) announced on IDX -> free_float_monthly")
     ffw = ffc.add_mutually_exclusive_group()
@@ -1339,6 +1342,13 @@ def main(argv: list[str] | None = None) -> int:
         yes = _tradeflow.is_trading_day(day)
         print(f"{day} {'is a trading day' if yes else 'is not a trading day (weekend or exchange holiday)'}")
         return 0 if yes else 1
+
+    if args.cmd == "idx-price-stored":
+        from datetime import date as _date
+
+        n = collect.idx_price_rows(_date.fromisoformat(args.date))
+        print(f"{args.date}: {n} IDX price rows")
+        return 0 if n else 3
 
     if args.cmd == "remind-verify":
         from . import reminder as _reminder

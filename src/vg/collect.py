@@ -1494,6 +1494,13 @@ def _persist_price_history(
     return len(rows)
 
 
+def idx_price_rows(session_date: date) -> int:
+    """Price rows of that session from IDX itself (Tier 0). 0 = the IDX price step never succeeded for it (feed rows do not count)."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM price_bars WHERE session_date = %s AND source_tier = 0", (session_date,))
+        return cur.fetchone()[0]
+
+
 def collect_price_history_ticker(ticker: str) -> CollectOutcome:
     try:
         res = VgHistoryPriceSource().fetch(ticker)

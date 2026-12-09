@@ -16,7 +16,9 @@ Scripts (run from the PC unless noted)
 - `scripts/provision_vps.sh ubuntu@HOST [-i KEY] [--cron prod|shadow|none] [--harden]` — idempotent server setup.
 - `scripts/sync_replica.sh [--code-only] [--db NAME]` — code + `data/` + database from the PC (seed, shadow refresh, final cutover sync).
 - `scripts/compare_shadow.sh [DAYS]` — master vs shadow; exit 0 = identical.
-- `scripts/eod.sh` knobs: `VG_EOD_MODE=shadow`, `VG_ENV_FILE`, `VG_RELAY_WAIT_MINUTES`.
+- `scripts/eod.sh` knobs: `VG_EOD_MODE=shadow`, `VG_ENV_FILE`, `VG_RELAY_WAIT_MINUTES`, `VG_EOD_RERUN_FOR`.
+- Relay down: `scripts/relay_check.sh` warns at 18:35; `scripts/eod_retry.sh` runs the EOD again when the relay connects (19:00-22:59 or
+  00:30-06:59). After a change to `deploy/vps/crontab`, install it on the VPS with `crontab deploy/vps/crontab`.
 
 `.env` on the VPS (never in git; copy over ssh, not chat): `VG_DATABASE_URL`, `VG_ARTIFACT_DIR`, `VG_FEED_BASE_URL`, `VG_FEED_API_KEY`,
 `VG_WEB_HOST=127.0.0.1`, `VG_WEB_USER`, `VG_WEB_PASSWORD`, `VG_IDX_PROXY=socks5h://127.0.0.1:1080`, `VG_HOST_DRIVE=/`,
