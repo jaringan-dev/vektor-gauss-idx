@@ -238,3 +238,48 @@ def test_page_captions_two_shared_houses_correctly_even_without_a_high_index(cli
     assert "buyers and sellers mostly differ" in r.text and "same houses on both sides" not in r.text
     r = _page(client, monkeypatch, [_srow(bpi3=None, bpi5=None, bpi_overlap3=None)])
     assert "no broker ladder" in r.text and r.status_code == 200
+
+
+# ---- the "Last 10 sessions" table (v2 U1): BPI, the retail brokers' net range and the HAKA share beside each day -------
+
+def _raw_with(scoring, live=frozenset()):
+    raw = _raw()
+    raw["scoring"], raw["scoring_live"] = scoring, live
+    return raw
+
+
+def test_recent_sessions_carry_each_day_own_scores():
+    older = LATEST - timedelta(days=1)
+    v = stockmod.build_view(_raw_with(
+        [_srow(aggr_haka_share=D("0.6154"), aggr_coverage=D("0.8667")),
+         _srow(older, bpi3=D("-0.04"), retail_net_lo=D("-9000000000"), retail_net_hi=D("-2000000000"))],
+        live=frozenset({older})), TRACK)
+    today, prev = v["recent"][0], v["recent"][1]
+    assert today["bpi"] == {"t": "+12.5 pts", "c": "pos"} and today["retail"] == {"t": "+40.0B", "c": "pos"}
+    assert today["haka"] == "62%" and today["coverage"] == "87%" and today["computed"] is False
+    assert prev["bpi"] == {"t": "-4.0 pts", "c": "neg"} and prev["retail"] == {"t": "-9.0B to -2.0B", "c": "neg"}
+    assert prev["haka"] == "N/A" and prev["computed"] is True
+
+
+@pytest.mark.parametrize("scoring", [None, []])
+def test_recent_sessions_without_scores_are_na_never_zero_or_carried_over(scoring):
+    for r in stockmod.build_view(_raw_with(scoring), TRACK)["recent"]:
+        assert (r["bpi"]["t"], r["retail"]["t"], r["haka"]) == ("N/A", "N/A", "N/A")
+    only_today = stockmod.build_view(_raw_with([_srow()]), TRACK)["recent"]
+    assert {r["bpi"]["t"] for r in only_today[1:]} == {"N/A"}
+
+
+def test_a_retail_range_that_spans_zero_gets_no_direction_colour():
+    v = stockmod.build_view(_raw_with([_srow(retail_net_lo=D("-3000000000"), retail_net_hi=D("5000000000"))]), TRACK)
+    assert v["recent"][0]["retail"] == {"t": "-3.0B to +5.0B", "c": ""}
+
+
+def test_the_last_sessions_table_renders_the_three_columns(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _raw_with([_srow(aggr_haka_share=D("0.6154"))]))
+    r = client.get("/stock/BBCA")
+    assert r.status_code == 200
+    table = r.text[r.text.index('aria-label="Last 10 sessions"'):]
+    table = table[:table.index("</table>")]
+    for needle in ('data-term="bpi"', 'data-term="certain_bounds"', 'data-term="aggressor"', 'data-label="BPI (top 3)"',
+                   'data-label="Retail net"', 'data-label="HAKA share"', "+12.5 pts", "+40.0B", "62%", "N/A"):
+        assert needle in table, needle

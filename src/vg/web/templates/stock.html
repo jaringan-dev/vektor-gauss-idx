@@ -582,14 +582,18 @@
     <details class="panel fold" id="last-sessions">
       <summary><h2>Last 10 sessions</h2></summary>
       <table class="cards" aria-label="Last 10 sessions">
-        <thead><tr><th scope="col" style="text-align:left">Day</th><th scope="col">Close</th><th scope="col">Change</th>{{ th('foreign_today', 'Foreign flow') }}<th scope="col">Traded value</th></tr></thead>
+        <thead><tr><th scope="col" style="text-align:left">Day</th><th scope="col">Close</th><th scope="col">Change</th>{{ th('foreign_today', 'Foreign flow') }}<th scope="col">Traded value</th>{{ th('bpi', 'BPI (top 3)') }}{{ th('certain_bounds', 'Retail net') }}{{ th('aggressor', 'HAKA share') }}</tr></thead>
         <tbody>
           {% for r in v.recent %}
-          <tr><td class="key" style="text-align:left">{{ r.date }}</td><td data-label="Close">{{ r.close }}</td><td data-label="Change" class="{{ r.chg.c }}">{{ r.chg.t }}</td>
-              <td data-label="Foreign flow" class="{{ r.foreign_c }}">{{ r.foreign }}</td><td data-label="Traded value">{{ r.value }}</td></tr>
+          <tr><td class="key" style="text-align:left">{{ r.date }}{% if r.computed %} <span class="computed" title="Computed from the stored broker table when this page is opened; the engine has not stored it">computed</span>{% endif %}</td><td data-label="Close">{{ r.close }}</td><td data-label="Change" class="{{ r.chg.c }}">{{ r.chg.t }}</td>
+              <td data-label="Foreign flow" class="{{ r.foreign_c }}">{{ r.foreign }}</td><td data-label="Traded value">{{ r.value }}</td>
+              <td data-label="BPI (top 3)" class="{{ r.bpi.c }}">{{ r.bpi.t }}</td><td data-label="Retail net" class="{{ r.retail.c }}">{{ r.retail.t }}</td>
+              <td data-label="HAKA share"{% if r.haka != 'N/A' %} title="{{ r.coverage }} of volume has a known aggressor"{% endif %}>{{ r.haka }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
+      <p class="note" style="margin-top:10px">BPI, retail net and HAKA share describe each day; they are not signals. Retail net is the range that is certain to contain the retail brokers' net.
+        N/A = no data for that day (HAKA needs order flow, collected for the watchlist only).</p>
     </details>
     </section>
 

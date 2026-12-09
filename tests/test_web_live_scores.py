@@ -207,6 +207,7 @@ def test_the_stock_page_shows_the_live_marker_in_the_note_and_the_history(client
     raw["scoring_live"] = {raw["scoring"][0][0]}
     monkeypatch.setattr(stockmod, "load", lambda t: raw)
     t = client.get("/stock/BBCA").text
-    assert t.count('<span class="computed"') == 2 and "the same numbers the engine would store; nothing is written" in t
+    # 3 places: the note, the scoring history, and the day in "Last 10 sessions" (which carries the same live numbers)
+    assert t.count('<span class="computed"') == 3 and "the same numbers the engine would store; nothing is written" in t
     raw["scoring_live"] = set()
     assert '<span class="computed"' not in client.get("/stock/BBCA").text

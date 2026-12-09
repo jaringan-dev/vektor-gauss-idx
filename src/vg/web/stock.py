@@ -343,6 +343,17 @@ def _score_row(day, vals: tuple, live: bool = False) -> dict:
     }
 
 
+def _recent_scores(vals: tuple | None, live: bool) -> dict:
+    """The broker-scoring cells of one day in the "Last 10 sessions" table. `vals` are that day's SCORING_COLUMNS, or None when the
+    day was not scored: every cell is then N/A (never 0, never the previous day's figure). The retail net gets a direction colour
+    only when the whole range sits on one side of zero. `computed` = worked out from the stored ladders, not stored by the engine."""
+    vals = vals or (None,) * len(SCORING_COLUMNS)
+    r, s = dict(zip(SCORING_COLUMNS, vals, strict=True)), _score_row(date.min, vals)
+    lo, hi = _f(r["retail_net_lo"]), _f(r["retail_net_hi"])
+    sign = "" if lo is None or hi is None else "pos" if lo > 0 else "neg" if hi < 0 else ""
+    return {"bpi": s["bpi3"], "retail": {"t": s["retail"], "c": sign}, "haka": s["haka"], "coverage": s["coverage"], "computed": live}
+
+
 def top_buyer_share(levels: list, day_value) -> dict | None:
     """The biggest gross buyer's share of the day's traded value (the top-1 version of `BandarPower.cr3_buy`, from the rank-1 buy row).
     Computed here, not in `engine.scoring`: that module is part of the frozen ruleset fingerprint (`vg.ruleset`), and this is display only.
@@ -927,12 +938,15 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
 
     recent = []
     comps_by_day = {c[0]: c for c in raw["comps"]}
+    scores_by_day = {r[0]: r[1:] for r in raw.get("scoring") or []}
+    live_days = raw.get("scoring_live") or frozenset()
     for b in bars[:10]:
         c = comps_by_day.get(b[0])
         recent.append({
             "date": b[0].isoformat(), "close": fmt.price(b[1]), "chg": fmt.cell(_pct_of(_f(b[1]), _f(b[2])), 1),
             "foreign": fmt.idr(_f(c[1])) if c else "—", "foreign_c": fmt.signcls(_f(c[1])) if c else "",
             "value": fmt.idr(_f(b[6])).lstrip("+") if b[6] is not None else "—",
+            **_recent_scores(scores_by_day.get(b[0]), b[0] in live_days),
         })
 
     # tag history: newest first, one line per day
