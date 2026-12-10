@@ -106,6 +106,7 @@ class Settings(BaseSettings):
     # Wall-clock cap for the EOD done-details harvest (it runs before the second compute, so it delays the digest).
     # No new ticker is started once it is spent. 0 = no cap.
     done_budget_minutes: float = Field(15.0, ge=0)
+    done_details: bool = True       # VG_DONE_DETAILS=0: no done-details harvest (scripts/eod.sh) and watch.py does not expect it
     idx_base_url: str = "https://www.idx.co.id"
     # Proxy for www.idx.co.id ONLY (hybrid VPS: IDX's Cloudflare blocks datacenter IPs, so the VPS sends IDX requests out through
     # the home PC, e.g. socks5h://127.0.0.1:1080 opened by `ssh -R 1080`). Blank = direct. Every other source stays direct.

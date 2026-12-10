@@ -143,11 +143,14 @@ feed vg quality-gate --broker || true
 # Done-details (HAKA/HAKI) for the WATCHLIST (+ VG_LQ45_TICKERS if set) only - never the whole market (~130 calls per
 # stock-day). Time-boxed by VG_DONE_BUDGET_MINUTES (default 15) so it cannot hold up pass 2 and the digest.
 # Feeds the Aggressor Ratio in pass 2. Best-effort Tier 3; a ticker already stored for the day costs 0 calls.
+# VG_DONE_DETAILS=0 turns the harvest off (free feed quota, 1,000 calls a day); watch.py then stops expecting it.
+if [ "${VG_DONE_DETAILS:-1}" != "0" ]; then
 T_DONE=$SECONDS
 # --max-pages 400 (default 200) until the recorder-vs-done-details check (`vg compare-flow`) has its verdict: BBCA/BBRI/TLKM run
 # 214-326 pages a day, and a capped day cannot be compared. ~+500 calls/day; set back to the default once decided (CHECKPOINT.md).
 feed vg collect-done-details --watchlist-only --max-pages 400 || true
 echo "-- order-flow harvest took $((SECONDS - T_DONE))s (budget ${VG_DONE_BUDGET_MINUTES:-15} min) --"
+fi
 if [ "$GATE_OK" -eq 1 ]; then
   run_or_alert "compute (pass 2)" vg compute --backfill "$BACK" "$TODAY"
 fi

@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
+from vg.config import CONFIG
+
 OK, WARN, BAD = "ok", "warn", "bad"
 
 # (run_log phase, label, critical). Runs on every trading day in scripts/eod.sh.
@@ -88,7 +90,8 @@ def assess(inp: WatchInputs) -> list[tuple[str, str, str]]:
     still_due = inp.now.date() == inp.session and inp.now.time() < STILL_DUE_UNTIL
     stale: list[tuple[str, str, bool]] = []
     waiting = False
-    for phase, label, critical in DAILY:
+    expected = [d for d in DAILY if d[0] != "collect_done_details" or CONFIG.done_details]
+    for phase, label, critical in expected:
         ok_day = inp.last_ok.get(phase)
         if ok_day is not None and ok_day >= inp.session:
             continue
@@ -107,7 +110,7 @@ def assess(inp: WatchInputs) -> list[tuple[str, str, str]]:
         level = BAD if any(c for _l, _w, c in stale) else WARN
         out.append((level, "Collectors", f"not run for the {_d(inp.session)} session: " + "; ".join(f"{label} ({why})" for label, why, _c in stale)))
     else:
-        n = len(DAILY)
+        n = len(expected)
         out.append((OK, "Collectors", f"all {n} daily collections ran for the {_d(inp.session)} session" + (" (more still due tonight)" if waiting else "")))
     today = inp.now.date()
     for phase, label, warn_d, bad_d, fail_is_bad in PERIODIC:
