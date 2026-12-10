@@ -57,7 +57,9 @@ _NUM = r"(-|\d{1,3}(?:\.\d{3})*|\d+)"
 _PCT = r"(-|\d{1,3}(?:,\d+)?)"
 _RE_FF = re.compile(r"Jumlah\s+saham\s+Free\s+Float\s+" + _NUM + r"\s+" + _NUM, re.IGNORECASE)
 _RE_LISTED = re.compile(r"Jumlah\s+saham\s+tercatat\s+di\s+Bursa\s+per\s+akhir\s+bulan\s+" + _NUM + r"\s+" + _NUM, re.IGNORECASE)
-_RE_PCT = re.compile(r"%\s*Saham\s+Free\s+Float\s+" + _PCT + r"\s+" + _PCT, re.IGNORECASE)
+# The row was "% Saham Free Float 42,46 42,46"; reports for November 2026 write "Persentase Saham Free Float 19,68% 19,68%" (10 Dec 2026: 744 of 745
+# announcements were left out as having no table). Both spellings are read.
+_RE_PCT = re.compile(r"(?:%|Persentase)\s*Saham\s+Free\s+Float\s+" + _PCT + r"\s*%?\s+" + _PCT, re.IGNORECASE)
 _RE_SID = re.compile(r"Pemilik\s+SID\s+Bulan\s+Sebelumnya\s+Bulan\s+Sekarang\s+Perubahan\s+" + _NUM + r"\s+" + _NUM, re.IGNORECASE)
 # Older reports (checked 2023-09, 2024-03, 2025-03) carry the same two-month block under the plain heading "Jumlah Pemegang Saham".
 # It is not known to count the same thing as "Pemilik SID", so the basis is stored with the numbers (see `holders_basis`).

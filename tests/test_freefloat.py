@@ -29,6 +29,28 @@ def test_bbca_september_2026():
     assert f.prev_free_float_shares == 51_823_837_380 and f.holders_sid == 759_569 and f.consistent
 
 
+# IBFN, LBRE for November 2026 (announced Dec 2026): the percentage row is renamed and carries "%" signs.
+IBFN_NOV_2026 = """Informasi Saham Free Float
+Keterangan Bulan Sebelumnya Bulan Ini
+Jumlah saham Free Float 298.627.628 298.627.628
+Jumlah saham tercatat di Bursa per akhir bulan 1.517.332.349 1.517.332.349
+Persentase Saham Free Float 19,68% 19,68%
+Keterangan Bulan Sebelumnya Persentase Bulan Ini Persentase
+Jumlah saham tidak tercatat 2 0.00% 2 0.00%
+Jumlah Pemegang Saham Nasabah Pemilik SID
+Bulan Sebelumnya Bulan Sekarang Perubahan
+2.390 2.390 0
+November 2026"""
+
+
+def test_the_november_2026_template_with_persentase_and_percent_signs_is_read():
+    f = ff.parse_lbre(IBFN_NOV_2026)
+    assert f is not None and f.consistent
+    assert f.free_float_shares == 298_627_628 and f.listed_shares == 1_517_332_349 and f.free_float_pct == 19.68
+    assert f.holders_sid == 2_390 and f.holders_prev == 2_390
+    assert ff.stated_month(IBFN_NOV_2026) == date(2026, 11, 30)
+
+
 def test_a_report_whose_percentage_contradicts_its_own_share_counts_is_flagged():
     # MPIX (Oct-2026 sample): 517,574,308 / 1,562,574,308 = 33.1%, but the report says 28.24%.
     text = BBCA.replace("51.820.646.928", "517.574.308").replace("122.042.299.500 122.042.299.500", "1.562.574.308 1.562.574.308") \
