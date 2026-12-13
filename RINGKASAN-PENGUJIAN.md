@@ -24,6 +24,7 @@ Satu hasil negatif hanya berarti **formula yang dibekukan itu** tidak lolos, buk
 | Aturan stop 2 x ATR dan target 1R-3R (`risk_eval`) | Net negatif setelah biaya 1,7%; aturan 2R rata-rata -1,28%, hold 10 hari -0,86% | `src/vg/risk_eval.py`, snapshot `risk_eval_v1` (15 Nov), halaman `/risk-test` |
 | BPI (Bandar Power Index) 5 sesi | Kuintil atas tidak lebih baik dari kuintil bawah (tidak ada bukti keunggulan) | `CHECKPOINT.md`, `src/vg/broker_research.py` |
 | SMC (FVG, sweep, BOS) x aliran asing | Tidak didukung; tidak ada kelompok yang menutup biaya | `PRAREGISTRASI-UJI-SMC-DRAF.md` (`4ee08ba`), `ANALISIS-SMC-FLOW.md`, `src/vg/smc_research.py` |
+| RSI 14 ≤ 30 x konsentrasi pembeli BPI (13 Des 2026) | Tidak didukung: D +0,15% [-0,54%, +0,85%] pengembangan, -1,23% di luar sampel; tidak ada kelompok yang menutup biaya; lima sekunder tidak lolos | `PRAREGISTRASI-UJI-TEKNIKAL-FLOW-DRAF.md` (`9b3a9d4`), `ANALISIS-TEKNIKAL-FLOW.md`, `src/vg/ta_flow_research.py`, snapshot `ta_flow_research_v1` (kode `8870c50`) |
 | Aliran retail (klaim kontrarian) | Tidak didukung | `src/vg/retail_research.py`, snapshot `retail_flow_research_v1` (17 Nov) |
 | Klaim artikel bandarmologi UBS | Sebagian angkanya tidak bisa direproduksi | `PRAREGISTRASI-UJI-ARTIKEL-UBS-DRAF.md` (`8c06eb5`), `ANALISIS-ARTIKEL-BANDARMOLOGY-UBS.md` |
 | Analisis pihak ketiga (Stockbit, Namora Quant, skripsi UGM, validasi) | Catatan deskriptif | `ANALISIS-STOCKBIT.md`, `ANALISIS-NAMORA-QUANT.md`, `ANALISIS-SKRIPSI-UGM-SENTIMEN.md`, `ANALISIS-VALIDASI.md` |
