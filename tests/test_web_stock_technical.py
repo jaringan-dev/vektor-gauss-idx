@@ -168,8 +168,9 @@ def test_macd_histogram_is_in_the_description_not_under_close_vs():
 # stock.js in node against a minimal DOM: what happens when the page is opened at /stock/X#technical.
 _TOC_HARNESS = r"""
 const fs = require("fs");
-const [src, hash, ready] = process.argv.slice(1);
+const [src, hash, ready, touch, startTop] = process.argv.slice(1);
 const listeners = {}, jumps = [];
+let top = +startTop;                                          /* where the browser's own smooth scroll left the section */
 function el(tag, id) {
   const e = { tagName: tag.toUpperCase(), id, children: [], dataset: {}, style: {}, attrs: {}, hidden: false, parentNode: null,
     appendChild(c) { c.parentNode = e; e.children.push(c); return c; },
@@ -179,9 +180,13 @@ function el(tag, id) {
     getBoundingClientRect() {
       if (id === "toc") { const open = e.children.filter((c) => c.tagName === "UL" && !c.hidden)[0];   /* bar 40 px + 30 px per link shown */
         return { height: 40 + 30 * (open ? open.children.length : 0), top: 0, bottom: 0 }; }
-      return { top: 500, height: 100 };
+      return { top: id === "technical" ? top : 900, height: 100 };
     },
-    scrollIntoView(o) { jumps.push({ id, pad: document.documentElement.style.scrollPaddingTop, current: Object.keys(links()).filter((k) => links()[k].attrs["aria-current"]) }); },
+    scrollIntoView(o) {
+      const pad = parseFloat(document.documentElement.style.scrollPaddingTop);
+      jumps.push({ id, pad, behavior: o && o.behavior, current: Object.keys(links()).filter((k) => links()[k].attrs["aria-current"]) });
+      if (id === "technical") top = pad;
+    },
   };
   if (tag === "a") Object.defineProperty(e, "hash", { get() { return e.href; } });
   return e;
@@ -192,18 +197,21 @@ ids.forEach((i) => { byId[i] = el("div", i); });
 function links() { const out = {}; byId.toc.children.filter((c) => c.tagName === "UL").forEach((ul) => ul.children.forEach((li) => { out[li.children[0].href.slice(1)] = li.children[0]; })); return out; }
 global.document = { readyState: ready, body: {}, documentElement: { style: {} },
   getElementById: (i) => byId[i] || null, createElement: (t) => el(t), querySelector: () => null, querySelectorAll: () => [] };
-global.window = global; global.location = { hash };
+global.window = global; global.location = { hash }; global.scrollY = 5000;
 global.innerHeight = 800;
 global.addEventListener = (k, f) => { (listeners[k] = listeners[k] || []).push(f); };
 global.getComputedStyle = () => ({ getPropertyValue: () => "56", position: "static" });
 eval(fs.readFileSync(src, "utf8"));
-const before = jumps.length;
+const current = Object.keys(links()).filter((k) => links()[k].attrs["aria-current"]);
+if (touch === "yes") (listeners.keydown || []).forEach((f) => f());
+const atLoad = jumps.length;
 (listeners.load || []).forEach((f) => f());
-process.stdout.write(JSON.stringify({ jumps, before, onLoad: jumps.length - before }));
+setTimeout(() => process.stdout.write(JSON.stringify({ jumps, atLoad, current, finalTop: top,
+  pad: parseFloat(document.documentElement.style.scrollPaddingTop) })), 1000);
 """
 
 
-def _toc_run(hash_: str, ready: str) -> dict:
+def _toc_run(hash_: str, ready: str = "loading", touch: str = "no", start_top: int = 121) -> dict:
     import json
     import shutil
     import subprocess
@@ -212,19 +220,25 @@ def _toc_run(hash_: str, ready: str) -> dict:
     if not node:
         pytest.skip("node is not installed")
     js = Path(stockmod.__file__).parent / "static" / "js" / "stock.js"
-    return json.loads(subprocess.run([node, "-e", _TOC_HARNESS, str(js), hash_, ready], capture_output=True, text=True, timeout=30,
-                                     check=True).stdout)
+    return json.loads(subprocess.run([node, "-e", _TOC_HARNESS, str(js), hash_, ready, touch, str(start_top)], capture_output=True, text=True,
+                                     timeout=30, check=True).stdout)
 
 
-def test_opening_the_page_at_a_section_jumps_again_below_the_menu_of_that_category():
-    # BBCA 13 Dec 2026: /stock/BBCA#technical left the panel's heading at 121 px under a 196 px menu (the browser jumped before the menu existed)
-    r = _toc_run("#technical", "loading")
-    assert r["before"] == 1 and r["onLoad"] == 1                     # once at once, once more after the page has loaded
-    for j in r["jumps"]:
-        assert j["id"] == "technical" and j["current"] == ["technical"]
-        assert j["pad"] == f"{56 + 40 + 30 * 4 + 8}px"              # the padding of the 'Price, risk & execution' menu (4 links), not 'Overview' (2)
-    assert _toc_run("#technical", "complete")["jumps"] and _toc_run("#technical", "complete")["onLoad"] == 0
+def test_opening_the_page_at_a_section_lands_below_the_menu_of_that_category():
+    # BBCA 13 Dec 2026: /stock/BBCA#technical left the panel's heading at 121 px under a 196 px menu: the browser's own smooth scroll used the
+    # padding of before the menu existed and outlived any jump made while the page loaded
+    r = _toc_run("#technical")
+    assert r["current"] == ["technical"]                                    # the menu shows the section's category at once
+    assert r["atLoad"] == 0 and len(r["jumps"]) == 1                        # nothing races the browser; one jump once scrolling has stopped
+    assert r["jumps"][0]["behavior"] == "instant" and r["pad"] == 56 + 40 + 30 * 4 + 8   # the 'Price, risk & execution' menu (4 links)
+    assert r["finalTop"] == r["pad"]
+    assert len(_toc_run("#technical", ready="complete")["jumps"]) == 1
+
+
+def test_no_jump_when_the_heading_is_already_in_place_or_the_reader_has_moved():
+    assert _toc_run("#technical", start_top=56 + 40 + 30 * 4 + 8)["jumps"] == []
+    assert _toc_run("#technical", touch="yes")["jumps"] == []
 
 
 def test_no_jump_without_a_known_section_in_the_address():
-    assert _toc_run("", "loading")["jumps"] == [] and _toc_run("#nothing-here", "loading")["jumps"] == []
+    assert _toc_run("")["jumps"] == [] and _toc_run("#nothing-here")["jumps"] == []

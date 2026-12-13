@@ -63,17 +63,29 @@
   }
   show(0); addEventListener("resize", place);
 
-  /* Arriving with #section in the address (a link such as /stock/BBCA#technical): the browser jumped before this bar existed, so
-     the heading ended under it (BBCA 13 Dec 2026: panel at 121 px, bar 196 px tall). Mark that section, which gives the bar its category's
-     height, and jump again with the padding that height needs; once more after the page has loaded, as late content moves it. */
+  /* Arriving with #section in the address (a link such as /stock/BBCA#technical): the browser scrolls there smoothly with the padding
+     of before this bar existed, so the heading ended under the bar (BBCA 13 Dec 2026: panel at 121 px, bar 196 px tall), and that
+     animation outlives any jump made while the page loads. So: mark the section (the bar takes its category's height), then wait until the
+     page has loaded and the scrolling has stopped, and if the heading is still out of place jump once, without animation. Never after the
+     reader has scrolled, tapped or pressed a key. */
   var start = location.hash.slice(1);
   if (links[start]) {
-    var again = function () {
-      mark(links[start]); hold = Date.now() + 1200;
-      document.getElementById(start).scrollIntoView({ block: "start" });
+    var target = document.getElementById(start), touched = false, lastY = -1, tries = 0;
+    ["wheel", "touchstart", "keydown", "mousedown"].forEach(function (k) {
+      addEventListener(k, function () { touched = true; }, { once: true, passive: true });
+    });
+    mark(links[start]); hold = Date.now() + 1200;
+    var settle = function () {
+      if (touched) return;
+      var y = window.scrollY;
+      if (y !== lastY && tries++ < 30) { lastY = y; setTimeout(settle, 150); return; }      /* still moving: look again (at most ~4.5 s) */
+      var want = parseFloat(document.documentElement.style.scrollPaddingTop) || 0;
+      if (Math.abs(target.getBoundingClientRect().top - want) > 4) {
+        mark(links[start]); hold = Date.now() + 1200;
+        target.scrollIntoView({ block: "start", behavior: "instant" });
+      }
     };
-    again();
-    if (document.readyState !== "complete") addEventListener("load", again, { once: true });
+    if (document.readyState === "complete") settle(); else addEventListener("load", settle, { once: true });
   }
 
   if ("IntersectionObserver" in window) {
