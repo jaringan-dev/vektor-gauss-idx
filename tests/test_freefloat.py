@@ -383,3 +383,82 @@ ASPI_OCT_2026_FIX = ("Mengoreksi surat kami nomor : 0367ASPI tanggal 09 November
 
 def test_in_a_correction_the_corrected_letter_beats_an_attachment_name():
     assert ff.report_period(ASPI_OCT_2026_FIX, datetime(2026, 11, 10, 9, 0)) == (date(2026, 10, 31), "correction")
+
+
+# The template used since about May 2026 (free-float impact check, 13 Dec 2026: the period sentence was read in 14 of the reports for Aug-Nov 2026).
+# Real lines, as pdfplumber extracts them: the year follows a dash, often after a line break, and the English line keeps the Indonesian name.
+MPIX_AUG_2026 = ("Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan Agustus\n- 2026 Sebagai Berikut :\n"
+                 "Jumlah saham tercatat di Bursa per akhir bulan 1.562.574.308 1.562.574.308\nTanggal dan Waktu 09-09-2026 11:57\n1. MPIX31082026.pdf\n"
+                 "The Company hereby announce Monthly Report of Securities Holders Registration which ends in Agustus - 2026")
+MPIX_AUG_2026_FIX = ("Mengoreksi surat kami nomor : 115/MPI/2026 tanggal 09 September 2026 perihal Laporan Bulanan Registrasi\n" + MPIX_AUG_2026 +
+                     "\nCorrection to our previous announcement number : 127/MPI/2026 dated 04 November 2026 with the subject of Monthly")
+PEGE_SEP_2026_FIX = ("Mengoreksi surat kami nomor : 057/PGK-CS/X/2026 tanggal 08 Oktober 2026 perihal Laporan Bulanan Registrasi\n"
+                     "Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan\nSeptember - 2026 Sebagai Berikut :\n"
+                     "Correction to our previous announcement number : 057A/PGK-CS/X/2026 dated 10 November 2026 with the subject of\n"
+                     "The Company hereby announce Monthly Report of Securities Holders Registration which ends in September - 2026")
+PEGE_OCT_2026 = ("Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan Oktober -\n2026 Sebagai Berikut :\n"
+                 "The Company hereby announce Monthly Report of Securities Holders Registration which ends in Oktober - 2026")
+NO_MONTH = "Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan\nSebagai Berikut :"
+
+
+def test_the_end_of_month_template_is_a_period_sentence():
+    assert ff.report_period(MPIX_AUG_2026, datetime(2026, 9, 9, 11, 57)) == (date(2026, 8, 31), "period")
+    assert ff.report_period(PEGE_OCT_2026, datetime(2026, 11, 10, 12, 12)) == (date(2026, 10, 31), "period")
+
+
+def test_a_late_correction_in_the_new_template_keeps_the_month_it_names():
+    # MPIX 127, 4 Nov 2026: corrects the August report; before, the period went unread and the month came from the corrected letter by luck or not at all
+    assert ff.report_period(MPIX_AUG_2026_FIX, datetime(2026, 11, 4, 17, 20)) == (date(2026, 8, 31), "period")
+    # PEGE 057A, announced 10 Nov with the October report the same day: it describes September
+    assert ff.report_period(PEGE_SEP_2026_FIX, datetime(2026, 11, 10, 12, 29)) == (date(2026, 9, 30), "period")
+
+
+def test_end_of_month_without_a_month_is_not_a_period():
+    assert ff.report_period(NO_MONTH, datetime(2026, 10, 5, 13, 26)) == (None, "none")
+
+
+# Real lines where the end-of-month reading met an issuer's stale year or a late report (comparison on 900 archived PDFs, 13 Dec 2026).
+ESTA_SEP_2026 = ("Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan\nSeptember - 2025 Sebagai Berikut :\n"
+                 "Tanggal dan Waktu 12-10-2026 08:59\n1. ESTA - Laporan Registrasi Pemegang Efek 202609.pdf\n"
+                 "The Company hereby announce Monthly Report of Securities Holders Registration which ends in September - 2025")
+PNSE_OCT_2026_LATE = ("Jakarta, 28 November 2026\n"
+                      "Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan Oktober 2026 sebagai berikut:\n"
+                      "The Company hereby announce Monthly Report of Securities Holders Registration which ends in October 2026")
+TRAM_MAR_2026_LATE = ("Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan Maret -\n2026 Sebagai Berikut :\n"
+                      "The Company hereby announce Monthly Report of Securities Holders Registration which ends in Maret - 2026")
+
+
+def test_a_stale_year_in_the_new_template_is_the_expected_month():
+    assert ff.report_period(ESTA_SEP_2026, datetime(2026, 10, 12, 8, 59)) == (date(2026, 9, 30), "period-year-fixed")
+
+
+def test_a_late_report_keeps_the_month_it_names_even_when_another_month_appears():
+    assert ff.report_period(PNSE_OCT_2026_LATE, datetime(2026, 12, 1, 10, 0)) == (date(2026, 10, 31), "period")
+    assert ff.report_period(TRAM_MAR_2026_LATE, datetime(2026, 11, 11, 14, 51)) == (date(2026, 3, 31), "period")
+
+
+HBAT_APR_2026 = ("Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan Maret -\n2026 Sebagai Berikut :\n"
+                 "Tanggal dan Waktu 07-05-2026 13:05\n1. PDF BEI E-Reporting HBAT Per 30 April 2026.pdf\n"
+                 "The Company hereby announce Monthly Report of Securities Holders Registration which ends in Maret - 2026")
+MEDS_AUG_2026 = ("Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan\nSeptember - 2025 Sebagai Berikut :\n"
+                 "1. Laporan Registrasi Bulanan MEDS Agustus 2026.pdf\n"
+                 "The Company hereby announce Monthly Report of Securities Holders Registration which ends in September - 2025")
+PNSE_OCT_2026_STALE = ("Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan Oktober -\n2025 Sebagai Berikut :\n"
+                       "1. PNSE_OJK_OKTOBER 2026.pdf")
+
+
+def test_a_stale_period_sentence_loses_to_an_attachment_file_name_with_the_expected_month():
+    assert ff.report_period(HBAT_APR_2026, datetime(2026, 5, 7, 13, 5)) == (date(2026, 4, 30), "name-over-period")
+    assert ff.report_period(MEDS_AUG_2026, datetime(2026, 9, 7, 9, 33)) == (date(2026, 8, 31), "name-over-period")
+    assert ff.report_period(PNSE_OCT_2026_STALE, datetime(2026, 11, 10, 9, 20)) == (date(2026, 10, 31), "name-over-period")   # "_OKTOBER"
+
+
+INDX_OCT_2026 = ("L-060/XI/2026/TL/SK/CORSEC/DFR\nPerseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada akhir bulan\n"
+                 "September - 2025 Sebagai Berikut :\nTanggal dan Waktu 10-11-2026 13:58\n"
+                 "The Company hereby announce Monthly Report of Securities Holders Registration which ends in September - 2025")
+
+
+def test_a_period_over_a_year_before_the_expected_month_is_a_stale_template_and_says_so():
+    # the October 2026 report (its number and figures follow September's); the caller falls back to report_month -> Oct 2026
+    assert ff.report_period(INDX_OCT_2026, datetime(2026, 11, 10, 13, 58)) == (None, "none+stale")
+    assert ff.report_period(TRAM_MAR_2026_LATE, datetime(2026, 11, 11, 14, 51))[1] == "period"           # 7 months late: believed

@@ -157,11 +157,15 @@ _MONTHS = {m: i for i, m in enumerate(("januari", "februari", "maret", "april", 
 # The bilingual template's English line ("... registration which ends in 31 October 2026"): the English names that differ.
 _MONTHS |= {m: i for i, m in enumerate(("january", "february", "march", "april", "may", "june", "july", "august", "september",
                                          "october", "november", "december"), start=1)}
-_MONTH_RX = "(" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")\s+(20\d\d)"
+# "Oktober 2026", and the template used since about May 2026: "akhir bulan Agustus\n- 2026" / "akhir bulan\nSeptember - 2026" (a dash, often a line
+# break; the English line keeps the Indonesian name: "which ends in Agustus - 2026"). Free-float impact check, 13 Dec 2026: of the reports for
+# Aug-Nov 2026 the period sentence was read in 14, because this form was not recognised.
+_MONTH_RX = "(" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")(?:\s+|\s*-\s*)(20\d\d)"
 _RE_MONTH = re.compile(r"\b" + _MONTH_RX + r"\b", re.IGNORECASE)
+_RE_FILE_MONTH = re.compile(r"(?<![A-Za-z])" + _MONTH_RX + r"(?!\d)", re.IGNORECASE)     # in a file name: "PNSE_OJK_OKTOBER 2026.pdf"
 # The period sentence (sample of 800 archived reports, 13 Dec 2026: "yang berakhir pada 31 Oktober 2026" in 632, "which ends in" in 146;
 # the holder list attachments say "PER TANGGAL 31 Agustus 2023", the free-float table "Posisi per 30 September 2026").
-_RE_PERIOD = re.compile(r"(?:berakhir\s+pada|which\s+ends?\s+in|ended\s+on|posisi\s+per|per\s+tanggal)\s*:?\s+(?:tanggal\s+)?(?:\d{1,2}\s+)?"
+_RE_PERIOD = re.compile(r"(?:berakhir\s+pada|which\s+ends?\s+in|ended\s+on|posisi\s+per|per\s+tanggal)\s*:?\s+(?:tanggal\s+|akhir\s+bulan\s+)?(?:\d{1,2}\s+)?"
                         + _MONTH_RX + r"\b", re.IGNORECASE)
 # The date of ANOTHER letter, on the line that names it: "Mengoreksi surat kami nomor : 031/... tanggal 08 Oktober 2026",
 # "Correction to our previous announcement number : ... dated 24 April 2026". Never a report month.
@@ -174,10 +178,19 @@ def _month_end(y: int, m: int) -> date:
 
 def report_period(text: str, announced: datetime | date | None = None) -> tuple[date | None, str]:
     """(report month as its last day, how it was found) from the LBRE text, in this order:
-      'period'      the period sentence ("berakhir pada 31 Oktober 2026" / "which ends in ..." / "per tanggal ...");
-    'name-over-period'  the period sentence names another month than the one expected from the announcement day (the month before
-                  it) while an attachment name gives that expected month (CLEO, 10 Apr 2025: "berakhir pada 31 Maret 2024" next to
-                  "CLEO PER MARET 2025.pdf"): the expected month;
+      'period'      the period sentence ("berakhir pada 31 Oktober 2026" / "berakhir pada akhir bulan Agustus - 2026" / "which ends in ..." /
+                    "per tanggal ...");
+    The period sentence is sometimes a template the issuer did not update. Two cases give the EXPECTED month (the one before the
+    announcement day) instead:
+    'name-over-period'   an attachment FILE name (a line with ".pdf") gives the expected month (CLEO, 10 Apr 2025: "31 Maret 2024" next to
+                  "CLEO PER MARET 2025..pdf"; HBAT, 7 May 2026: "akhir bulan Maret - 2026" next to "HBAT Per 30 April 2026.pdf", corrected
+                  to April four days later; MEDS, 7 Sep 2026: "September - 2025" next to "MEDS Agustus 2026.pdf");
+    'period-year-fixed'  the sentence names the expected month with an EARLIER year (ESTA, PRIM, HOPE, BRRC, Oct 2026: "akhir bulan
+                  September - 2025");
+                  a sentence naming a month MORE than 12 months before the expected one is a stale template and is not used: the next rule
+                  is tried and the tag gets '+stale' (INDX, 10 Nov 2026: "akhir bulan September - 2025" in the October 2026 report);
+                  any other month in the sentence is believed, as a late report (PNSE, 1 Dec 2026: "akhir bulan Oktober 2026" with a
+                  "November 2026" elsewhere in the text, not in a file name; TRAM, 11 Nov 2026: "Maret - 2026");
       'correction'  otherwise, in a correction, the month before the corrected letter's date (ASPI, 10 Nov 2026: a correction of the
                     letter of 9 Nov 2026 whose only other month was the name of an unrelated attachment, "... JUNI 2026.pdf");
       'name'        otherwise the most frequent other 'Bulan YYYY' (attachment names, "Bulan dan Tahun : ..."), letter dates left out;
@@ -189,7 +202,7 @@ def report_period(text: str, announced: datetime | date | None = None) -> tuple[
     from collections import Counter
 
     day = announced.date() if isinstance(announced, datetime) else announced
-    rejected = False
+    rejected = stale = False
 
     def ok(end: date) -> bool:
         return day is None or end <= day
@@ -212,13 +225,19 @@ def report_period(text: str, announced: datetime | date | None = None) -> tuple[
     others = [(int(x.group(2)), _MONTHS[x.group(1).lower()]) for x in _RE_MONTH.finditer(text)
               if not any(a <= x.start() < b for a, b in spans) and not any(a <= x.start() < b for a, b in period_spans)]
     expected = None if day is None else day.replace(day=1) - timedelta(days=1)
+    files = {(int(x.group(2)), _MONTHS[x.group(1).lower()]) for ln in text.splitlines() if ".pdf" in ln.lower()
+             for x in _RE_FILE_MONTH.finditer(ln)}
     tag = "none"
     end = pick(((int(y), _MONTHS[m.lower()]) for m, y in _RE_PERIOD.findall(text)), count=True)
     if end is not None:
         tag = "period"
-        if expected is not None and end != expected and (expected.year, expected.month) in others:
+        if expected is not None and end != expected and (expected.year, expected.month) in files:
             end, tag = expected, "name-over-period"
-    else:
+        elif expected is not None and end.month == expected.month and end.year < expected.year:
+            end, tag = expected, "period-year-fixed"
+        elif expected is not None and (expected.year - end.year) * 12 + expected.month - end.month > 12:
+            end, tag, stale = None, "none", True
+    if end is None:
         if letters:
             d, mname, y = letters[0].group(1), letters[0].group(2), letters[0].group(3)
             try:
@@ -231,7 +250,7 @@ def report_period(text: str, announced: datetime | date | None = None) -> tuple[
             end = pick(others)
             if end is not None:
                 tag = "name"
-    return end, tag + ("+rejected" if rejected else "")
+    return end, tag + ("+rejected" if rejected else "") + ("+stale" if stale else "")
 
 
 def stated_month(text: str, announced: datetime | date | None = None) -> date | None:
@@ -295,7 +314,7 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
     src = IdxDisclosureSource(keyword=KEYWORD)
     stats = {"days": 0, "announcements": 0, "stored": 0, "skipped": 0, "no_table": 0, "inconsistent": 0, "errors": 0, "blocked": 0, "why": "",
              "first_error": "", "month_rejected": 0, "month_from_correction": 0, "month_guessed": 0,
-             "month_over_period": 0}
+             "month_over_period": 0, "month_year_fixed": 0, "month_stale": 0}
     streak = downloads = 0
     pause = REQUEST_DELAY if delay is None else delay
     with connect() as conn, conn.cursor() as cur:
@@ -364,6 +383,8 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                     stats["month_rejected"] += how.endswith("+rejected")
                     stats["month_from_correction"] += how.startswith("correction")
                     stats["month_over_period"] += how.startswith("name-over-period")
+                    stats["month_year_fixed"] += how.startswith("period-year-fixed")
+                    stats["month_stale"] += how.endswith("+stale")
                     if month is None:
                         stats["month_guessed"] += 1          # no month in the text: the month before the announcement (report_month)
                         month = report_month(a["at"])
@@ -428,7 +449,11 @@ def run_status(stats: dict) -> tuple[str, str | None]:
     if stats.get("month_rejected"):
         parts.append(f"{stats['month_rejected']} reports named a month that ends after their announcement (not used)")
     if stats.get("month_over_period"):
-        parts.append(f"{stats['month_over_period']} reports' period sentence disagreed with their attachment names (expected month used)")
+        parts.append(f"{stats['month_over_period']} reports' period sentence disagreed with their attachment file names (expected month used)")
+    if stats.get("month_stale"):
+        parts.append(f"{stats['month_stale']} reports' period sentence named a month over a year old (stale template, not used)")
+    if stats.get("month_year_fixed"):
+        parts.append(f"{stats['month_year_fixed']} reports named the expected month with an earlier year (expected month used)")
     if stats.get("month_guessed"):
         parts.append(f"{stats['month_guessed']} reports named no month (month before the announcement used)")
     mostly_unread = stats["no_table"] > stats["stored"]

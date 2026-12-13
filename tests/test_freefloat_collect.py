@@ -333,3 +333,10 @@ def test_a_month_that_ends_after_the_announcement_is_not_stored_and_is_counted(r
     assert _Cur.months == {"AAAA": date(2026, 10, 31), "BBBB": date(2026, 10, 31)}  # the month before the announcement
     assert "2 reports named a month that ends after their announcement (not used)" in logged[0][5]
     assert "2 reports named no month (month before the announcement used)" in logged[0][5]
+
+
+def test_run_status_says_how_many_months_got_their_year_fixed():
+    status, note = ff.run_status({**_stats(stored=890), "month_year_fixed": 4, "month_over_period": 2, "month_stale": 1})
+    assert status == "ok" and note == ("2 reports' period sentence disagreed with their attachment file names (expected month used); "
+                                       "1 reports' period sentence named a month over a year old (stale template, not used); "
+                                       "4 reports named the expected month with an earlier year (expected month used)")
