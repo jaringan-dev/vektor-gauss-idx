@@ -63,6 +63,19 @@
   }
   show(0); addEventListener("resize", place);
 
+  /* Arriving with #section in the address (a link such as /stock/BBCA#technical): the browser jumped before this bar existed, so
+     the heading ended under it (BBCA 13 Dec 2026: panel at 121 px, bar 196 px tall). Mark that section, which gives the bar its category's
+     height, and jump again with the padding that height needs; once more after the page has loaded, as late content moves it. */
+  var start = location.hash.slice(1);
+  if (links[start]) {
+    var again = function () {
+      mark(links[start]); hold = Date.now() + 1200;
+      document.getElementById(start).scrollIntoView({ block: "start" });
+    };
+    again();
+    if (document.readyState !== "complete") addEventListener("load", again, { once: true });
+  }
+
   if ("IntersectionObserver" in window) {
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {

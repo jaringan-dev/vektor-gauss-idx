@@ -120,7 +120,8 @@ def test_stock_page_renders_the_panel_labelled_not_tested(client, monkeypatch):
     low = text.lower()
     assert not [w for w in FORBIDDEN if re.search(rf"\b{re.escape(w)}\b", low)]
     assert r.text.index('id="technical"') < r.text.index('id="risk"')       # first panel of "Price, risk & execution"
-    assert 'href="/research#combined"' in p and "asked as fixed questions on past data" in text   # where the tested combinations are
+    assert 'href="/research#combined"' in p and "tested on past data with rules fixed in advance" in text   # where the tested combinations are
+    assert "is used as a signal on this site" in text and "has been tested as a signal" not in text            # no clash with the link (13 Dec 2026)
 
 
 def test_public_visitors_get_no_link_to_the_private_research_page(client, monkeypatch):
@@ -162,3 +163,68 @@ def test_macd_histogram_is_in_the_description_not_under_close_vs():
     raw = _flow_raw()
     macd = {r["k"]: r for r in techflow.view(raw["ta_bars"], raw, None)["tech"]}["MACD 12/26/9"]
     assert macd["d"] is None and "histogram" in macd["note"]
+
+
+# stock.js in node against a minimal DOM: what happens when the page is opened at /stock/X#technical.
+_TOC_HARNESS = r"""
+const fs = require("fs");
+const [src, hash, ready] = process.argv.slice(1);
+const listeners = {}, jumps = [];
+function el(tag, id) {
+  const e = { tagName: tag.toUpperCase(), id, children: [], dataset: {}, style: {}, attrs: {}, hidden: false, parentNode: null,
+    appendChild(c) { c.parentNode = e; e.children.push(c); return c; },
+    setAttribute(k, v) { e.attrs[k] = v; }, removeAttribute(k) { delete e.attrs[k]; },
+    addEventListener() {}, contains() { return false; }, closest(s) { return s === "main" ? {} : null; },
+    querySelectorAll(s) { return s === "a" ? e.children.map((li) => li.children[0]) : []; },
+    getBoundingClientRect() {
+      if (id === "toc") { const open = e.children.filter((c) => c.tagName === "UL" && !c.hidden)[0];   /* bar 40 px + 30 px per link shown */
+        return { height: 40 + 30 * (open ? open.children.length : 0), top: 0, bottom: 0 }; }
+      return { top: 500, height: 100 };
+    },
+    scrollIntoView(o) { jumps.push({ id, pad: document.documentElement.style.scrollPaddingTop, current: Object.keys(links()).filter((k) => links()[k].attrs["aria-current"]) }); },
+  };
+  if (tag === "a") Object.defineProperty(e, "hash", { get() { return e.href; } });
+  return e;
+}
+const ids = ["price", "summary", "patterns", "broker-scoring", "technical", "risk", "execution", "last-sessions"];
+const byId = { toc: el("nav", "toc") };
+ids.forEach((i) => { byId[i] = el("div", i); });
+function links() { const out = {}; byId.toc.children.filter((c) => c.tagName === "UL").forEach((ul) => ul.children.forEach((li) => { out[li.children[0].href.slice(1)] = li.children[0]; })); return out; }
+global.document = { readyState: ready, body: {}, documentElement: { style: {} },
+  getElementById: (i) => byId[i] || null, createElement: (t) => el(t), querySelector: () => null, querySelectorAll: () => [] };
+global.window = global; global.location = { hash };
+global.innerHeight = 800;
+global.addEventListener = (k, f) => { (listeners[k] = listeners[k] || []).push(f); };
+global.getComputedStyle = () => ({ getPropertyValue: () => "56", position: "static" });
+eval(fs.readFileSync(src, "utf8"));
+const before = jumps.length;
+(listeners.load || []).forEach((f) => f());
+process.stdout.write(JSON.stringify({ jumps, before, onLoad: jumps.length - before }));
+"""
+
+
+def _toc_run(hash_: str, ready: str) -> dict:
+    import json
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    js = Path(stockmod.__file__).parent / "static" / "js" / "stock.js"
+    return json.loads(subprocess.run([node, "-e", _TOC_HARNESS, str(js), hash_, ready], capture_output=True, text=True, timeout=30,
+                                     check=True).stdout)
+
+
+def test_opening_the_page_at_a_section_jumps_again_below_the_menu_of_that_category():
+    # BBCA 13 Dec 2026: /stock/BBCA#technical left the panel's heading at 121 px under a 196 px menu (the browser jumped before the menu existed)
+    r = _toc_run("#technical", "loading")
+    assert r["before"] == 1 and r["onLoad"] == 1                     # once at once, once more after the page has loaded
+    for j in r["jumps"]:
+        assert j["id"] == "technical" and j["current"] == ["technical"]
+        assert j["pad"] == f"{56 + 40 + 30 * 4 + 8}px"              # the padding of the 'Price, risk & execution' menu (4 links), not 'Overview' (2)
+    assert _toc_run("#technical", "complete")["jumps"] and _toc_run("#technical", "complete")["onLoad"] == 0
+
+
+def test_no_jump_without_a_known_section_in_the_address():
+    assert _toc_run("", "loading")["jumps"] == [] and _toc_run("#nothing-here", "loading")["jumps"] == []
