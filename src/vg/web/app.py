@@ -31,6 +31,7 @@ from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, upcoming as upcomingmod, watchlist as watchlistmod
 from . import balance as balancemod, chartapi, inventory as inventorymod, lbreprogress, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from . import txchart as txchartmod
+from . import combined_tests as combinedmod
 from . import dominant as dominantmod
 from . import insider as insidermod
 from . import ranking as rankingmod
@@ -1170,6 +1171,19 @@ def _research_snapshot_or_error():
     return snap[0], snap[1], None
 
 
+_COMBINED_CACHE = TTLCache(ttl_seconds=300, serve_stale=True, wait_on_new_version=True)
+
+
+def _combined_tests() -> tuple[list[dict] | None, str | None]:
+    """(rows, error) of the Combined tests section of /research (combined_tests.py). A failed read is the section's own message; the
+    rest of the page still renders."""
+    try:
+        snaps, _wall, _hit = _COMBINED_CACHE.get_or_compute(("combined",), combinedmod.load, version=_snapshot_version())
+    except Exception as exc:  # noqa: BLE001
+        return None, f"{type(exc).__name__}: {exc}"
+    return combinedmod.view(snaps), None
+
+
 def _research_snapshot():
     """(payload, computed_at) of the saved K10-K13 analysis, or (None, None). Never raises."""
     payload, computed, _err = _research_snapshot_or_error()
@@ -1214,6 +1228,7 @@ def research_page(scope: str = "all", sample: str = "full") -> HTMLResponse:
     payload, computed = _research_snapshot()
     err = None if payload else _research_snapshot_or_error()[2]      # nothing saved, or the read failed: say which
     ctx: dict = {"active_page": "research", "scope": scope, "sample": sample, "payload": payload, "error": err}
+    ctx["combined"], ctx["combined_error"] = _combined_tests()
     if payload:
         res = payload["results"].get(scope, {}).get(sample, {})
         rows = [_research_row(t, r) for t, r in sorted(res.items(), key=lambda kv: -kv[1]["n"])]

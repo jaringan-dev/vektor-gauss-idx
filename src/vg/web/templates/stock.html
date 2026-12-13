@@ -493,7 +493,9 @@
       <h2>Technical × transactions <span class="badge probation">Not tested</span> <span class="badge probation">description, not a forecast</span></h2>
       <p class="note">Classic chart readings of the split-adjusted daily prices up to <b>{{ tf.asof }}</b> ({{ tf.sessions }} traded sessions loaded),
         next to what the foreign, retail and biggest buyers did. None of these readings, alone or together, has been tested as a signal on this
-        site. Sessions without trades are skipped.{% if tf.stale %} <b>The latest price session has no trades, so the readings stop at {{ tf.asof }}.</b>{% endif %}</p>
+        site. Sessions without trades are skipped.{% if not public_mode() %} Some combinations of this kind (an RSI low, a breakout or a
+        chart-structure event together with foreign flow or buyer concentration) were asked as fixed questions on past data: see
+        <a href="/research#combined">Combined tests</a>.{% endif %}{% if tf.stale %} <b>The latest price session has no trades, so the readings stop at {{ tf.asof }}.</b>{% endif %}</p>
       <div class="bmap-grid two">
         <section aria-labelledby="tf-tech-h">
           <h3 class="subhead" id="tf-tech-h">Price (technical)</h3>

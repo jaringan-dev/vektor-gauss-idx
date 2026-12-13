@@ -120,6 +120,16 @@ def test_stock_page_renders_the_panel_labelled_not_tested(client, monkeypatch):
     low = text.lower()
     assert not [w for w in FORBIDDEN if re.search(rf"\b{re.escape(w)}\b", low)]
     assert r.text.index('id="technical"') < r.text.index('id="risk"')       # first panel of "Price, risk & execution"
+    assert 'href="/research#combined"' in p and "asked as fixed questions on past data" in text   # where the tested combinations are
+
+
+def test_public_visitors_get_no_link_to_the_private_research_page(client, monkeypatch):
+    from vg.web import app as webapp
+
+    monkeypatch.setattr(stockmod, "load", lambda t: _flow_raw())
+    monkeypatch.setattr(webapp.CONFIG, "web_public", True)
+    r = client.get("/stock/BBCA")
+    assert r.status_code == 200 and 'id="technical"' in r.text and 'href="/research#combined"' not in r.text
 
 
 def test_stock_page_without_price_history_for_the_panel_still_renders(client, monkeypatch):

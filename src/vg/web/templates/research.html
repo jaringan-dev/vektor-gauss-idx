@@ -126,6 +126,45 @@
         and the number of independent observations is still the rough “days ÷ {{ params.block }}”. The sector map covers about 99% of the stocks that carried a pattern; the rest form their own group.</p>
     </div>
   {% endif %}
+
+    <div class="panel" id="combined">
+      <h2>Combined tests: technical × transactions <span class="badge probation">Not tested as a signal</span></h2>
+      <p class="note">Each test below asked one question, fixed in writing before any return was computed: does a flow measure (foreign flow or
+        buyer concentration) separate the chart events that did better from those that did not? D is the difference in 5-session return
+        between the two groups, after sector and momentum controls and costs, with its 95% interval. The rules decide the verdict: “Supported”
+        only when the development interval lies above zero, D is above zero out of sample with p below 0.05, and every group has at least
+        30 independent blocks. These are replays of past data before 9 Nov 2026; no result here is a tag on this site, and the
+        Technical × transactions panel on each stock page stays a description.</p>
+      {% if combined_error %}
+      {{ db_error(combined_error) }}
+      {% elif combined %}
+      <table class="cards" aria-label="Combined tests">
+        <thead><tr>
+          <th scope="col" style="text-align:left">Question</th><th scope="col">Verdict</th>
+          <th scope="col">D, development</th><th scope="col">D, out of sample</th><th scope="col">Indep. blocks (out of sample)</th>
+          <th scope="col" style="text-align:left">Rules and results</th>
+        </tr></thead>
+        <tbody>
+          {% for t in combined %}
+          <tr>
+            <td class="wrap" style="text-align:left" data-label="Question">{{ t.question }}</td>
+            {% if t.run %}
+            <td data-label="Verdict"><b>{{ t.verdict }}</b>{% if t.reasons %}<div class="wide-note" style="margin:2px 0 0">{{ t.reasons | join('; ') }}</div>{% endif %}</td>
+            <td class="{{ t.dev.d.c }}" data-label="D, development">{{ t.dev.d.t }}<div class="wide-note" style="margin:0">{{ t.dev.d.ci }}</div></td>
+            <td class="{{ t.oos.d.c }}" data-label="D, out of sample">{{ t.oos.d.t }}<div class="wide-note" style="margin:0">{{ t.oos.d.ci }} p {{ t.oos.p }}</div></td>
+            <td data-label="Indep. blocks (out of sample)">{{ t.arms[0] }}: {{ t.oos.eff[0] if t.oos.eff[0] is not none else 'n/a' }}<br>{{ t.arms[1] }}: {{ t.oos.eff[1] if t.oos.eff[1] is not none else 'n/a' }}</td>
+            <td class="wrap" style="text-align:left" data-label="Rules and results"><code>{{ t.rules_file }}</code> @ <code>{{ t.rules_commit }}</code>; results in <code>{{ t.doc }}</code>.
+              {% if t.window %}<div class="wide-note" style="margin:2px 0 0">Events {{ t.window[0] }} to {{ t.window[1] }}, out of sample from {{ t.forward_since }}{% if t.computed_at %}; computed {{ t.computed_at }}{% endif %}.</div>{% endif %}</td>
+            {% else %}
+            <td data-label="Verdict">Not run yet</td><td data-label="D, development">n/a</td><td data-label="D, out of sample">n/a</td><td data-label="Indep. blocks (out of sample)">n/a</td>
+            <td class="wrap" style="text-align:left" data-label="Rules and results">Results will be in <code>{{ t.doc }}</code>.</td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </div>
 {% endblock %}
 
 {% block footer %}
