@@ -471,6 +471,12 @@ def build_parser() -> argparse.ArgumentParser:
     rsm.add_argument("--sensitivity", action="store_true", help="also run the frozen sensitivity variants (window, gap, flow bucket); slower")
     rsm.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (smc_flow_research_v1)")
 
+    rtf = sub.add_parser("research-ta-flow",
+                         help="does buyer concentration (BPI) add information on RSI 14 <= 30 days? (rules frozen in PRAREGISTRASI-UJI-TEKNIKAL-FLOW-DRAF.md); stored rows only, in-sample")
+    rtf.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
+    rtf.add_argument("--sensitivity", action="store_true", help="also run the frozen sensitivity variants (RSI 25/35, BPI quintile, squeeze 0.10); slower")
+    rtf.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (ta_flow_research_v1)")
+
     cf = sub.add_parser("compare-flow",
                         help="can the running-trade recorder replace done-details? buy share per stock-day, complete days only (read-only)")
     cf.add_argument("--since", type=date.fromisoformat, default=None, help="first session (default: 30 days back)")
@@ -1556,6 +1562,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.save:
             _sm.save_snapshot(result)
             print(f"saved to analysis_snapshot ({_sm.SNAPSHOT_NAME})")
+        return 0
+
+    if args.cmd == "research-ta-flow":
+        from . import ta_flow_research as _tf
+
+        result = _tf.run(reps=args.reps, sensitivity=args.sensitivity)
+        print(_tf.format_text(result))
+        if args.save:
+            _tf.save_snapshot(result)
+            print(f"saved to analysis_snapshot ({_tf.SNAPSHOT_NAME})")
         return 0
 
     if args.cmd == "research":
