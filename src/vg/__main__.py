@@ -477,6 +477,12 @@ def build_parser() -> argparse.ArgumentParser:
     rtf.add_argument("--sensitivity", action="store_true", help="also run the frozen sensitivity variants (RSI 25/35, BPI quintile, squeeze 0.10); slower")
     rtf.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (ta_flow_research_v1)")
 
+    rbf = sub.add_parser("research-breakout-flow",
+                         help="does buyer concentration (BPI) tell volume breakouts that follow through from those that fail? (rules frozen in PRAREGISTRASI-UJI-BREAKOUT-FLOW-DRAF.md); stored rows only, in-sample")
+    rbf.add_argument("--reps", type=int, default=2000, help="bootstrap replicates")
+    rbf.add_argument("--sensitivity", action="store_true", help="also run the frozen sensitivity variants (volume 1.2/2.0, no first-breakout rule, BPI quintile); slower")
+    rbf.add_argument("--save", action="store_true", help="store the result in analysis_snapshot (breakout_flow_research_v1)")
+
     cf = sub.add_parser("compare-flow",
                         help="can the running-trade recorder replace done-details? buy share per stock-day, complete days only (read-only)")
     cf.add_argument("--since", type=date.fromisoformat, default=None, help="first session (default: 30 days back)")
@@ -1572,6 +1578,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.save:
             _tf.save_snapshot(result)
             print(f"saved to analysis_snapshot ({_tf.SNAPSHOT_NAME})")
+        return 0
+
+    if args.cmd == "research-breakout-flow":
+        from . import breakout_flow_research as _bf
+
+        result = _bf.run(reps=args.reps, sensitivity=args.sensitivity)
+        print(_bf.format_text(result))
+        if args.save:
+            _bf.save_snapshot(result)
+            print(f"saved to analysis_snapshot ({_bf.SNAPSHOT_NAME})")
         return 0
 
     if args.cmd == "research":
