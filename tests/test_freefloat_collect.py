@@ -275,3 +275,43 @@ def test_a_usable_attachment_of_another_report_is_not_taken(rig, monkeypatch):
     zero = _figures(holders_sid=None, holders=None, holders_prev=None, holders_basis=None)
     stats, seen, pdfs = _two_attachments(monkeypatch, rig, [zero, _figures(free_float_shares=90.0, free_float_pct=22.5)])
     assert seen[0]["url"] == "https://x/a.pdf" and seen[0]["h"] is None
+
+
+# ---- run_log says what happened (review 13 Dec 2026) -------------------------------------------------------------------------------------
+
+def _stats(**kw):
+    base = {"stored": 0, "no_table": 0, "errors": 0, "first_error": ""}
+    return {**base, **kw}
+
+
+def test_run_status_is_ok_only_when_nothing_failed_and_most_reports_were_read():
+    assert ff.run_status(_stats(stored=890)) == ("ok", None)
+    assert ff.run_status(_stats(stored=880, no_table=10)) == ("ok", "10 of 890 read announcements had no free-float table")
+    assert ff.run_status(_stats(stored=3, no_table=95))[0] == "partial"          # most reports unreadable: the parser, not IDX
+    assert ff.run_status(_stats()) == ("ok", None)                               # nothing announced: nothing to say
+    st, note = ff.run_status(_stats(stored=5, errors=2, first_error="download AAAA: HTTPError: 403"))
+    assert st == "partial" and note == "2 fetch/parse errors (first: download AAAA: HTTPError: 403)"
+
+
+def test_a_run_where_no_pdf_has_a_table_is_logged_partial_and_says_so(rig, monkeypatch):
+    import vg.engine
+
+    logged = []
+    monkeypatch.setattr(vg.engine, "_log", lambda *a, **k: logged.append(a))
+    s = ff.collect(D1, D2)                              # the rig's PDFs have no table
+    assert s["no_table"] == 4 and s["stored"] == 0 and s["errors"] == 0
+    _cur, phase, _end, status, rows, note = logged[0]
+    assert (phase, status, rows) == ("collect_free_float", "partial", 0)
+    assert note == "4 of 4 read announcements had no free-float table"
+
+
+def test_the_first_error_text_reaches_run_log(rig, monkeypatch):
+    import vg.engine
+
+    logged = []
+    monkeypatch.setattr(vg.engine, "_log", lambda *a, **k: logged.append(a))
+    monkeypatch.setattr(ff, "parse_lbre", lambda text: _figures())
+    _Cur.fail_ticker = "AAAA"
+    s = ff.collect(D1, D1)
+    assert s["errors"] == 1 and s["first_error"].startswith("store AAAA: ")
+    assert logged[0][3] == "partial" and "(first: store AAAA: " in logged[0][5]

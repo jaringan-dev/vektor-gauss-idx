@@ -160,6 +160,23 @@ def test_a_failed_background_rebuild_keeps_the_old_value_and_allows_another_try(
     assert (v, hit) == ("old", True) and len(queued) == 1              # still the old value, and a new rebuild was queued
 
 
+def test_a_failed_background_rebuild_is_logged_with_its_error(caplog):
+    """Review 13 Dec 2026: the failure used to be swallowed without a trace, so a page could serve old data for hours unseen."""
+    cache, clock, queued = _swr(ttl=10)
+    cache.get_or_compute("stock:BBCA", lambda: "old")
+    clock.t += 11
+
+    def boom():
+        raise RuntimeError("db down")
+
+    cache.get_or_compute("stock:BBCA", boom)
+    with caplog.at_level("ERROR", logger="vg.web.cache"):
+        queued.pop()()
+    recs = [r for r in caplog.records if r.name == "vg.web.cache"]
+    assert len(recs) == 1 and "stock:BBCA" in recs[0].getMessage()
+    assert recs[0].exc_info and "db down" in str(recs[0].exc_info[1])   # the traceback is in the log
+
+
 def test_the_default_cache_is_unchanged_it_blocks_on_expiry():
     cache, clock = _cache(ttl=10)
     cache.get_or_compute("k", lambda: "old")

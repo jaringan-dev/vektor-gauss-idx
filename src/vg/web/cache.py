@@ -11,10 +11,13 @@ Pure stdlib, no DB — unit-testable with an injected clock.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Hashable
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -136,8 +139,8 @@ class TTLCache:
     def _refresh(self, key: Hashable, compute: Callable[[], Any], version: Any) -> None:
         try:
             self._store(key, compute, version)
-        except Exception:  # noqa: BLE001 — a failed rebuild keeps the old value; the next visit tries again
-            pass
+        except Exception:  # noqa: BLE001 — a failed rebuild keeps the old value; the next visit tries again, but the error is logged
+            log.exception("cache: background rebuild of %r failed; the old value stays", key)
         finally:
             with self._lock:
                 self._refreshing.discard(key)

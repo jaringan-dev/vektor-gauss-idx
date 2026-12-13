@@ -223,7 +223,8 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
     from .sources.disclosure import IdxDisclosureSource
 
     src = IdxDisclosureSource(keyword=KEYWORD)
-    stats = {"days": 0, "announcements": 0, "stored": 0, "skipped": 0, "no_table": 0, "inconsistent": 0, "errors": 0, "blocked": 0, "why": ""}
+    stats = {"days": 0, "announcements": 0, "stored": 0, "skipped": 0, "no_table": 0, "inconsistent": 0, "errors": 0, "blocked": 0, "why": "",
+             "first_error": ""}
     streak = downloads = 0
     pause = REQUEST_DELAY if delay is None else delay
     with connect() as conn, conn.cursor() as cur:
@@ -236,7 +237,7 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                 try:
                     items = _announcements(src, day, cur)
                 except Exception as exc:  # noqa: BLE001 - one bad day must not stop a backfill; counted and logged
-                    stats["errors"] += 1
+                    _count_error(stats, f"list {day}", exc)
                     stats["blocked"] += rate_limited(exc)
                     items = []
                 for a in items:
@@ -250,7 +251,7 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                         try:
                             blob = src.fetch_pdf(u)
                         except Exception as exc:  # noqa: BLE001 - IDX refused or the download failed: counted; a 429 or a long streak of these stops the run
-                            stats["errors"] += 1
+                            _count_error(stats, f"download {a['ticker']}", exc)
                             streak += 1
                             time.sleep(pause)
                             if rate_limited(exc):
@@ -271,8 +272,8 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                                 stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{a['ticker']}-{a['no']}")[:120]
                                 _archive(cur, RAW_PDF_SOURCE, day, blob, ext="pdf", stem=stem)
                             text = _pdf_text(blob)
-                        except Exception:  # noqa: BLE001 - a truncated/non-PDF attachment: try the next one, count it (not an IDX refusal: the streak stays)
-                            stats["errors"] += 1
+                        except Exception as exc:  # noqa: BLE001 - a truncated/non-PDF attachment: try the next one, count it (not an IDX refusal: the streak stays)
+                            _count_error(stats, f"read {a['ticker']}", exc)
                             continue
                         finally:
                             time.sleep(pause)
@@ -318,17 +319,36 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                                 "WHERE ticker = %(t)s AND month_end = %(m)s",
                                 {"at": a["at"], "t": a["ticker"], "m": month or report_month(a["at"])},
                             )
-                    except Exception:  # noqa: BLE001 - one announcement that the database refuses is counted and skipped (18 Nov 2026: an out-of-range count crashed a whole chunk)
-                        stats["errors"] += 1
+                    except Exception as exc:  # noqa: BLE001 - one announcement that the database refuses is counted and skipped (18 Nov 2026: an out-of-range count crashed a whole chunk)
+                        _count_error(stats, f"store {a['ticker']}", exc)
                         continue
                     have.add((a["ticker"], a["no"]))
                     stats["inconsistent"] += not fig.consistent
                     stats["stored"] += 1
                 conn.commit()                       # one day at a time: an interrupted backfill keeps what it stored
             day += timedelta(days=1)
-        _log(cur, "collect_free_float", end, "ok" if not stats["errors"] else "partial", stats["stored"],
-             None if not stats["errors"] else f"{stats['errors']} fetch/parse errors")
+        status, note = run_status(stats)
+        _log(cur, "collect_free_float", end, status, stats["stored"], note)
     return stats
+
+
+def _count_error(stats: dict, where: str, exc: BaseException) -> None:
+    """Count one error and keep the first one's text, so run_log says what went wrong and not only how often."""
+    stats["errors"] += 1
+    if not stats["first_error"]:
+        stats["first_error"] = f"{where}: {type(exc).__name__}: {str(exc)[:120]}"
+
+
+def run_status(stats: dict) -> tuple[str, str | None]:
+    """(run_log status, message) of one collect. 'partial' when anything failed, or when most of the announcements that were read (not skipped
+    as already stored) gave no free-float table: then the parser, not IDX, is the likely problem (review 13 Dec 2026: such a run used to log 'ok')."""
+    parts = []
+    if stats["errors"]:
+        parts.append(f"{stats['errors']} fetch/parse errors" + (f" (first: {stats['first_error']})" if stats.get("first_error") else ""))
+    if stats["no_table"]:
+        parts.append(f"{stats['no_table']} of {stats['stored'] + stats['no_table']} read announcements had no free-float table")
+    mostly_unread = stats["no_table"] > stats["stored"]
+    return ("partial" if stats["errors"] or mostly_unread else "ok"), ("; ".join(parts) or None)
 
 
 def reparse_holders(*, apply: bool = False) -> dict:
