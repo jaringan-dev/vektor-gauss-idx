@@ -277,6 +277,11 @@ def _announcements(src, day: date, cur=None) -> list[dict]:
     raw = src._download(day)
     if cur is not None and raw:
         _archive(cur, RAW_SOURCE, day, raw, ext="json", stem=day.isoformat())
+    return parse_list(raw)
+
+
+def parse_list(raw: bytes | str) -> list[dict]:
+    """The LBRE announcements in one IDX announcement list (the JSON `_announcements` downloads and archives). Pure."""
     out = []
     for r in json.loads(raw).get("Replies") or []:
         p = r.get("pengumuman") or {}
@@ -298,6 +303,64 @@ def _pdf_text(blob: bytes) -> str:
 
     with pdfplumber.open(io.BytesIO(blob)) as doc:
         return "\n".join((pg.extract_text() or "") for pg in doc.pages)
+
+
+def _store_figures(conn, cur, a: dict, best, stats: dict) -> bool:
+    """Store one announcement's chosen figures (`pick_figures` result, or None) in free_float_monthly; the rules of `collect`, shared with
+    `reparse_archive`. A correction replaces the month's figures only when it was announced later, and the month keeps its FIRST announcement
+    time. Counts into `stats`. True when the row was stored, as `collect` always counted it (a["written"] says whether the database row
+    changed: False when a later announcement for that month was already stored)."""
+    fig, url, found = best if best else (None, None, (None, "none"))
+    if fig is None:
+        stats["no_table"] += 1
+        return False
+    month, how = found
+    stats["month_rejected"] += how.endswith("+rejected")
+    stats["month_from_correction"] += how.startswith("correction")
+    stats["month_over_period"] += how.startswith("name-over-period")
+    stats["month_year_fixed"] += how.startswith("period-year-fixed")
+    stats["month_stale"] += how.endswith("+stale")
+    if month is None:
+        stats["month_guessed"] += 1          # no month in the text: the month before the announcement (report_month)
+        month = report_month(a["at"])
+    a["month"] = month
+    try:
+        with conn.transaction():                       # a savepoint: one bad row must not take the day's other rows down with it
+            cur.execute(
+                """
+                INSERT INTO free_float_monthly (ticker, month_end, free_float_shares, listed_shares, free_float_pct,
+                    prev_free_float_shares, prev_listed_shares, holders_sid, consistent, is_correction, no_pengumuman,
+                    announced_at, first_announced_at, pdf_url, holders, holders_prev, holders_basis)
+                VALUES (%(t)s, %(m)s, %(ff)s, %(ls)s, %(pc)s, %(pff)s, %(pls)s, %(sid)s, %(ok)s, %(corr)s, %(no)s, %(at)s, %(at)s, %(url)s, %(h)s, %(hp)s, %(hb)s)
+                ON CONFLICT (ticker, month_end) DO UPDATE SET
+                    free_float_shares = EXCLUDED.free_float_shares, listed_shares = EXCLUDED.listed_shares,
+                    free_float_pct = EXCLUDED.free_float_pct, prev_free_float_shares = EXCLUDED.prev_free_float_shares,
+                    prev_listed_shares = EXCLUDED.prev_listed_shares, holders_sid = EXCLUDED.holders_sid,
+                    holders = EXCLUDED.holders, holders_prev = EXCLUDED.holders_prev, holders_basis = EXCLUDED.holders_basis,
+                    consistent = EXCLUDED.consistent, is_correction = EXCLUDED.is_correction,
+                    no_pengumuman = EXCLUDED.no_pengumuman, announced_at = EXCLUDED.announced_at, pdf_url = EXCLUDED.pdf_url,
+                    fetched_at = now(),
+                    first_announced_at = LEAST(free_float_monthly.first_announced_at, EXCLUDED.first_announced_at)
+                WHERE free_float_monthly.announced_at <= EXCLUDED.announced_at
+                """,
+                {"t": a["ticker"], "m": month, "ff": fig.free_float_shares, "ls": fig.listed_shares,
+                 "pc": fig.free_float_pct, "pff": fig.prev_free_float_shares, "pls": fig.prev_listed_shares,
+                 "sid": fig.holders_sid, "ok": fig.consistent, "corr": a["correction"], "no": a["no"],
+                 "at": a["at"], "url": url, "h": fig.holders, "hp": fig.holders_prev, "hb": fig.holders_basis},
+            )
+            a["written"] = getattr(cur, "rowcount", 1) != 0     # test cursors have no rowcount
+            # The month was public from its FIRST announcement, whichever version holds the figures.
+            cur.execute(
+                "UPDATE free_float_monthly SET first_announced_at = LEAST(first_announced_at, %(at)s) "
+                "WHERE ticker = %(t)s AND month_end = %(m)s",
+                {"at": a["at"], "t": a["ticker"], "m": month},
+            )
+    except Exception as exc:  # noqa: BLE001 - one announcement that the database refuses is counted and skipped (18 Nov 2026: an out-of-range count crashed a whole chunk)
+        _count_error(stats, f"store {a['ticker']}", exc)
+        return False
+    stats["inconsistent"] += not fig.consistent
+    stats["stored"] += 1
+    return True
 
 
 def collect(start: date, end: date, *, refetch: bool = False, delay: float | None = None) -> dict:
@@ -336,7 +399,6 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                         stats["skipped"] += 1
                         continue
                     cands: list = []        # every attachment that parsed, until one has a usable holder block (see pick_figures)
-                    fig, url, month = None, None, None
                     for u in a["urls"]:
                         try:
                             blob = src.fetch_pdf(u)
@@ -373,57 +435,10 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                             if got.holders is not None:
                                 break               # a usable holder block: no need to download the other attachments
                     best = pick_figures(cands)
-                    fig, url, found = best if best else (None, None, (None, "none"))
                     if stats["blocked"]:
                         break                       # 429: stop asking; the day's stored rows are committed below
-                    if fig is None:
-                        stats["no_table"] += 1
-                        continue
-                    month, how = found
-                    stats["month_rejected"] += how.endswith("+rejected")
-                    stats["month_from_correction"] += how.startswith("correction")
-                    stats["month_over_period"] += how.startswith("name-over-period")
-                    stats["month_year_fixed"] += how.startswith("period-year-fixed")
-                    stats["month_stale"] += how.endswith("+stale")
-                    if month is None:
-                        stats["month_guessed"] += 1          # no month in the text: the month before the announcement (report_month)
-                        month = report_month(a["at"])
-                    try:
-                        with conn.transaction():                       # a savepoint: one bad row must not take the day's other rows down with it
-                            cur.execute(
-                                """
-                                INSERT INTO free_float_monthly (ticker, month_end, free_float_shares, listed_shares, free_float_pct,
-                                    prev_free_float_shares, prev_listed_shares, holders_sid, consistent, is_correction, no_pengumuman,
-                                    announced_at, first_announced_at, pdf_url, holders, holders_prev, holders_basis)
-                                VALUES (%(t)s, %(m)s, %(ff)s, %(ls)s, %(pc)s, %(pff)s, %(pls)s, %(sid)s, %(ok)s, %(corr)s, %(no)s, %(at)s, %(at)s, %(url)s, %(h)s, %(hp)s, %(hb)s)
-                                ON CONFLICT (ticker, month_end) DO UPDATE SET
-                                    free_float_shares = EXCLUDED.free_float_shares, listed_shares = EXCLUDED.listed_shares,
-                                    free_float_pct = EXCLUDED.free_float_pct, prev_free_float_shares = EXCLUDED.prev_free_float_shares,
-                                    prev_listed_shares = EXCLUDED.prev_listed_shares, holders_sid = EXCLUDED.holders_sid,
-                                    holders = EXCLUDED.holders, holders_prev = EXCLUDED.holders_prev, holders_basis = EXCLUDED.holders_basis,
-                                    consistent = EXCLUDED.consistent, is_correction = EXCLUDED.is_correction,
-                                    no_pengumuman = EXCLUDED.no_pengumuman, announced_at = EXCLUDED.announced_at, pdf_url = EXCLUDED.pdf_url,
-                                    fetched_at = now(),
-                                    first_announced_at = LEAST(free_float_monthly.first_announced_at, EXCLUDED.first_announced_at)
-                                WHERE free_float_monthly.announced_at <= EXCLUDED.announced_at
-                                """,
-                                {"t": a["ticker"], "m": month, "ff": fig.free_float_shares, "ls": fig.listed_shares,
-                                 "pc": fig.free_float_pct, "pff": fig.prev_free_float_shares, "pls": fig.prev_listed_shares,
-                                 "sid": fig.holders_sid, "ok": fig.consistent, "corr": a["correction"], "no": a["no"],
-                                 "at": a["at"], "url": url, "h": fig.holders, "hp": fig.holders_prev, "hb": fig.holders_basis},
-                            )
-                            # The month was public from its FIRST announcement, whichever version holds the figures.
-                            cur.execute(
-                                "UPDATE free_float_monthly SET first_announced_at = LEAST(first_announced_at, %(at)s) "
-                                "WHERE ticker = %(t)s AND month_end = %(m)s",
-                                {"at": a["at"], "t": a["ticker"], "m": month},
-                            )
-                    except Exception as exc:  # noqa: BLE001 - one announcement that the database refuses is counted and skipped (18 Nov 2026: an out-of-range count crashed a whole chunk)
-                        _count_error(stats, f"store {a['ticker']}", exc)
-                        continue
-                    have.add((a["ticker"], a["no"]))
-                    stats["inconsistent"] += not fig.consistent
-                    stats["stored"] += 1
+                    if _store_figures(conn, cur, a, best, stats):
+                        have.add((a["ticker"], a["no"]))
                 conn.commit()                       # one day at a time: an interrupted backfill keeps what it stored
             day += timedelta(days=1)
         status, note = run_status(stats)
@@ -458,6 +473,110 @@ def run_status(stats: dict) -> tuple[str, str | None]:
         parts.append(f"{stats['month_guessed']} reports named no month (month before the announcement used)")
     mostly_unread = stats["no_table"] > stats["stored"]
     return ("partial" if stats["errors"] or mostly_unread else "ok"), ("; ".join(parts) or None)
+
+
+def archived_files(root, stem: str, order: list[str] | None = None) -> list:
+    """The archived PDFs of one announcement (`<root>/<stem>/*.pdf`), in download order when `order` (their paths as raw_artifacts
+    recorded them, oldest row first) is given, else by name."""
+    import glob
+    import os
+
+    files = sorted(glob.glob(str(root / stem / "*.pdf")))
+    if order:
+        rank = {os.path.basename(p): i for i, p in enumerate(order)}
+        files.sort(key=lambda f: rank.get(os.path.basename(f), len(rank)))
+    return files
+
+
+def reparse_archive(start: date, end: date, *, apply: bool = False) -> dict:
+    """Store the LBRE announcements of `start`..`end` (announcement days, inclusive) that are NOT in free_float_monthly yet, read
+    from the raw archive only: the day lists (idx_lbre/<day>/*.json) and the PDFs (idx_lbre_pdf/<ticker>-<no>/*.pdf). No request
+    to IDX. The parsing, the month rule and the storing are `collect`'s own (`parse_lbre`, `report_period`, `pick_figures`,
+    `_store_figures`), so the result is what `collect --backfill` would store today, without downloading anything.
+
+    Written 13 Dec 2026: announcements that gave "no table" with an older parser are never read again by the EOD run (its window is
+    the last 10 calendar days), so e.g. BAJA's October corrections of 27-30 Nov stayed out of the table after the parser was fixed.
+    Without `apply` everything runs inside one transaction that is rolled back: the report says what WOULD change. `pdf_url` is the
+    attachment URL when the archived files match the attachment list one to one (download order from raw_artifacts), else NULL."""
+    from . import artifacts
+    from .config import CONFIG
+    from .db import connect
+    from .engine import _log
+
+    lists = artifacts.on_disk(CONFIG.artifact_dir / RAW_SOURCE)
+    root = artifacts.on_disk(CONFIG.artifact_dir / RAW_PDF_SOURCE)
+    stats = {"days": 0, "announcements": 0, "already": 0, "no_pdf": 0, "unreadable": 0, "stored": 0, "skipped": 0, "no_table": 0,
+             "inconsistent": 0, "errors": 0, "blocked": 0, "why": "", "first_error": "", "month_rejected": 0, "month_from_correction": 0,
+             "month_guessed": 0, "month_over_period": 0, "month_year_fixed": 0, "month_stale": 0,
+             "inserted": [], "replaced": [], "kept_newer": [], "no_table_list": [], "no_pdf_list": []}
+    anns: dict[tuple[str, str], dict] = {}
+    day = start
+    while day <= end:
+        folder = lists / day.isoformat()
+        if folder.is_dir():
+            stats["days"] += 1
+            for f in sorted(folder.glob("*.json")):
+                for a in parse_list(f.read_bytes()):
+                    anns.setdefault((a["ticker"], a["no"]), a)
+        day += timedelta(days=1)
+    stats["announcements"] = len(anns)
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT ticker, month_end, no_pengumuman, announced_at FROM free_float_monthly")
+        rows = cur.fetchall()
+        have = {(t, n) for t, _m, n, _at in rows}
+        month_row = {(t, m): (n, at) for t, m, n, at in rows}          # what each month holds now: inserted vs replaced vs kept
+        cur.execute("SELECT path FROM raw_artifacts WHERE source = %s ORDER BY id", (RAW_PDF_SOURCE,))
+        order: dict[str, list[str]] = {}
+        for (path,) in cur.fetchall():
+            parts = str(path).replace("\\", "/").split("/")
+            if len(parts) >= 2:
+                order.setdefault(parts[-2], []).append(path)
+        for a in sorted(anns.values(), key=lambda x: (x["at"], x["ticker"], x["no"])):
+            key = (a["ticker"], a["no"])
+            if key in have:
+                stats["already"] += 1
+                continue
+            stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{a['ticker']}-{a['no']}")[:120]
+            files = archived_files(root, stem, order.get(stem))
+            if not files:
+                stats["no_pdf"] += 1
+                stats["no_pdf_list"].append(f"{a['ticker']} {a['no']}")
+                continue
+            urls = a["urls"] if len(a["urls"]) == len(files) else [None] * len(files)
+            cands: list = []
+            for f, u in zip(files, urls, strict=True):
+                try:
+                    with open(f, "rb") as fh:
+                        text = _pdf_text(fh.read())
+                except Exception as exc:  # noqa: BLE001 - a corrupt archived file: counted, the next file is tried
+                    stats["unreadable"] += 1
+                    _count_error(stats, f"read {a['ticker']}", exc)
+                    continue
+                got = parse_lbre(text)
+                if got is not None:
+                    cands.append((got, u, report_period(text, a["at"])))
+            if not _store_figures(conn, cur, a, pick_figures(cands), stats):
+                if not cands:
+                    stats["no_table_list"].append(f"{a['ticker']} {a['no']}")
+                continue
+            have.add(key)
+            prev = month_row.get((a["ticker"], a["month"]))
+            line = f"{a['ticker']} {a['month'].isoformat()} {a['no']} ({a['at']:%Y-%m-%d})"
+            if not a.get("written", True):
+                stats["kept_newer"].append(f"{line}; the month keeps {prev[0]} ({prev[1]:%Y-%m-%d})" if prev else line)
+            elif prev:
+                stats["replaced"].append(f"{line}; was {prev[0]} ({prev[1]:%Y-%m-%d})")
+            else:
+                stats["inserted"].append(line)
+            if a.get("written", True):
+                month_row[(a["ticker"], a["month"])] = (a["no"], a["at"])
+        if apply:
+            status, note = run_status(stats)
+            _log(cur, "reparse_free_float", end, status, len(stats["inserted"]) + len(stats["replaced"]), note)   # rows that changed
+            conn.commit()
+        else:
+            conn.rollback()
+    return stats
 
 
 def reparse_holders(*, apply: bool = False) -> dict:

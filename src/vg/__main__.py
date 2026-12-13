@@ -188,6 +188,13 @@ def build_parser() -> argparse.ArgumentParser:
                          help="re-read the archived LBRE PDFs of reports whose holder count is 0 and rewrite their holder columns (no IDX request; counts only without --apply)")
     rph.add_argument("--apply", action="store_true", help="write the corrected holder columns (the default only counts)")
 
+    rpf = sub.add_parser("reparse-free-float",
+                         help="store the LBRE announcements missing from free_float_monthly, read from the archived lists and PDFs with today's parser "
+                              "(no IDX request; reports only without --apply)")
+    rpf.add_argument("start", type=date.fromisoformat, help="first announcement day")
+    rpf.add_argument("end", type=date.fromisoformat, help="last announcement day (inclusive)")
+    rpf.add_argument("--apply", action="store_true", help="write (the default runs inside a transaction that is rolled back)")
+
     rpi = sub.add_parser("reparse-insiders",
                          help="read the archived insider pages again with the current parser and add the rows insider_trades lacks (no feed request; "
                               "counts only without --apply)")
@@ -724,6 +731,22 @@ def main(argv: list[str] | None = None) -> int:
             if res[key]:
                 print(f"  {key}: {', '.join(f'{t} {mo}' for t, mo in res[key])}")
         return 0
+
+    if args.cmd == "reparse-free-float":
+        from . import freefloat as _ff
+
+        res = _ff.reparse_archive(args.start, args.end, apply=args.apply)
+        print(f"reparse-free-float {args.start}..{args.end}: {res['days']} archived days, {res['announcements']} announcements, {res['already']} already stored; "
+              f"{len(res['inserted'])} new months, {len(res['replaced'])} replace an earlier report, {len(res['kept_newer'])} older than what is stored; "
+              f"{res['no_table']} no table, {res['no_pdf']} no archived PDF, {res['unreadable']} unreadable files, {res['errors']} errors; "
+              + ("written" if args.apply else "nothing written (use --apply)"))
+        for key in ("inserted", "replaced", "kept_newer", "no_table_list", "no_pdf_list"):
+            for line in res[key]:
+                print(f"  {key}: {line}")
+        note = _ff.run_status(res)[1]
+        if note:
+            print(f"  note: {note}")
+        return 0 if not res["errors"] else 1
 
     if args.cmd == "reparse-insiders":
         from . import arjum_collect as ajc
