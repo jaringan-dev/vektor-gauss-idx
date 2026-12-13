@@ -15,10 +15,12 @@ R403 = IdxAccessBlocked("IDX file x unreachable after 3 attempts: HTTP 403, cont
 class _Cur:
     fail_ticker = None                                  # the INSERT of this ticker raises, like a database that refuses one row
     inserts: list = []  # noqa: RUF012
+    months: dict = {}  # noqa: RUF012                  # ticker -> month_end it was stored under
 
     def execute(self, sql="", params=None, *a, **k):
         if "INSERT INTO free_float_monthly" in sql:
             _Cur.inserts.append(params["t"])
+            _Cur.months[params["t"]] = params["m"]
             if params["t"] == _Cur.fail_ticker:
                 raise ValueError("integer out of range")
 
@@ -315,3 +317,19 @@ def test_the_first_error_text_reaches_run_log(rig, monkeypatch):
     s = ff.collect(D1, D1)
     assert s["errors"] == 1 and s["first_error"].startswith("store AAAA: ")
     assert logged[0][3] == "partial" and "(first: store AAAA: " in logged[0][5]
+
+
+def test_a_month_that_ends_after_the_announcement_is_not_stored_and_is_counted(rig, monkeypatch):
+    """KAEF 5 Feb 2026 printed 'berakhir pada 31 Agustus 2027': it was stored as Aug 2027 and January 2026 was missing (13 Dec 2026)."""
+    import vg.engine
+
+    logged = []
+    monkeypatch.setattr(vg.engine, "_log", lambda *a, **k: logged.append(a))
+    monkeypatch.setattr(ff, "parse_lbre", lambda text: _figures())
+    monkeypatch.setattr(ff, "_pdf_text", lambda blob: "Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada 31 Agustus 2027")
+    _Cur.months = {}
+    s = ff.collect(D1, D1)                                                      # announced 16 Nov 2026
+    assert s["stored"] == 2 and s["month_rejected"] == 2 and s["month_guessed"] == 2
+    assert _Cur.months == {"AAAA": date(2026, 10, 31), "BBBB": date(2026, 10, 31)}  # the month before the announcement
+    assert "2 reports named a month that ends after their announcement (not used)" in logged[0][5]
+    assert "2 reports named no month (month before the announcement used)" in logged[0][5]

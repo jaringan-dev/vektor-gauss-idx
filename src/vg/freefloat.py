@@ -154,19 +154,89 @@ def report_month(announced: datetime) -> date:
 
 _MONTHS = {m: i for i, m in enumerate(("januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september",
                                         "oktober", "november", "desember"), start=1)}
-_RE_MONTH = re.compile(r"\b(" + "|".join(_MONTHS) + r")\s+(20\d\d)\b", re.IGNORECASE)
+# The bilingual template's English line ("... registration which ends in 31 October 2026"): the English names that differ.
+_MONTHS |= {m: i for i, m in enumerate(("january", "february", "march", "april", "may", "june", "july", "august", "september",
+                                         "october", "november", "december"), start=1)}
+_MONTH_RX = "(" + "|".join(sorted(_MONTHS, key=len, reverse=True)) + r")\s+(20\d\d)"
+_RE_MONTH = re.compile(r"\b" + _MONTH_RX + r"\b", re.IGNORECASE)
+# The period sentence (sample of 800 archived reports, 13 Dec 2026: "yang berakhir pada 31 Oktober 2026" in 632, "which ends in" in 146;
+# the holder list attachments say "PER TANGGAL 31 Agustus 2023", the free-float table "Posisi per 30 September 2026").
+_RE_PERIOD = re.compile(r"(?:berakhir\s+pada|which\s+ends?\s+in|ended\s+on|posisi\s+per|per\s+tanggal)\s*:?\s+(?:tanggal\s+)?(?:\d{1,2}\s+)?"
+                        + _MONTH_RX + r"\b", re.IGNORECASE)
+# The date of ANOTHER letter, on the line that names it: "Mengoreksi surat kami nomor : 031/... tanggal 08 Oktober 2026",
+# "Correction to our previous announcement number : ... dated 24 April 2026". Never a report month.
+_RE_LETTER = re.compile(r"(?:surat|announcement|letter)[^\n]{0,120}?(?:tanggal|tgl\.?|dated)\s+(\d{1,2})\s+" + _MONTH_RX + r"\b", re.IGNORECASE)
 
 
-def stated_month(text: str) -> date | None:
-    """The report month named in the LBRE text (the most frequent 'Bulan YYYY'), as its last calendar day; None if absent."""
+def _month_end(y: int, m: int) -> date:
+    return date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
+
+
+def report_period(text: str, announced: datetime | date | None = None) -> tuple[date | None, str]:
+    """(report month as its last day, how it was found) from the LBRE text, in this order:
+      'period'      the period sentence ("berakhir pada 31 Oktober 2026" / "which ends in ..." / "per tanggal ...");
+    'name-over-period'  the period sentence names another month than the one expected from the announcement day (the month before
+                  it) while an attachment name gives that expected month (CLEO, 10 Apr 2025: "berakhir pada 31 Maret 2024" next to
+                  "CLEO PER MARET 2025.pdf"): the expected month;
+      'correction'  otherwise, in a correction, the month before the corrected letter's date (ASPI, 10 Nov 2026: a correction of the
+                    letter of 9 Nov 2026 whose only other month was the name of an unrelated attachment, "... JUNI 2026.pdf");
+      'name'        otherwise the most frequent other 'Bulan YYYY' (attachment names, "Bulan dan Tahun : ..."), letter dates left out;
+      'none'        nothing usable: (None, ...) and the caller falls back to `report_month`.
+    With `announced`, a month that ends AFTER the announcement day cannot be the report: it is skipped and the next rule is tried. When
+    the skipped month came from the period sentence (KAEF, 5 Feb 2026: "berakhir pada 31 Agustus 2027") the tag gets '+rejected' so the
+    collector counts it; letter dates ("Jakarta, 01 Februari 2024") are skipped as a matter of course and not counted (review 13 Dec 2026:
+    90 stored months ended after their own announcement, 1,006 rows looked public too early)."""
     from collections import Counter
 
-    hits = Counter((int(y), _MONTHS[m.lower()]) for m, y in _RE_MONTH.findall(text))
-    if not hits:
+    day = announced.date() if isinstance(announced, datetime) else announced
+    rejected = False
+
+    def ok(end: date) -> bool:
+        return day is None or end <= day
+
+    def pick(pairs, *, count: bool = False) -> date | None:
+        """The most frequent month that is possible; a tie goes to the month nearest the expected one (KKGI 2024: a regulation dated
+        2012 was named as often as the report month)."""
+        nonlocal rejected
+        near = (lambda ym: 0) if expected is None else (lambda ym: abs((ym[0] - expected.year) * 12 + ym[1] - expected.month))
+        for (y, m), _n in sorted(Counter(pairs).items(), key=lambda kv: (-kv[1], near(kv[0]))):
+            end = _month_end(y, m)
+            if ok(end):
+                return end
+            rejected = rejected or count
         return None
-    y, m = hits.most_common(1)[0][0]
-    nxt = date(y + (m == 12), m % 12 + 1, 1)
-    return nxt - timedelta(days=1)
+
+    letters = list(_RE_LETTER.finditer(text))
+    spans = [(x.start(1), x.end()) for x in letters]          # only the date itself; the words before it may hold a period sentence
+    period_spans = [x.span() for x in _RE_PERIOD.finditer(text)]
+    others = [(int(x.group(2)), _MONTHS[x.group(1).lower()]) for x in _RE_MONTH.finditer(text)
+              if not any(a <= x.start() < b for a, b in spans) and not any(a <= x.start() < b for a, b in period_spans)]
+    expected = None if day is None else day.replace(day=1) - timedelta(days=1)
+    tag = "none"
+    end = pick(((int(y), _MONTHS[m.lower()]) for m, y in _RE_PERIOD.findall(text)), count=True)
+    if end is not None:
+        tag = "period"
+        if expected is not None and end != expected and (expected.year, expected.month) in others:
+            end, tag = expected, "name-over-period"
+    else:
+        if letters:
+            d, mname, y = letters[0].group(1), letters[0].group(2), letters[0].group(3)
+            try:
+                first = date(int(y), _MONTHS[mname.lower()], int(d)).replace(day=1)
+            except ValueError:                      # "tanggal 31 Februari": no date, so no month from it
+                first = None
+            if first is not None and ok(first - timedelta(days=1)):
+                end, tag = first - timedelta(days=1), "correction"
+        if end is None:
+            end = pick(others)
+            if end is not None:
+                tag = "name"
+    return end, tag + ("+rejected" if rejected else "")
+
+
+def stated_month(text: str, announced: datetime | date | None = None) -> date | None:
+    """The report month named in the LBRE text, as its last calendar day; None if absent (see `report_period`)."""
+    return report_period(text, announced)[0]
 
 
 # ---- IDX + database ------------------------------------------------------------------------------------------------
@@ -224,7 +294,8 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
 
     src = IdxDisclosureSource(keyword=KEYWORD)
     stats = {"days": 0, "announcements": 0, "stored": 0, "skipped": 0, "no_table": 0, "inconsistent": 0, "errors": 0, "blocked": 0, "why": "",
-             "first_error": ""}
+             "first_error": "", "month_rejected": 0, "month_from_correction": 0, "month_guessed": 0,
+             "month_over_period": 0}
     streak = downloads = 0
     pause = REQUEST_DELAY if delay is None else delay
     with connect() as conn, conn.cursor() as cur:
@@ -279,16 +350,23 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                             time.sleep(pause)
                         got = parse_lbre(text)
                         if got is not None:
-                            cands.append((got, u, stated_month(text)))
+                            cands.append((got, u, report_period(text, a["at"])))
                             if got.holders is not None:
                                 break               # a usable holder block: no need to download the other attachments
                     best = pick_figures(cands)
-                    fig, url, month = best if best else (None, None, None)
+                    fig, url, found = best if best else (None, None, (None, "none"))
                     if stats["blocked"]:
                         break                       # 429: stop asking; the day's stored rows are committed below
                     if fig is None:
                         stats["no_table"] += 1
                         continue
+                    month, how = found
+                    stats["month_rejected"] += how.endswith("+rejected")
+                    stats["month_from_correction"] += how.startswith("correction")
+                    stats["month_over_period"] += how.startswith("name-over-period")
+                    if month is None:
+                        stats["month_guessed"] += 1          # no month in the text: the month before the announcement (report_month)
+                        month = report_month(a["at"])
                     try:
                         with conn.transaction():                       # a savepoint: one bad row must not take the day's other rows down with it
                             cur.execute(
@@ -308,7 +386,7 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                                     first_announced_at = LEAST(free_float_monthly.first_announced_at, EXCLUDED.first_announced_at)
                                 WHERE free_float_monthly.announced_at <= EXCLUDED.announced_at
                                 """,
-                                {"t": a["ticker"], "m": month or report_month(a["at"]), "ff": fig.free_float_shares, "ls": fig.listed_shares,
+                                {"t": a["ticker"], "m": month, "ff": fig.free_float_shares, "ls": fig.listed_shares,
                                  "pc": fig.free_float_pct, "pff": fig.prev_free_float_shares, "pls": fig.prev_listed_shares,
                                  "sid": fig.holders_sid, "ok": fig.consistent, "corr": a["correction"], "no": a["no"],
                                  "at": a["at"], "url": url, "h": fig.holders, "hp": fig.holders_prev, "hb": fig.holders_basis},
@@ -317,7 +395,7 @@ def collect(start: date, end: date, *, refetch: bool = False, delay: float | Non
                             cur.execute(
                                 "UPDATE free_float_monthly SET first_announced_at = LEAST(first_announced_at, %(at)s) "
                                 "WHERE ticker = %(t)s AND month_end = %(m)s",
-                                {"at": a["at"], "t": a["ticker"], "m": month or report_month(a["at"])},
+                                {"at": a["at"], "t": a["ticker"], "m": month},
                             )
                     except Exception as exc:  # noqa: BLE001 - one announcement that the database refuses is counted and skipped (18 Nov 2026: an out-of-range count crashed a whole chunk)
                         _count_error(stats, f"store {a['ticker']}", exc)
@@ -347,6 +425,12 @@ def run_status(stats: dict) -> tuple[str, str | None]:
         parts.append(f"{stats['errors']} fetch/parse errors" + (f" (first: {stats['first_error']})" if stats.get("first_error") else ""))
     if stats["no_table"]:
         parts.append(f"{stats['no_table']} of {stats['stored'] + stats['no_table']} read announcements had no free-float table")
+    if stats.get("month_rejected"):
+        parts.append(f"{stats['month_rejected']} reports named a month that ends after their announcement (not used)")
+    if stats.get("month_over_period"):
+        parts.append(f"{stats['month_over_period']} reports' period sentence disagreed with their attachment names (expected month used)")
+    if stats.get("month_guessed"):
+        parts.append(f"{stats['month_guessed']} reports named no month (month before the announcement used)")
     mostly_unread = stats["no_table"] > stats["stored"]
     return ("partial" if stats["errors"] or mostly_unread else "ok"), ("; ".join(parts) or None)
 

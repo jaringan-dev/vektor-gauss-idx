@@ -313,3 +313,73 @@ def test_the_reparse_command_counts_by_default_and_writes_only_with_apply(monkey
                         "unchanged": 0, "no_pdf": [], "unreadable": [], "ambiguous": [], "updated": 1 if apply else 0})[1])
     assert cli.main(["reparse-holders"]) == 0 and "nothing written (use --apply)" in capsys.readouterr().out and seen == [False]
     assert cli.main(["reparse-holders", "--apply"]) == 0 and "1 updated" in capsys.readouterr().out and seen == [False, True]
+
+
+# ---- the report month (review 13 Dec 2026: 90 stored months ended after their own announcement; 1,006 rows looked public too early).
+# Lines below are from archived reports, as pdfplumber extracts them.
+
+KAEF_JAN_2026 = "Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada 31 Agustus 2027"     # the issuer's typo
+KAEF_JAN_2026_FIX = ("Mengoreksi surat kami nomor : 003/PR000/05/II/2026 tanggal 05 Februari 2026 perihal Laporan Bulanan Registrasi\n"
+                     + KAEF_JAN_2026)
+MAHA_SEP_2026_FIX = "Mengoreksi surat kami nomor : 031/MHA-CORSEC/LPR/X/2026 tanggal 08 Oktober 2026 perihal Laporan Bulanan"
+AALI_MAR_2026_FIX = ("Mengoreksi surat kami nomor : FIN-IR/AAL/EXT/009/IV/2026 tanggal 10 April 2026 perihal Laporan Bulanan Registrasi\n"
+                     "Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada 31 Maret 2026\n"
+                     "Correction to our previous announcement number : FIN-IR/AAL/EXT/009A/IV/2026 dated 24 April 2026 with the subject")
+ENGLISH = "The Company submits the Monthly Report on Securities Holder Registration which ends in 31 October 2026"
+
+
+def test_the_period_sentence_wins_over_letter_dates():
+    assert ff.report_period(AALI_MAR_2026_FIX, datetime(2026, 4, 24, 16, 0)) == (date(2026, 3, 31), "period")
+    assert ff.report_period(ENGLISH, datetime(2026, 11, 9, 9, 0)) == (date(2026, 10, 31), "period")
+
+
+def test_a_month_after_the_announcement_is_rejected_and_says_so():
+    assert ff.report_period(KAEF_JAN_2026, datetime(2026, 2, 5, 14, 51)) == (None, "none+rejected")      # caller: report_month -> Jan 2026
+    assert ff.report_period(KAEF_JAN_2026_FIX, datetime(2026, 2, 6, 8, 55)) == (date(2026, 1, 31), "correction+rejected")
+    assert ff.report_period(KAEF_JAN_2026) == (date(2027, 8, 31), "period")                              # without a date nothing is judged
+
+
+def test_a_correction_that_only_names_the_corrected_letter_is_the_month_before_that_letter():
+    assert ff.report_period(MAHA_SEP_2026_FIX, datetime(2026, 10, 23, 10, 0)) == (date(2026, 9, 30), "correction")
+
+
+def test_letter_dates_never_count_as_the_month_but_attachment_names_do():
+    text = "Jakarta, tanggal 07 Oktober 2026\nLampiran 1. DPS - Laporan Bulan September 2026"
+    assert ff.report_period(text, datetime(2026, 10, 7, 18, 0)) == (date(2026, 9, 30), "name")
+    assert ff.report_period("Mengoreksi surat kami tanggal 31 Februari 2026", datetime(2026, 3, 5)) == (None, "none")   # not a date: no crash
+    assert ff.report_period("no month here", datetime(2026, 3, 5)) == (None, "none")
+
+
+def test_the_old_tests_month_examples_still_hold():
+    assert ff.stated_month(BBCA, datetime(2026, 10, 7, 18, 14)) == date(2026, 9, 30)                     # "Posisi per 30 September 2026"
+    assert ff.stated_month(IBFN_NOV_2026, datetime(2026, 12, 8, 9, 0)) == date(2026, 11, 30)
+
+
+# Real lines of three reports where the first version of the rule went wrong (comparison on archived PDFs, 13 Dec 2026).
+CLEO_MAR_2025 = ("Perseroan menyampaikan Laporan Bulanan Registrasi Pemegang Efek yang berakhir pada 31 Maret 2024\n1. CLEO PER MARET 2025..pdf\n"
+                 "The Company hereby announce Monthly Report of Securities Holders Registration which ends in 31 March 2024\n1. CLEO PER MARET 2025..pdf")
+HUMI_AUG_2023_LIST = "PER TANGGAL 31 Agustus 2023\nJakarta,1 September 2023"
+KKGI_JAN_2024_LIST = ("Nomor : HM.03.02/1/2/1/CPS/CPS/EDII-24 Jakarta, 01 Februari 2024\n"
+                      "1. Menunjuk Keputusan Ketua BAPEPAM No.: Kep-669/BL/2012 tanggal 13 Desember 2012 Peraturan Nomor\n"
+                      "Bulan dan Tahun : Januari 2024\nJakarta ,1 Februari 2024")
+
+
+def test_a_period_sentence_with_a_wrong_year_loses_to_an_attachment_name_with_the_expected_month():
+    assert ff.report_period(CLEO_MAR_2025, datetime(2025, 4, 10, 9, 0)) == (date(2025, 3, 31), "name-over-period")
+
+
+def test_a_position_date_is_a_period_not_a_letter_date():
+    assert ff.report_period(HUMI_AUG_2023_LIST, datetime(2023, 9, 8, 9, 0)) == (date(2023, 8, 31), "period")
+
+
+def test_a_regulation_date_is_not_a_letter_and_the_letter_head_date_is_skipped_without_being_counted():
+    assert ff.report_period(KKGI_JAN_2024_LIST, datetime(2024, 2, 7, 9, 0)) == (date(2024, 1, 31), "name")
+
+
+ASPI_OCT_2026_FIX = ("Mengoreksi surat kami nomor : 0367ASPI tanggal 09 November 2026 perihal Laporan Bulanan Registrasi Pemegang\n"
+                     "1. KEP SAHAM DirKom ASPI JUNI 2026.pdf\n"
+                     "Correction to our previous announcement number : 0367R-ASPI dated 10 November 2026 with the subject of Monthly")
+
+
+def test_in_a_correction_the_corrected_letter_beats_an_attachment_name():
+    assert ff.report_period(ASPI_OCT_2026_FIX, datetime(2026, 11, 10, 9, 0)) == (date(2026, 10, 31), "correction")
