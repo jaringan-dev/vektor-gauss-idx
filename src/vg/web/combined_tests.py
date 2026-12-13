@@ -3,7 +3,7 @@ measure adds information to a chart pattern, one row each, read from their saved
 
 Each row shows the question, the frozen rules (file and commit), the frozen verdict, and the primary difference D with its 95% interval in the
 development and the out-of-sample window, as the test saved them. Nothing is recomputed here and nothing is chosen: a test without a snapshot
-is "not run yet". Descriptive only; the page keeps the Not tested label, and no test result changes a tag (observation mode).
+says it has no saved result (a run without `--save`, like the SMC test of 19 Nov 2026, leaves none). Descriptive only; the page keeps the Not tested label, and no test result changes a tag (observation mode).
 `view` is pure (snapshots in, rows out); `load` is the only database part.
 """
 

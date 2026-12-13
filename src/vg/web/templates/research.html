@@ -154,10 +154,10 @@
             <td class="{{ t.oos.d.c }}" data-label="D, out of sample">{{ t.oos.d.t }}<div class="wide-note" style="margin:0">{{ t.oos.d.ci }} p {{ t.oos.p }}</div></td>
             <td data-label="Indep. blocks (out of sample)">{{ t.arms[0] }}: {{ t.oos.eff[0] if t.oos.eff[0] is not none else 'n/a' }}<br>{{ t.arms[1] }}: {{ t.oos.eff[1] if t.oos.eff[1] is not none else 'n/a' }}</td>
             <td class="wrap" style="text-align:left" data-label="Rules and results"><code>{{ t.rules_file }}</code> @ <code>{{ t.rules_commit }}</code>; results in <code>{{ t.doc }}</code>.
-              {% if t.window %}<div class="wide-note" style="margin:2px 0 0">Events {{ t.window[0] }} to {{ t.window[1] }}, out of sample from {{ t.forward_since }}{% if t.computed_at %}; computed {{ t.computed_at }}{% endif %}.</div>{% endif %}</td>
+              <div class="wide-note" style="margin:2px 0 0">{% if t.forward_since %}Out of sample from {{ t.forward_since }}{% if t.last_exit %}; return windows end on or before {{ t.last_exit }}{% endif %}{% endif %}{% if t.computed_at %}; computed {{ t.computed_at }}{% endif %}.</div></td>
             {% else %}
-            <td data-label="Verdict">Not run yet</td><td data-label="D, development">n/a</td><td data-label="D, out of sample">n/a</td><td data-label="Indep. blocks (out of sample)">n/a</td>
-            <td class="wrap" style="text-align:left" data-label="Rules and results">Results will be in <code>{{ t.doc }}</code>.</td>
+            <td data-label="Verdict">No saved result on this server</td><td data-label="D, development">n/a</td><td data-label="D, out of sample">n/a</td><td data-label="Indep. blocks (out of sample)">n/a</td>
+            <td class="wrap" style="text-align:left" data-label="Rules and results">Results, if run, are in <code>{{ t.doc }}</code>.</td>
             {% endif %}
           </tr>
           {% endfor %}

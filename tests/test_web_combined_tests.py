@@ -28,8 +28,8 @@ def _rep(dev_d, oos_d, oos_p, eff=(80.0, 21.0)):
 
 
 def _payload(module, key, verdict, rep, reasons=()):
-    return {"rules": {"file": module.RULES_FILE, "commit": module.RULES_COMMIT}, "window": ["2023-01-03", "2026-10-30"],
-            "forward_since": "2026-01-02", "params": {"reps": 2000},
+    return {"rules": {"file": module.RULES_FILE, "commit": module.RULES_COMMIT}, "window": ["2020-01-02", "2026-11-27"],
+            "forward_since": "2026-01-02", "last_exit": "2026-11-06", "params": {"reps": 2000},
             "primary": {"report": rep, "verdict": {key: verdict, "worth_discussing_as_signal": False, "reasons": list(reasons)}}}
 
 
@@ -74,10 +74,11 @@ def test_research_page_shows_the_section_even_without_the_main_snapshot(client, 
     r = client.get("/research")
     assert r.status_code == 200
     text = _section(r.text)
-    for needle in ("Combined tests: technical × transactions", "Not tested as a signal", "Not supported", "Partial", "Not run yet",
+    for needle in ("Combined tests: technical × transactions", "Not tested as a signal", "Not supported", "Partial", "No saved result on this server",
                    "+0.17%", "[-0.23%, +0.62%]", "p 0.041", smc_research.RULES_COMMIT, ta_flow_research.RULES_COMMIT,
-                   "ANALISIS-BREAKOUT-FLOW.md", "before 9 Nov 2026"):
+                   "ANALISIS-BREAKOUT-FLOW.md", "before 9 Nov 2026", "Out of sample from 2026-01-02"):
         assert needle in text, needle
+    assert "Events " not in text and "2020-01-02" not in text and "Not run yet" not in text   # the payload window is the loaded calendar, not the events
     low = text.lower()
     assert not [w for w in FORBIDDEN if re.search(rf"\b{re.escape(w)}\b", low)]
 
