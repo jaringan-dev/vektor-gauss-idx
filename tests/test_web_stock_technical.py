@@ -1,0 +1,154 @@
+"""The "Technical × transactions" panel on /stock (web/techflow.py): the view built from synthetic rows, and the rendered page."""
+
+import re
+from datetime import timedelta
+from decimal import Decimal as D
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("psycopg")
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from vg.web import glossary, techflow  # noqa: E402
+from vg.web import stock as stockmod  # noqa: E402
+from vg.web.narrative import FORBIDDEN  # noqa: E402
+
+from . import test_web_stock as _ws  # noqa: E402
+from .test_web_stock import LATEST, _raw, _with_zones  # noqa: E402
+
+client = _ws.client          # the stock page's own fixture (stubbed freshness, tracker and assets)
+
+
+def _ta_bars(n=260, start=1000.0, step=2.0, volume=1_000_000, split=1):
+    """n traded sessions ending on LATEST, close rising by `step` a session; high/low = close ± 10."""
+    days = [LATEST - timedelta(days=i) for i in range(n)][::-1]
+    out = []
+    for i, d in enumerate(days):
+        c = start + step * i
+        out.append((d, D(c), D(c + 10), D(c - 10), D(c), D(volume), D(split)))
+    return out
+
+
+def _flow_raw(nff_d0=5e9, nff_w1=20e9, fb=(-3e9, -1e9), retail=(-2e9, -2e9), bpi=(0.12, 0.05, -0.02, 0.08, None)):
+    raw = _with_zones(_raw())
+    c0 = list(raw["comps"][0])
+    c0[1], c0[2], c0[8], c0[9] = D(nff_d0), D(nff_w1), D(fb[0]), D(fb[1])
+    raw["comps"] = [tuple(c0), *raw["comps"][1:]]
+    raw["scoring"] = [(LATEST - timedelta(days=i), None if b is None else D(str(b)), None, None, None, None, None,
+                       D(retail[0]) if i == 0 else None, D(retail[1]) if i == 0 else None, None, None, None)
+                      for i, b in enumerate(bpi)]
+    raw["ta_bars"] = _ta_bars()
+    return raw
+
+
+def test_split_adjustment_of_the_rows():
+    rows = techflow.ta_rows([(LATEST, D(100), D(110), D(90), D(105), D(1000), D("0.5"))])
+    assert rows == [(LATEST, 50.0, 55.0, 45.0, 52.5, 2000.0)]      # prices × factor, volume ÷ factor
+
+
+def test_view_readings_and_side_by_side_lines():
+    raw = _flow_raw()
+    v = techflow.view(raw["ta_bars"], raw, 1400.0)
+    assert v["asof"] == LATEST.isoformat() and not v["stale"] and v["sessions"] == 260
+    assert v["trend"] == "above both"
+    tech = {r["k"]: r for r in v["tech"]}
+    assert tech["RSI 14"]["v"] == "100" and tech["RSI 14"]["note"] == "high range (70 or above)"     # every change a gain
+    assert tech["MACD 12/26/9"]["v"] == "14"                                                           # straight line: 7 × step 2
+    assert tech["Volume"]["v"] == "1.00×" and "ordinary" in tech["Volume"]["note"]
+    flow = {r["k"]: r for r in v["flow"]}
+    assert flow["Foreign flow (IDX), today"]["v"] == "+5.0B"
+    assert flow["Foreign-based brokers' net, today"]["v"] == "-3.0B to -1.0B"
+    assert flow["Foreign-based brokers' net, today"]["c"] == "neg"
+    assert flow["BPI (top 3), today"]["v"] == "+12.0 pts" and "positive on 3 of the last 4" in flow["BPI (top 3), today"]["note"]
+    assert flow["Retail brokers' net, today"]["v"] == "-2.0B"
+    lines = " ".join(v["lines"])
+    assert "above both its 50- and 200-session averages" in lines and "foreign investors (IDX) net bought 20.0B" in lines
+    assert "the two foreign measures disagree" in lines                     # IDX +5.0B, foreign-based brokers certainly net sellers
+    assert "retail brokers sold on balance today (-2.0B)" in lines
+    assert "above the biggest buyers' 10-session average price (1,400)" in lines
+
+
+def test_no_disagreement_line_when_the_measures_agree_or_the_sign_is_uncertain():
+    for fb in ((1e9, 3e9), (-1e9, 2e9)):
+        raw = _flow_raw(fb=fb)
+        assert not any("disagree" in s for s in techflow.view(raw["ta_bars"], raw, None)["lines"])
+
+
+def test_missing_data_gives_na_and_no_invented_lines():
+    raw = _raw()                                              # no scoring, no zones, comps of another day
+    raw["comps"] = [(LATEST - timedelta(days=1), *raw["comps"][0][1:])]
+    v = techflow.view(_ta_bars(n=30), raw, None)
+    tech = {r["k"]: r for r in v["tech"]}
+    assert tech["SMA 200"]["v"] == "N/A" and "needs 200 traded sessions (30 available)" in tech["SMA 200"]["note"]
+    assert v["trend"] is None
+    assert all(r["v"] == "N/A" for r in v["flow"])
+    assert v["lines"] == []
+    assert techflow.view([], raw, None) is None
+
+
+def test_stale_when_the_latest_session_has_no_trades():
+    raw = _flow_raw()
+    raw["latest"] = LATEST + timedelta(days=1)
+    assert techflow.view(raw["ta_bars"], raw, None)["stale"] is True
+
+
+def test_every_term_key_in_the_panel_is_in_the_glossary():
+    raw = _flow_raw()
+    v = techflow.view(raw["ta_bars"], raw, 1400.0)
+    keys = {r["term"] for r in v["tech"] + v["flow"] if r["term"]}
+    assert keys and keys <= set(glossary.TERMS)
+
+
+def _panel(html: str) -> str:
+    i = html.index('id="technical"')
+    return html[i:html.index('id="risk"', i)]
+
+
+def test_stock_page_renders_the_panel_labelled_not_tested(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _flow_raw())
+    r = client.get("/stock/BBCA")
+    assert r.status_code == 200
+    p = _panel(r.text)
+    text = " ".join(re.sub(r"<[^>]+>", " ", p).split())
+    for needle in ("Technical × transactions", "Not tested", "description, not a forecast", "Price (technical)",
+                   "Transactions (latest session)", "Side by side", "the two foreign measures disagree", "RSI 14", "high range"):
+        assert needle in text, needle
+    for key in ("sma", "rsi", "macd", "bollinger", "atr", "volume_ratio", "foreign_today", "certain_bounds", "bpi", "broker_cost"):
+        assert f'data-term="{key}"' in p, key
+    low = text.lower()
+    assert not [w for w in FORBIDDEN if re.search(rf"\b{re.escape(w)}\b", low)]
+    assert r.text.index('id="technical"') < r.text.index('id="risk"')       # first panel of "Price, risk & execution"
+
+
+def test_stock_page_without_price_history_for_the_panel_still_renders(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _with_zones(_raw()))   # no ta_bars: the panel is simply absent
+    r = client.get("/stock/BBCA")
+    assert r.status_code == 200 and 'id="technical"' not in r.text and 'id="risk"' in r.text
+
+
+def test_menu_lists_the_panel_under_price_risk_and_execution():
+    js = (Path(stockmod.__file__).parent / "static" / "js" / "stock.js").read_text(encoding="utf-8")
+    group = re.search(r'\["Price, risk & execution", \[(.*?)\]\]', js).group(1)
+    assert group.startswith('["technical", "Technical"]')
+
+
+def test_band_position_outside_the_band_is_named_not_printed_as_a_negative_share():
+    # GOTO 11 Dec 2026 on the live data: the close sat under the lower band and the page said "close at -10% of the band".
+    assert techflow.band_position(-0.10) == "close below the lower band"
+    assert techflow.band_position(1.3) == "close above the upper band"
+    assert techflow.band_position(0.54).startswith("close at 54% of the band")
+
+
+def test_small_rupiah_amounts_are_shown_in_millions():
+    # DUTI 11 Dec 2026: IDX foreign flow -463,714 was printed as a bare "-463714".
+    raw = _flow_raw(nff_d0=-463_714)
+    flow = {r["k"]: r for r in techflow.view(raw["ta_bars"], raw, None)["flow"]}
+    assert flow["Foreign flow (IDX), today"]["v"] == "-0.46M"
+
+
+def test_macd_histogram_is_in_the_description_not_under_close_vs():
+    raw = _flow_raw()
+    macd = {r["k"]: r for r in techflow.view(raw["ta_bars"], raw, None)["tech"]}["MACD 12/26/9"]
+    assert macd["d"] is None and "histogram" in macd["note"]

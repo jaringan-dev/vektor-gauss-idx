@@ -16,7 +16,7 @@ from ..disclosure_rules import non_market_reason
 from ..engine import BPI_HIGH, FREEZE_SINCE, LIQUID_VALUE_IDR, WASH_OVERLAP_MIN
 from ..engine.scoring import _SHARE_TOLERANCE, SCORING_COLUMNS
 from ..sources.vektorgauss import FOREIGN_BROKERS, RETAIL_BROKERS, foreign_bound_cohort
-from . import bpi_window, brokermap, charts, company, edge, fmt, friction, live_scores
+from . import bpi_window, brokermap, charts, company, edge, fmt, friction, live_scores, techflow
 from .fmt import corp_detail  # noqa: F401  (also imported from here by the tests)
 from .glossary import plain_tag, quad_key, quad_word
 from .home import foreign_bound, sample_state
@@ -34,6 +34,8 @@ EVENT_ROWS = 25                 # corporate-event announcements shown on the sto
 EVENT_DAYS = 550               # ...from the last ~18 months
 CHART_SESSIONS = 90
 RANGE_SESSIONS = 250      # "52 weeks" on the stock page: about one year of trading sessions
+# "Technical × transactions" (techflow.py): SMA 200 + the 120-session Bollinger width rank + slack for sessions without trades
+TA_SESSIONS = 340
 RANGE_MIN = 120           # fewer stored sessions than this: no 52-week line (it would describe a shorter period under a 52-week label)
 PEERS_MAX = 6
 TOP_BUYER_DOMINANT = 0.50  # one house bought more than half of the day's traded value (gross): descriptive marker, Not tested as a signal
@@ -211,6 +213,12 @@ def load(ticker: str) -> dict | None:
             "WHERE b.ticker = %s AND b.close > 0 AND b.high > 0 AND b.low > 0 ORDER BY b.session_date DESC LIMIT %s",
             (ticker, RANGE_SESSIONS))
         range_rows = cur.fetchall()[::-1]
+        cur.execute(                                     # split-adjusted daily bars WITH volume for the technical readings (techflow.py)
+            "SELECT b.session_date, b.open, b.high, b.low, b.close, b.volume, COALESCE(a.split_factor, 1) "
+            "FROM price_bars b LEFT JOIN price_adj a USING (session_date, ticker) "
+            "WHERE b.ticker = %s AND b.close > 0 AND b.high > 0 AND b.low > 0 AND b.volume > 0 ORDER BY b.session_date DESC LIMIT %s",
+            (ticker, TA_SESSIONS))
+        ta_bars = cur.fetchall()[::-1]
         holders1 = []
         try:                                             # shareholders above 1% (holders1pct.py); absent table (init-db not run yet) = no panel
             cur.execute("SAVEPOINT h1")
@@ -231,7 +239,7 @@ def load(ticker: str) -> dict | None:
                 "ORDER BY pb.value DESC LIMIT %s", (latest, meta[1], ticker, PEERS_MAX))
             peers = cur.fetchall()
     events = load_events(ticker)
-    return {"events": events, "company": company_raw, "range_rows": range_rows, "peers": peers, "holders1": holders1, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
+    return {"events": events, "company": company_raw, "range_rows": range_rows, "ta_bars": ta_bars, "peers": peers, "holders1": holders1, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
             "chart_bars": chart_bars, "chart_flow": chart_flow, "chart_brokers": chart_brokers,
             "bpi_levels": bpi_levels, "bpi_values": bpi_values, "research": research_verdicts(flagged_today),
             "bmap_day": bmap_day, "bmap_rows": bmap_rows,
@@ -972,6 +980,9 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
 
     groups = group_series(raw)
     charts_view = _build_charts(raw, zv["levels"] if zv else None, groups)
+    days = raw.get("zone_days") or []                        # the same 10-session buyer cost the Price zones panel shows
+    cost10 = zones.broker_cost(raw.get("zone_ladder") or [], {d[0]: d[5] for d in days}, 10) if days else None
+    tf = techflow.view(raw.get("ta_bars"), raw, cost10)
     reading = broker_reading(raw, tags_today)
     h5 = edge.HORIZONS.index(5)
     edge_h5 = {t: edge.row_view(t, d)["cells"][h5] for t, d in (raw.get("edge") or {}).items()}
@@ -1002,4 +1013,5 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
         "range52": range52(raw.get("range_rows")), "peers": peers_view(raw.get("peers"), t),
         "holders1": holders1pct_view(raw.get("holders1")),
         "company": company.build(raw.get("company")),
+        "techflow": tf,
     }

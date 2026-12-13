@@ -486,7 +486,48 @@
     </section>
 
     <section class="cat" id="cat-price" aria-labelledby="cat-price-h">
-      <div class="cat-head"><span class="cat-name" id="cat-price-h">Price, risk &amp; execution</span><span class="cat-sub">Where the price zones sit, what it costs to trade the stock, and the last sessions.</span></div>
+      <div class="cat-head"><span class="cat-name" id="cat-price-h">Price, risk &amp; execution</span><span class="cat-sub">Technical readings next to the transactions, where the price zones sit, what it costs to trade the stock, and the last sessions.</span></div>
+    {% set tf = v.techflow %}
+    {% if tf %}
+    <div class="panel" id="technical">
+      <h2>Technical × transactions <span class="badge probation">Not tested</span> <span class="badge probation">description, not a forecast</span></h2>
+      <p class="note">Classic chart readings of the split-adjusted daily prices up to <b>{{ tf.asof }}</b> ({{ tf.sessions }} traded sessions loaded),
+        next to what the foreign, retail and biggest buyers did. None of these readings, alone or together, has been tested as a signal on this
+        site. Sessions without trades are skipped.{% if tf.stale %} <b>The latest price session has no trades, so the readings stop at {{ tf.asof }}.</b>{% endif %}</p>
+      <div class="bmap-grid two">
+        <section aria-labelledby="tf-tech-h">
+          <h3 class="subhead" id="tf-tech-h">Price (technical)</h3>
+          <table class="cards" aria-label="Technical readings">
+            <thead><tr><th scope="col" style="text-align:left">Reading</th><th scope="col">Value</th><th scope="col">Close vs</th><th scope="col" style="text-align:left">Description</th></tr></thead>
+            <tbody>{% for r in tf.tech %}
+              <tr><td class="key" style="text-align:left">{% if r.term %}{{ term(r.term, r.k) }}{% else %}{{ r.k }}{% endif %}</td>
+                <td data-label="Value">{{ r.v }}</td>
+                <td data-label="Close vs"{% if r.d %} class="{{ r.d.c }}"{% endif %}>{{ r.d.t if r.d else '' }}</td>
+                <td data-label="Description" style="text-align:left" class="note">{{ r.note }}</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </section>
+        <section aria-labelledby="tf-flow-h">
+          <h3 class="subhead" id="tf-flow-h">Transactions (latest session)</h3>
+          <table class="cards" aria-label="Transaction readings">
+            <thead><tr><th scope="col" style="text-align:left">Measure</th><th scope="col">Value</th><th scope="col" style="text-align:left">Description</th></tr></thead>
+            <tbody>{% for r in tf.flow %}
+              <tr><td class="key" style="text-align:left">{{ term(r.term, r.k) }}</td>
+                <td data-label="Value" class="{{ r.c }}">{{ r.v }}</td>
+                <td data-label="Description" style="text-align:left" class="note">{{ r.note }}</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </section>
+      </div>
+      {% if tf.lines %}
+      <h3 class="subhead" style="margin-top:12px">Side by side</h3>
+      <ul>{% for l in tf.lines %}<li>{{ l }}</li>{% endfor %}</ul>
+      {% endif %}
+      <p class="note" style="margin-top:10px">IDX's foreign flow counts the investor's domicile; the broker figures count where the broker is based, so the two
+        can point in opposite directions on the same day. Earlier tests on this site of price patterns combined with foreign flow
+        (<a href="/research">SMC-style patterns, uptrend with accumulation signs</a>) found no edge after costs.</p>
+    </div>
+    {% endif %}
     <div class="panel" id="risk">
       <h2>Price zones <span class="badge probation">Not tested</span> <span class="badge probation">history, not a forecast</span></h2>
       {% if v.zones and not v.zones.thin %}

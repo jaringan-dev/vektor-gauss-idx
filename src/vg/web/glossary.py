@@ -44,6 +44,7 @@ GROUPS = (
     ("data", "Data health"),
     ("risk", "Price zones and risk"),
     ("research", "Is the edge real?"),
+    ("technical", "Technical readings"),
 )
 
 # Engine quadrant value (database, Indonesian) -> glossary key + English display word.
@@ -236,6 +237,27 @@ _T = [
     Term("atr", "ATR (average daily range)", "How far the price typically moves in a day, averaged over 14 days. More volatile stocks have a larger ATR.",
          "risk", how="14-day average of the true range: the largest of (high − low) and the gap from yesterday's close.",
          caveat="Empty when a split or reverse split distorts the recent range."),
+    # ---- technical readings (/stock "Technical × transactions", vg.technical; descriptive, Not tested) ------------------------
+    Term("sma", "SMA (simple moving average)", "The average close of the last 20, 50 or 200 traded sessions. The page shows how far the "
+         "latest close is above or below each average, and how much the 50-session average changed over 10 sessions.", "technical",
+         how="Mean of the split-adjusted closes; sessions without trades are skipped, so 50 sessions means 50 traded sessions.",
+         caveat="A description of past prices. Whether the close's position against an average says anything about the next days is Not tested here."),
+    Term("rsi", "RSI 14 (relative strength index)", "A 0-100 measure of how large the recent up-days were against the recent down-days. "
+         "70 or above is conventionally called the high range and 30 or below the low range.", "technical",
+         how="Wilder's method: average gain and average loss of 14 sessions, smoothed as (previous × 13 + today) / 14; RSI = 100 − 100 / (1 + gain / loss).",
+         caveat="The 70 / 30 bands are a convention, not a measured threshold on IDX data. Not tested here as a signal."),
+    Term("macd", "MACD 12/26/9", "The gap between a 12-session and a 26-session exponential average of the close, and a 9-session average of "
+         "that gap (the signal line). The histogram is the MACD minus its signal line.", "technical",
+         how="Exponential averages seeded with a simple average, smoothing 2 / (n + 1); in rupiah, so it scales with the price.",
+         caveat="Follows the price with a delay by construction. Not tested here as a signal."),
+    Term("bollinger", "Bollinger bands 20/2", "A band of two standard deviations around the 20-session average close. The page shows where the "
+         "close sits inside the band and whether the band is unusually narrow against the last 120 sessions.", "technical",
+         how="Middle = SMA 20; upper and lower = middle ± 2 × the population standard deviation of the same 20 closes; width = (upper − lower) / middle.",
+         caveat="A narrow band describes a quiet period; it does not say in which direction the price moves next. Not tested here."),
+    Term("volume_ratio", "Volume against its average", "Today's traded shares divided by the average of the 20 sessions before today; 1.00× is an "
+         "ordinary day. On-balance volume adds the day's volume on up-days and subtracts it on down-days.", "technical",
+         how="Split-adjusted share volume; today is not part of its own average. Above 1.5× is called high and below 0.5× low on the page.",
+         caveat="Volume counts all boards, including negotiated trades, which can make a single day look large."),
     Term("mech_stop", "Mechanical stop level", "Reference price minus 2 × ATR, rounded to the IDX tick size. A calculation from volatility, "
          "not a price prediction and not a guarantee.", "risk",
          caveat="Price can gap through this level, and a stop that is too close is often hit by ordinary movement."),
