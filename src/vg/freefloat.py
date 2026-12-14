@@ -543,7 +543,9 @@ def fix_dates(*, apply: bool = False) -> dict:
 
     1. `borrowed`: first_announced_at is the announcement time of ANOTHER stored month of the same ticker (the month rule before
        d6c0765 filed a report under the wrong month; LEAST(first_announced_at) never moves later). Set to the row's own announced_at:
-       later or equal, never earlier, so the fix cannot leak.
+       later or equal, never earlier, so the fix cannot leak. `unmatched` (added 14 Dec 2026, the 213 rows left after the first run): the
+       same for an early first time that no stored month holds any more (its announcement was overwritten); the row's own report is
+       after its month end, so its own time is a safe, never-earlier bound.
     2. `misfiled`: the row's own announcement is on or before its month_end. Its archived PDFs are read again with today's
        `report_period`; when that gives another month, the figures are stored there by `_store_figures` (strictly later rule) and the
        wrong-month row is deleted. A row that still gets the same month, or has no archived PDF / no table, is left and listed.
@@ -554,16 +556,16 @@ def fix_dates(*, apply: bool = False) -> dict:
     from .engine import _log
 
     root = artifacts.on_disk(CONFIG.artifact_dir / RAW_PDF_SOURCE)
-    stats = _stats() | {"borrowed": [], "moved": [], "same_month": [], "left": [], "remaining": None}
+    stats = _stats() | {"borrowed": [], "unmatched": [], "moved": [], "same_month": [], "left": [], "remaining": None}
     with connect() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT b.ticker, b.month_end, b.first_announced_at, b.announced_at FROM free_float_monthly b "
-            "WHERE b.first_announced_at::date <= b.month_end AND b.announced_at::date > b.month_end "
-            "AND EXISTS (SELECT 1 FROM free_float_monthly o WHERE o.ticker = b.ticker AND o.month_end <> b.month_end "
-            "            AND o.announced_at = b.first_announced_at) ORDER BY 2, 1")
-        for t, m, first, at in cur.fetchall():
+            "SELECT b.ticker, b.month_end, b.first_announced_at, b.announced_at, "
+            "EXISTS (SELECT 1 FROM free_float_monthly o WHERE o.ticker = b.ticker AND o.month_end <> b.month_end "
+            "        AND o.announced_at = b.first_announced_at) FROM free_float_monthly b "
+            "WHERE b.first_announced_at::date <= b.month_end AND b.announced_at::date > b.month_end ORDER BY 2, 1")
+        for t, m, first, at, borrowed in cur.fetchall():
             cur.execute("UPDATE free_float_monthly SET first_announced_at = announced_at WHERE ticker = %s AND month_end = %s", (t, m))
-            stats["borrowed"].append(f"{t} {m.isoformat()}: first {first:%Y-%m-%d %H:%M} -> {at:%Y-%m-%d %H:%M}")
+            stats["borrowed" if borrowed else "unmatched"].append(f"{t} {m.isoformat()}: first {first:%Y-%m-%d %H:%M} -> {at:%Y-%m-%d %H:%M}")
         cur.execute("SELECT ticker, month_end, no_pengumuman, announced_at, is_correction FROM free_float_monthly "
                     "WHERE announced_at::date <= month_end ORDER BY 2, 1")
         early = cur.fetchall()
@@ -592,7 +594,7 @@ def fix_dates(*, apply: bool = False) -> dict:
         stats["remaining"] = cur.fetchone()[0]
         if apply:
             _log(cur, "fix_free_float_dates", date.today(), "partial" if stats["errors"] else "ok",
-                 len(stats["borrowed"]) + len(stats["moved"]), None if not stats["errors"] else stats["first_error"])
+                 len(stats["borrowed"]) + len(stats["unmatched"]) + len(stats["moved"]), None if not stats["errors"] else stats["first_error"])
             conn.commit()
         else:
             conn.rollback()

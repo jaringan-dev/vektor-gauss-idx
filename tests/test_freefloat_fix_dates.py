@@ -24,10 +24,9 @@ class _Cur:
 
     def execute(self, sql="", params=None, *a, **k):
         t = self.db["table"]
-        if "o.announced_at = b.first_announced_at" in sql:                      # case 1: borrowed first time
-            self._rows = sorted(((tk, m, r["first"], r["at"]) for (tk, m), r in t.items()
-                                 if r["first"].date() <= m < r["at"].date()
-                                 and any(o == tk and om != m and orow["at"] == r["first"] for (o, om), orow in t.items())),
+        if "o.announced_at = b.first_announced_at" in sql:                      # case 1: early first time, own report after month end
+            self._rows = sorted(((tk, m, r["first"], r["at"], any(o == tk and om != m and orow["at"] == r["first"] for (o, om), orow in t.items()))
+                                 for (tk, m), r in t.items() if r["first"].date() <= m < r["at"].date()),
                                 key=lambda x: (x[1], x[0]))
         elif sql.startswith("UPDATE free_float_monthly SET first_announced_at = announced_at"):
             t[params]["first"] = t[params]["at"]
@@ -135,11 +134,20 @@ def test_a_first_time_borrowed_from_another_month_becomes_the_rows_own_time(rig)
     assert db["commits"] == 1 and db["logs"] == [("fix_free_float_dates", "ok", 1)]
 
 
-def test_an_early_time_not_borrowed_from_a_stored_month_is_not_touched(rig):
+def test_an_early_time_no_stored_month_holds_also_becomes_the_rows_own_time_and_is_listed_apart(rig):
+    # 14 Dec 2026: 213 rows left after the first run (e.g. KAEF Oct-2026, first 9 Oct): the announcement that set the time was overwritten.
     db, _ = rig
     db["table"][("ABCD", NOV)] = _row("9", datetime(2026, 12, 9, 10), first=datetime(2026, 11, 20, 10))   # no other month holds 20 Nov
     s = ff.fix_dates(apply=True)
-    assert s["borrowed"] == [] and db["table"][("ABCD", NOV)]["first"] == datetime(2026, 11, 20, 10) and s["remaining"] == 1
+    assert s["borrowed"] == [] and s["unmatched"] == ["ABCD 2026-11-30: first 2026-11-20 10:00 -> 2026-12-09 10:00"]
+    assert db["table"][("ABCD", NOV)]["first"] == datetime(2026, 12, 9, 10) and s["remaining"] == 0 and db["logs"] == [("fix_free_float_dates", "ok", 1)]
+
+
+def test_a_first_time_after_the_month_end_is_never_moved(rig):
+    db, _ = rig
+    db["table"][("ABCD", NOV)] = _row("9", datetime(2026, 12, 9, 10), first=datetime(2026, 12, 2, 10))    # published 2 Dec, corrected 9 Dec
+    s = ff.fix_dates(apply=True)
+    assert s["borrowed"] == s["unmatched"] == [] and db["table"][("ABCD", NOV)]["first"] == datetime(2026, 12, 2, 10)
 
 
 def test_a_misfiled_row_moves_to_the_month_its_pdf_names_and_the_wrong_month_row_goes(rig):
