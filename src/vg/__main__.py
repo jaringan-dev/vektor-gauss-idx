@@ -758,7 +758,7 @@ def main(argv: list[str] | None = None) -> int:
         from . import freefloat as _ff
 
         res = _ff.fix_dates(apply=args.apply)
-        print(f"fix-free-float-dates: {len(res['borrowed'])} borrowed + {len(res['unmatched'])} unmatched first times set to the row's own announcement, {len(res['moved'])} misfiled rows moved, "
+        print(f"fix-free-float-dates: {len(res['borrowed'])} borrowed + {len(res['unmatched'])} unmatched first times moved after the month end ({res['from_earlier']} to an earlier archived report of that month, the rest to the stored report), {len(res['moved'])} misfiled rows moved, "
               f"{len(res['same_month'])} still the same month, {len(res['left'])} left; {res['unreadable']} unreadable files, {res['errors']} errors; "
               f"rows still looking public on or before their month end: {res['remaining']}; " + ("written" if args.apply else "nothing written (use --apply)"))
         for key in ("borrowed", "unmatched", "moved", "same_month", "left"):

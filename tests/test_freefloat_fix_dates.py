@@ -28,8 +28,9 @@ class _Cur:
             self._rows = sorted(((tk, m, r["first"], r["at"], any(o == tk and om != m and orow["at"] == r["first"] for (o, om), orow in t.items()))
                                  for (tk, m), r in t.items() if r["first"].date() <= m < r["at"].date()),
                                 key=lambda x: (x[1], x[0]))
-        elif sql.startswith("UPDATE free_float_monthly SET first_announced_at = announced_at"):
-            t[params]["first"] = t[params]["at"]
+        elif sql.startswith("UPDATE free_float_monthly SET first_announced_at = %s"):
+            new, tk, m = params
+            t[(tk, m)]["first"] = new
         elif sql.startswith("SELECT ticker, month_end, no_pengumuman, announced_at, is_correction"):
             self._rows = sorted(((tk, m, r["no"], r["at"], r["corr"]) for (tk, m), r in t.items() if r["at"].date() <= m),
                                 key=lambda x: (x[1], x[0]))
@@ -103,6 +104,16 @@ def rig(tmp_path, monkeypatch):
     db = {"table": {}, "artifacts": [], "commits": 0, "rollbacks": 0, "logs": []}
     texts: dict[str, tuple] = {}
 
+    def add_day(day, ticker, no, at):
+        import json
+        folder = tmp_path / ff.RAW_SOURCE / day
+        folder.mkdir(parents=True, exist_ok=True)
+        f = folder / "list.json"
+        replies = json.loads(f.read_text())["Replies"] if f.exists() else []
+        replies.append({"pengumuman": {"Kode_Emiten": ticker, "NoPengumuman": no, "TglPengumuman": at,
+                                       "JudulPengumuman": "Laporan Bulanan Registrasi Pemegang Efek"}, "attachments": []})
+        f.write_text(json.dumps({"Replies": replies}))
+
     def add_pdf(stem, name, fig, month):
         (tmp_path / ff.RAW_PDF_SOURCE / stem).mkdir(parents=True, exist_ok=True)
         (tmp_path / ff.RAW_PDF_SOURCE / stem / name).write_bytes(name.encode())
@@ -119,6 +130,7 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(ff, "_pdf_text", lambda blob: blob.decode())
     monkeypatch.setattr(ff, "parse_lbre", lambda text: texts[text][0])
     monkeypatch.setattr(ff, "report_period", lambda text, at=None: texts[text][1])
+    db["add_day"] = add_day
     return db, add_pdf
 
 
@@ -130,7 +142,8 @@ def test_a_first_time_borrowed_from_another_month_becomes_the_rows_own_time(rig)
     t[("JMAS", NOV)] = _row("763", datetime(2026, 12, 9, 13, 52), first=datetime(2026, 11, 10, 16, 51))
     s = ff.fix_dates(apply=True)
     assert t[("JMAS", NOV)]["first"] == datetime(2026, 12, 9, 13, 52) and t[("JMAS", OCT)]["first"] == datetime(2026, 11, 10, 16, 51)
-    assert s["borrowed"] == ["JMAS 2026-11-30: first 2026-11-10 16:51 -> 2026-12-09 13:52"] and s["remaining"] == 0
+    assert s["borrowed"] == ["JMAS 2026-11-30: first 2026-11-10 16:51 -> 2026-12-09 13:52 (the stored report; stored report 2026-12-09)"]
+    assert s["remaining"] == 0
     assert db["commits"] == 1 and db["logs"] == [("fix_free_float_dates", "ok", 1)]
 
 
@@ -139,7 +152,7 @@ def test_an_early_time_no_stored_month_holds_also_becomes_the_rows_own_time_and_
     db, _ = rig
     db["table"][("ABCD", NOV)] = _row("9", datetime(2026, 12, 9, 10), first=datetime(2026, 11, 20, 10))   # no other month holds 20 Nov
     s = ff.fix_dates(apply=True)
-    assert s["borrowed"] == [] and s["unmatched"] == ["ABCD 2026-11-30: first 2026-11-20 10:00 -> 2026-12-09 10:00"]
+    assert s["borrowed"] == [] and s["unmatched"] == ["ABCD 2026-11-30: first 2026-11-20 10:00 -> 2026-12-09 10:00 (the stored report; stored report 2026-12-09)"]
     assert db["table"][("ABCD", NOV)]["first"] == datetime(2026, 12, 9, 10) and s["remaining"] == 0 and db["logs"] == [("fix_free_float_dates", "ok", 1)]
 
 
@@ -187,3 +200,35 @@ def test_without_apply_it_rolls_back_and_logs_nothing(rig):
     db["table"][("JMAS", NOV)] = _row("763", datetime(2026, 12, 9, 13, 52), first=datetime(2026, 11, 10, 16, 51))
     s = ff.fix_dates()
     assert len(s["borrowed"]) == 1 and db["rollbacks"] == 1 and db["commits"] == 0 and db["logs"] == []
+
+
+def test_the_first_time_is_the_earliest_archived_report_of_that_month_after_its_end(rig):
+    # KARW Feb-2024: the stored report is a correction 356 days late; the March 2024 announcement that filed February is the first.
+    db, add_pdf = rig
+    feb = date(2024, 2, 29)
+    db["table"][("KARW", feb)] = _row("K9", datetime(2025, 2, 18, 10), first=datetime(2024, 2, 9, 10))
+    db["add_day"]("2024-02-09", "KARW", "KX", "2024-02-09T10:00:00")      # on/before the month end: never a first time, whatever it says
+    add_pdf("KARW-KX", "kx.pdf", FIG, feb)
+    db["add_day"]("2024-03-04", "KARW", "K0", "2024-03-04T09:00:00")      # a report the rules file under January: not this month
+    db["add_day"]("2024-03-08", "KARW", "K1", "2024-03-08T15:00:00")      # February's report
+    db["add_day"]("2024-03-08", "KARW", "K2", "2024-03-08T17:00:00")      # a later one the same day: not the earliest
+    db["add_day"]("2024-03-11", "KARW", "K3", "2024-03-11T15:00:00")      # a later day: not the earliest
+    db["add_day"]("2024-03-08", "OTHR", "O1", "2024-03-08T09:00:00")      # another issuer, earlier, February: ignored
+    add_pdf("KARW-K0", "k0.pdf", FIG, date(2024, 1, 31))
+    add_pdf("KARW-K1", "k1.pdf", FIG, feb)
+    add_pdf("KARW-K2", "k2.pdf", FIG, feb)
+    add_pdf("KARW-K3", "k3.pdf", FIG, feb)
+    add_pdf("OTHR-O1", "o1.pdf", FIG, feb)
+    s = ff.fix_dates(apply=True)
+    assert db["table"][("KARW", feb)]["first"] == datetime(2024, 3, 8, 15) and s["from_earlier"] == 1
+    assert s["unmatched"] == ["KARW 2024-02-29: first 2024-02-09 10:00 -> 2024-03-08 15:00 (earliest report K1; stored report 2025-02-18)"]
+
+
+def test_an_archived_report_without_a_table_or_pdf_is_not_taken_as_the_first(rig):
+    db, add_pdf = rig
+    db["table"][("ABCD", NOV)] = _row("9", datetime(2026, 12, 20, 10), first=datetime(2026, 11, 20, 10))
+    db["add_day"]("2026-12-03", "ABCD", "1", "2026-12-03T10:00:00")       # no archived PDF
+    db["add_day"]("2026-12-04", "ABCD", "2", "2026-12-04T10:00:00")       # PDF without a free-float table
+    add_pdf("ABCD-2", "a2.pdf", None, NOV)
+    s = ff.fix_dates(apply=True)
+    assert db["table"][("ABCD", NOV)]["first"] == datetime(2026, 12, 20, 10) and s["from_earlier"] == 0 and s["no_pdf"] == 0

@@ -543,9 +543,12 @@ def fix_dates(*, apply: bool = False) -> dict:
 
     1. `borrowed`: first_announced_at is the announcement time of ANOTHER stored month of the same ticker (the month rule before
        d6c0765 filed a report under the wrong month; LEAST(first_announced_at) never moves later). Set to the row's own announced_at:
-       later or equal, never earlier, so the fix cannot leak. `unmatched` (added 14 Dec 2026, the 213 rows left after the first run): the
-       same for an early first time that no stored month holds any more (its announcement was overwritten); the row's own report is
-       after its month end, so its own time is a safe, never-earlier bound.
+       later or equal, never earlier, so the fix cannot leak. `unmatched` (added 14 Dec 2026, the 213 rows left after the first run): an
+       early first time that no stored month holds any more (its announcement was overwritten).
+       For both, the new first time is the EARLIEST archived announcement of the ticker after the month end and before the stored one whose
+       archived PDFs today's rules (`pick_figures`, `report_period`, else `report_month`) file under this month; without one, the row's own
+       announced_at. Either is after the month end. (Owner's choice 14 Dec: some stored reports are corrections up to a year late, and
+       their time alone would keep the month out of engine._free_float, which uses months at most FREE_FLOAT_MAX_AGE_DAYS old.)
     2. `misfiled`: the row's own announcement is on or before its month_end. Its archived PDFs are read again with today's
        `report_period`; when that gives another month, the figures are stored there by `_store_figures` (strictly later rule) and the
        wrong-month row is deleted. A row that still gets the same month, or has no archived PDF / no table, is left and listed.
@@ -556,20 +559,54 @@ def fix_dates(*, apply: bool = False) -> dict:
     from .engine import _log
 
     root = artifacts.on_disk(CONFIG.artifact_dir / RAW_PDF_SOURCE)
-    stats = _stats() | {"borrowed": [], "unmatched": [], "moved": [], "same_month": [], "left": [], "remaining": None}
+    lists = artifacts.on_disk(CONFIG.artifact_dir / RAW_SOURCE)
+    stats = _stats() | {"borrowed": [], "unmatched": [], "moved": [], "same_month": [], "left": [], "remaining": None, "from_earlier": 0}
+    days: dict[date, list[dict]] = {}
+
+    def day_list(d: date) -> list[dict]:
+        if d not in days:
+            folder = lists / d.isoformat()
+            days[d] = [a for f in sorted(folder.glob("*.json")) for a in parse_list(f.read_bytes())] if folder.is_dir() else []
+        return days[d]
+
+    def earliest(t: str, m: date, own_at: datetime, order: dict) -> dict | None:
+        """The earliest archived announcement of `t` after `m` and before `own_at` that today's rules file under month `m`."""
+        scratch = _stats()
+        found, seen, d = None, set(), m + timedelta(days=1)
+        while d <= own_at.date() and found is None:
+            for a in sorted((x for x in day_list(d) if x["ticker"] == t and x["at"] < own_at and x["at"].date() > m), key=lambda x: x["at"]):
+                if a["no"] in seen:
+                    continue
+                seen.add(a["no"])
+                cands = _archived_candidates(root, order, a, scratch)
+                best = pick_figures(cands) if cands else None
+                if best is not None and (best[2][0] or report_month(a["at"])) == m:
+                    found = a
+                    break
+            d += timedelta(days=1)
+        stats["unreadable"] += scratch["unreadable"]
+        stats["errors"] += scratch["errors"]
+        stats["first_error"] = stats["first_error"] or scratch["first_error"]
+        return found
+
     with connect() as conn, conn.cursor() as cur:
+        order = _download_order(cur)
         cur.execute(
             "SELECT b.ticker, b.month_end, b.first_announced_at, b.announced_at, "
             "EXISTS (SELECT 1 FROM free_float_monthly o WHERE o.ticker = b.ticker AND o.month_end <> b.month_end "
             "        AND o.announced_at = b.first_announced_at) FROM free_float_monthly b "
             "WHERE b.first_announced_at::date <= b.month_end AND b.announced_at::date > b.month_end ORDER BY 2, 1")
         for t, m, first, at, borrowed in cur.fetchall():
-            cur.execute("UPDATE free_float_monthly SET first_announced_at = announced_at WHERE ticker = %s AND month_end = %s", (t, m))
-            stats["borrowed" if borrowed else "unmatched"].append(f"{t} {m.isoformat()}: first {first:%Y-%m-%d %H:%M} -> {at:%Y-%m-%d %H:%M}")
+            hit = earliest(t, m, at, order)
+            new = hit["at"] if hit else at
+            stats["from_earlier"] += hit is not None
+            cur.execute("UPDATE free_float_monthly SET first_announced_at = %s WHERE ticker = %s AND month_end = %s", (new, t, m))
+            stats["borrowed" if borrowed else "unmatched"].append(
+                f"{t} {m.isoformat()}: first {first:%Y-%m-%d %H:%M} -> {new:%Y-%m-%d %H:%M} ("
+                + (f"earliest report {hit['no']}" if hit else "the stored report") + f"; stored report {at:%Y-%m-%d})")
         cur.execute("SELECT ticker, month_end, no_pengumuman, announced_at, is_correction FROM free_float_monthly "
                     "WHERE announced_at::date <= month_end ORDER BY 2, 1")
         early = cur.fetchall()
-        order = _download_order(cur) if early else {}
         for t, m, no, at, corr in early:
             a = {"ticker": t, "no": no, "at": at, "urls": [], "correction": corr}
             cands = _archived_candidates(root, order, a, stats)
