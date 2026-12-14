@@ -167,7 +167,8 @@
     var hasBpi = daily && ok(d.bpi, "bpi"), hasFlow = daily && ok(d.flow, "flow"), hasRet = daily && ok(d.retail, "retail"), hasPat = daily && ok(d.patterns, "patterns");
     var hasTx = daily && ok(d.txchart, "txchart");
     var hasPhase = daily && ok(d.phase, "phase") && ctx.phaseOn !== false;   // the quadrant bands behind the candles (the button can switch them off)
-    var hasTa = daily && ok(d.ta, "rsi") && ctx.taOn !== false;              // the "Technical × transactions" lines: SMAs and Bollinger over the candles, RSI in a pane
+    var hasTa = daily && ok(d.ta, "rsi") && ctx.taOn !== false;
+    var hasSmc = daily && smcOk(d.smc) && ctx.smcOn !== false;              // the SMC-style boxes and lines over the candles (/technical only)              // the "Technical × transactions" lines: SMAs and Bollinger over the candles, RSI in a pane
     var bpiOver = hasBpi && host.hasAttribute("data-bpi-over");           // /transaction-chart only: the BPI is a line over the candles (a scale of its own), not a pane under them
     var panesN = 1 + (hasTa ? 1 : 0) + (hasBpi && !bpiOver ? 1 : 0) + (hasRet ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);          // the broker lines (hasTx) share the candle pane: no pane of their own
     host.style.height = Math.round(((Number(host.getAttribute("data-base-h")) || 330) + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
@@ -190,6 +191,7 @@
     }
     var cs = chart.addSeries(LW.CandlestickSeries, candleOptions(p));
     cs.setData(d.candles.series.candles);
+    if (hasSmc) cs.attachPrimitive(smcPrimitive(d.smc, p));
     var vs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "", lastValueVisible: false, priceLineVisible: false });
     vs.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
     vs.setData(d.candles.series.volume.map(function (r) { return { time: r.time, value: r.value, color: alpha(r.up === false ? p.neg : p.pos, 0.45) }; }));
@@ -387,6 +389,7 @@
       var ta = maps.ta[t];
       if (ta) line += TA_LINES.filter(function (ln) { return !ln[3] && ta[ln[0]] !== undefined; }).map(function (ln) { return "  " + ln[1] + " " + taFmt(ta[ln[0]]); }).join("")
                       + (ta.bb_up !== undefined ? "  Bollinger " + taFmt(ta.bb_lo) + " to " + taFmt(ta.bb_up) : "") + (ta.rsi !== undefined ? "  RSI " + fmt(ta.rsi, 0) : "");
+      if (hasSmc) { var z = d.smc.zones; line += "  Premium " + taFmt(z.premium[0]) + "–" + taFmt(z.premium[1]) + "  Equilibrium " + taFmt(z.equilibrium[0]) + "–" + taFmt(z.equilibrium[1]) + "  Discount " + taFmt(z.discount[0]) + "–" + taFmt(z.discount[1]); }
       ctx.legend.textContent = line;
     }
     function showNewest() { show(newest === null ? "" : candles[newest].time, newest === null ? null : candles[newest]); }
@@ -415,6 +418,7 @@
     if (ctx.primary) parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx, phase: hasPhase });   // a second price chart on the page (the technical panel) leaves the SVGs and notes to the first
     phaseKey(ctx, p, hasPhase);
     taKey(ctx, p, hasTa);
+    smcKey(ctx, p, hasSmc);
     if (ctx.phaseSeg) ctx.phaseSeg.firstChild.disabled = !daily;           // the bands are for daily candles
   }
 
@@ -472,6 +476,81 @@
     el.hidden = false;
   }
 
+  // ---------------------------------------------------------------------------------------------------------------- SMC-style drawings (vg.smc_view)
+  function smcOk(b) { return !!(b && b.ok && b.zones); }
+  function smcColors(p) {
+    return { up: p.pos, down: p.neg, eq: p.muted, premium: p.neg, discount: p.pos };
+  }
+  // One canvas primitive on the candle series: boxes (zones, order blocks, fair value gaps) and the BOS / CHoCH lines, in price and time
+  // coordinates, painted behind the candles. The library calls draw() on every repaint, so panning and zooming keep them in place.
+  function smcPrimitive(s, p) {
+    var chart = null, series = null, c = smcColors(p);
+    function x(t) { var v = chart.timeScale().timeToCoordinate(t); return v === null ? null : v; }
+    function y(v) { return series.priceToCoordinate(v); }
+    function box(ctx, hr, vr, from, to, top, bottom, fill, stroke, label, right) {
+      var x1 = x(from), x2 = x(to), y1 = y(top), y2 = y(bottom);
+      if (x1 === null || x2 === null || y1 === null || y2 === null) return;
+      var L = Math.round(Math.min(x1, x2) * hr), T = Math.round(Math.min(y1, y2) * vr), W = Math.max(1, Math.round(Math.abs(x2 - x1) * hr)), H = Math.max(1, Math.round(Math.abs(y2 - y1) * vr));
+      ctx.fillStyle = fill; ctx.fillRect(L, T, W, H);
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = hr; ctx.strokeRect(L, T, W, H); }
+      if (label) { ctx.fillStyle = stroke || fill; ctx.textAlign = right ? "right" : "left"; ctx.textBaseline = "middle"; ctx.fillText(label, right ? L + W - 4 * hr : L + 4 * hr, T + H / 2); }
+    }
+    var renderer = { draw: function (target) {
+      target.useBitmapCoordinateSpace(function (scope) {
+        var ctx = scope.context, hr = scope.horizontalPixelRatio, vr = scope.verticalPixelRatio, z = s.zones;
+        ctx.save();
+        ctx.font = Math.round(10 * vr) + "px sans-serif";
+        box(ctx, hr, vr, z.from, z.to, z.premium[1], z.premium[0], alpha(c.premium, 0.12), alpha(c.premium, 0.7), "Premium", true);
+        box(ctx, hr, vr, z.from, z.to, z.equilibrium[1], z.equilibrium[0], alpha(c.eq, 0.16), alpha(c.eq, 0.7), "Equilibrium", true);
+        box(ctx, hr, vr, z.from, z.to, z.discount[1], z.discount[0], alpha(c.discount, 0.12), alpha(c.discount, 0.7), "Discount", true);
+        (s.gaps || []).forEach(function (g) { box(ctx, hr, vr, g.from, g.to, g.top, g.bottom, alpha(c[g.side], 0.16), alpha(c[g.side], 0.45), "FVG", false); });   // fainter than an order block, with an edge so a thin gap is still seen
+        (s.blocks || []).forEach(function (b) { box(ctx, hr, vr, b.from, b.to, b.top, b.bottom, alpha(c[b.side], b.mitigated ? 0.10 : 0.22), alpha(c[b.side], 0.8), "OB", false); });
+        (s.breaks || []).forEach(function (b) {
+          var x1 = x(b.from), x2 = x(b.to), yy = y(b.price);
+          if (x1 === null || x2 === null || yy === null) return;
+          var Y = Math.round(yy * vr) + 0.5;
+          ctx.strokeStyle = alpha(c[b.side], 0.9); ctx.lineWidth = hr; ctx.setLineDash(b.kind === "CHoCH" ? [4 * hr, 3 * hr] : []);
+          ctx.beginPath(); ctx.moveTo(x1 * hr, Y); ctx.lineTo(x2 * hr, Y); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = alpha(c[b.side], 0.9); ctx.textAlign = "center"; ctx.textBaseline = b.side === "up" ? "bottom" : "top";
+          ctx.fillText(b.kind, (x1 + x2) / 2 * hr, Y + (b.side === "up" ? -2 : 2) * vr);
+        });
+        ctx.restore();
+      });
+    } };
+    var view = { zOrder: function () { return "bottom"; }, renderer: function () { return renderer; } };
+    return { attached: function (a) { chart = a.chart; series = a.series; }, detached: function () { chart = series = null; },
+             updateAllViews: function () {}, paneViews: function () { return [view]; }, smc: s };
+  }
+  function smcKey(ctx, p, on) {                                          // the words carry the meaning, the colour only helps
+    var el = ctx.smcKeyEl;
+    if (!on) { if (el) el.hidden = true; return; }
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "lwc-phasekey";
+      ctx.host.parentNode.insertBefore(el, ctx.host.nextSibling);
+      ctx.smcKeyEl = el;
+    }
+    while (el.firstChild) el.removeChild(el.firstChild);
+    var head = document.createElement("span");
+    head.textContent = "SMC-style drawings (swing " + ctx.data.smc.swing + " traded sessions, Not tested): ";
+    el.appendChild(head);
+    var c = smcColors(p);
+    [[c.premium, "Premium (top 5% of the range)"], [c.eq, "Equilibrium (middle)"], [c.discount, "Discount (bottom 5%)"],
+     [c.up, "OB / FVG after a rise"], [c.down, "OB / FVG after a fall"]].forEach(function (it) {
+      var item = document.createElement("span"), sw = document.createElement("i");
+      item.className = "lwc-phaseitem";
+      sw.setAttribute("aria-hidden", "true");
+      sw.style.background = alpha(it[0], 0.6);
+      item.appendChild(sw);
+      item.appendChild(document.createTextNode(it[1]));
+      el.appendChild(item);
+    });
+    var lines = document.createElement("span");
+    lines.textContent = "Lines: BOS solid, CHoCH dashed";
+    el.appendChild(lines);
+    el.hidden = false;
+  }
+
   function setRange(ctx, k, press_) {
     ctx.range = k;
     try {
@@ -481,7 +560,7 @@
     if (press_ !== false && ctx.rangeSeg) press(ctx.rangeSeg, k);
   }
 
-  var PANES = ["bpi", "flow", "retail", "txchart", "patterns", "phase", "ta"];                          // the extra panes the page can point at (data-src-<name>)
+  var PANES = ["bpi", "flow", "retail", "txchart", "patterns", "phase", "ta", "smc"];                          // the extra panes the page can point at (data-src-<name>)
   function getJson(url) {
     return fetch(url, { credentials: "same-origin" }).then(function (r) { return r.json(); }).catch(function () { return null; });
   }
@@ -536,6 +615,14 @@
           build(ctx, false);
         });
         tools.appendChild(ctx.taSeg);
+      }
+      if (smcOk(ctx.data.smc)) {                                         // one button: the SMC-style drawings on or off (on by default)
+        ctx.smcSeg = group("SMC drawings", [{ k: "SMC" }], "SMC", function () {
+          ctx.smcOn = ctx.smcOn === false;
+          ctx.smcSeg.firstChild.setAttribute("aria-pressed", ctx.smcOn === false ? "false" : "true");
+          build(ctx, false);
+        });
+        tools.appendChild(ctx.smcSeg);
       }
       ctx.legend = document.createElement("div");                        // above the chart (not over it): it must never cover the price axis
       ctx.legend.className = "lwc-legend";

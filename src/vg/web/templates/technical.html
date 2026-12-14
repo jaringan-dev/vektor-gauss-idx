@@ -31,8 +31,20 @@
         {{ tf_coverage(tf.coverage) }}
         {% if tf.stale %}<p class="note"><b>The latest price session has no trades, so the readings stop at {{ tf.asof }}.</b></p>{% endif %}
         {{ chart_lwc('candles', '/api/chart/candles/' ~ v.ticker, '', none, 'Candlestick chart of ' ~ v.ticker ~ ' with SMA 20, 50 and 200 and the Bollinger band over it, RSI 14 in a pane below, then IDX foreign flow and BPI. The tables below list the same readings.',
-           none, none, {'ta': '/api/chart/ta/' ~ v.ticker, 'flow': '/api/chart/flow/' ~ v.ticker, 'bpi': '/api/chart/bpi/' ~ v.ticker}, none, 560) }}
+           none, none, {'ta': '/api/chart/ta/' ~ v.ticker, 'smc': '/api/chart/smc/' ~ v.ticker, 'flow': '/api/chart/flow/' ~ v.ticker, 'bpi': '/api/chart/bpi/' ~ v.ticker}, none, 560) }}
         <p class="note">The lines count traded sessions only (a session without trades is skipped), the same way as the readings in the tables. The Indicators button switches the lines and the RSI pane off.</p>
+        <div class="note" id="smc-note">
+          <p><b>SMC-style drawings</b> <span class="badge probation">Not tested</span> (the SMC button switches them off). Our own written rules, on traded sessions,
+            so they can differ from other sites' indicators:</p>
+          <ul>
+            <li><b>Swing high / low</b>: a high above every high of the 50 traded sessions before it and not below any of the 50 after it (low: the mirror). It is known only 50 sessions later.</li>
+            <li><b>BOS / CHoCH</b>: a close beyond the latest swing high or low that has not been broken yet. BOS (solid line) when the previous break went the same way, CHoCH (dashed) when it went the other way.</li>
+            <li><b>Order block (OB)</b>: the last candle against the move before such a break (for a break up: the last down candle at or before the lowest bar since the swing). The box ends at the first close beyond its far side.</li>
+            <li><b>Fair value gap (FVG)</b>: a gap of at least half an ATR between the high of one session and the low two sessions later (or the mirror). The box ends when price trades back through it.</li>
+            <li><b>Premium / Equilibrium / Discount</b>: from the highest high to the lowest low since the older of the latest swing high and swing low; the top 5%, the middle ± 2.5% and the bottom 5% of that range.</li>
+          </ul>
+          <p>Premium/discount zones and order blocks have not been tested on this site. Break-of-structure and fair-value-gap events were tested on past data with rules fixed in advance and showed no difference after costs{% if not public_mode() %} (<a href="/research#combined">Combined tests</a>){% endif %}. The drawings describe the price path; they do not say what comes next.</p>
+        </div>
 
         <div class="bmap-grid two">
           <section aria-labelledby="tf-tech-h">

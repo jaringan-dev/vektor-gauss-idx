@@ -1,6 +1,6 @@
 """JSON series for the interactive charts (TradingView Lightweight Charts, `static/js/chart.js`). Stored rows only, no feed call.
 
-`GET /api/chart/{kind}/{ticker}` (kind: candles, bpi, flow, retail, txchart, patterns, phase, ta) answers `{"ok": true, "series": {...}, ...}` in the library's own
+`GET /api/chart/{kind}/{ticker}` (kind: candles, bpi, flow, retail, txchart, patterns, phase, ta, smc) answers `{"ok": true, "series": {...}, ...}` in the library's own
 format; candles takes `?interval=1d|1w|15m|1h`. The page keeps the server-built SVG as the fallback (no JavaScript, library failed to load, this route failed), so this route follows
 the contract of `/api/running-trade/tape`: it never answers 500; every failure is HTTP 200 with `{"ok": false, "error": ...}` and the page
 simply keeps the picture it already has. Colours are not sent: the client reads them from the theme.
@@ -38,7 +38,7 @@ INTRADAY = {"15m": 15, "1h": 60}          # bucket length in minutes
 INTRADAY_SESSIONS = 20                    # how many of the newest sessions with open/close an intraday chart carries
 MINUTE_FROM, MINUTE_TO = 9 * 60, 16 * 60  # regular session, minutes since 00:00 exchange time (the closing auction trades at 16:00)
 SHARES_PER_LOT = 100
-KINDS = ("candles", "bpi", "flow", "retail", "txchart", "patterns", "phase", "ta")
+KINDS = ("candles", "bpi", "flow", "retail", "txchart", "patterns", "phase", "ta", "smc")
 _CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=512, wait_on_new_version=True)    # daily bars change once a day, after the EOD
 # The data-version token (app._data_version: newest run_log id), set by the app when it mounts this router. Without it the charts on
 # /stock kept the bars from before the evening run on the first visit after it while the page around them was new (audit 6 Dec 2026).
@@ -163,6 +163,19 @@ def ta_payload(rows: list[tuple], ticker: str) -> dict:
               for k, vals in cols.items()}
     return {"ok": True, "kind": "ta", "ticker": ticker, "interval": "1d", "adjusted": True, "asof": days[-1], "sessions": len(bars),
             "series": series}
+
+
+def smc_payload(rows: list[tuple], ticker: str) -> dict:
+    """Pure. The SMC-style drawings of /technical (vg.smc_view: zones, order blocks, BOS/CHoCH, fair value gaps) from the same split-adjusted
+    daily rows as the candles and the "ta" lines, on traded sessions only. Descriptive, Not tested (see smc_view)."""
+    from .. import smc_view, technical
+    from .techflow import ta_rows
+
+    bars = technical.traded(ta_rows(sorted({r[0]: r for r in rows}.values(), key=lambda r: r[0])))
+    out = smc_view.build(bars)
+    if out is None:
+        return {"ok": False, "error": "no_data", "kind": "smc", "ticker": ticker, "interval": "1d", "series": {}}
+    return {"ok": True, "kind": "smc", "ticker": ticker, "interval": "1d", "adjusted": True, "series": {}} | out
 
 
 def flow_payload(rows: list[tuple], ticker: str) -> dict:
@@ -346,6 +359,8 @@ def build(kind: str, ticker: str, interval: str) -> dict:
         return phase_payload(load_phase(ticker), ticker)
     if kind == "ta":
         return ta_payload(load_daily(ticker), ticker)
+    if kind == "smc":
+        return smc_payload(load_daily(ticker), ticker)
     return patterns_payload(load_patterns(ticker), ticker)
 
 

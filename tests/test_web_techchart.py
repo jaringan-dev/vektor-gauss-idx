@@ -1,9 +1,11 @@
 """The "Technical × transactions" chart, coverage note and /technical page (14 Dec 2026)."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 from datetime import date, timedelta
 from decimal import Decimal as D
 from pathlib import Path
@@ -237,7 +239,7 @@ def test_menu_lists_the_page_under_stocks(tech, monkeypatch):
 
 _NODE = r"""
 const fs = require("fs");
-const payloads = JSON.parse(process.argv[2]);
+const payloads = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));        // a file: the payloads are too long for an argument
 const added = [], toggled = [], made = [];
 function el(tag) {
   const e = { tagName: tag, style: {}, children: [], className: "", textContent: "", hidden: true, attrs: {}, listeners: {},
@@ -258,12 +260,13 @@ function host(name, extra) {
   h.getAttribute = (a) => (a === "data-lwc" ? "candles" : a === "data-src" ? "/api/chart/candles/" + name : (a.startsWith("data-src-") && extra[a.slice(9)]) || null);
   return h;
 }
-const hosts = [host("TOP", { bpi: "/bpi" }), host("TECH", { ta: "/ta", bpi: "/bpi" })];
+const hosts = [host("TOP", { bpi: "/bpi" }), host("TECH", { ta: "/ta", bpi: "/bpi", smc: "/smc" })];
+const prims = [];
 const part = { classList: { toggle: (c, on) => toggled.push(on) }, closest: () => null };
 global.window = global;
 global.matchMedia = () => ({ matches: false });
 global.requestAnimationFrame = () => {};
-global.fetch = (url) => Promise.resolve({ json: () => Promise.resolve(url.startsWith("/api/chart/candles/") ? payloads.candles : url === "/ta" ? payloads.ta : payloads.bpi) });
+global.fetch = (url) => Promise.resolve({ json: () => Promise.resolve(url.startsWith("/api/chart/candles/") ? payloads.candles : url === "/ta" ? payloads.ta : url === "/smc" ? payloads.smc : payloads.bpi) });
 global.getComputedStyle = () => ({ getPropertyValue: () => "" });
 global.MutationObserver = function () { this.observe = () => {}; };
 global.document = { readyState: "complete", documentElement: {}, createElement: el, querySelector: () => null, createTextNode: (t) => ({ nodeType: 3, textContent: t }),
@@ -275,7 +278,7 @@ global.LightweightCharts = {
   createChart: () => { const id = chartN++; const ts = { fitContent() {}, setVisibleRange() {}, getVisibleRange: () => null, subscribeVisibleTimeRangeChange() {} };
     return {
     addSeries: (type, opts, pane) => { const a = { chart: id, type, opts, pane: pane || 0, lines: [] }; added.push(a);
-      return { setData(rows) { a.data = rows; }, applyOptions() {}, createPriceLine(o) { a.lines.push(o.price); },
+      return { setData(rows) { a.data = rows; }, applyOptions() {}, createPriceLine(o) { a.lines.push(o.price); }, attachPrimitive(pr) { prims.push({ chart: id, pr }); },
                priceScale: () => ({ applyOptions(o) { a.scale = Object.assign(a.scale || {}, o); } }) }; },
     panes: () => [0, 1, 2, 3, 4].map(() => ({ setStretchFactor() {} })), subscribeCrosshairMove() {}, timeScale: () => ts, priceScale: () => ({ applyOptions() {} }),
     applyOptions() {}, remove() {} }; },
@@ -285,7 +288,24 @@ const src = fs.readFileSync(process.argv[1], "utf8");
 const hook = ".catch(function () { host.hidden = true; })";
 if (!src.includes(hook)) throw new Error("mount() changed: update the harness hook");
 eval(src.replace(hook, ".catch(function (e) { errors.push(String(e && e.stack)); host.hidden = true; })"));   // a draw failure must fail the test, not hide the chart
-setTimeout(() => process.stdout.write(JSON.stringify({ added: added.map((a) => ({ chart: a.chart, type: a.type, pane: a.pane, n: a.data ? a.data.length : 0, lines: a.lines, title: a.opts.title || null, scale: a.scale || null,
+function drawLast() {                        // paint the newest SMC primitive on a recording canvas: time -> its index, price -> itself
+  if (!prims.length) return null;
+  const pr = prims[prims.length - 1].pr, ops = { fillRect: 0, strokeRect: 0, stroke: 0, text: [] };
+  const times = payloads.candles.series.candles.map((c) => c.time);
+  pr.attached({ chart: { timeScale: () => ({ timeToCoordinate: (t) => (times.indexOf(t) < 0 ? null : times.indexOf(t)) }) }, series: { priceToCoordinate: (v) => v } });
+  const ctx = { save() {}, restore() {}, setLineDash() {}, beginPath() {}, moveTo() {}, lineTo() {}, fillRect() { ops.fillRect++; }, strokeRect() { ops.strokeRect++; },
+                stroke() { ops.stroke++; }, fillText(t) { ops.text.push(t); } };
+  pr.paneViews()[0].renderer().draw({ useBitmapCoordinateSpace: (fn) => fn({ context: ctx, horizontalPixelRatio: 1, verticalPixelRatio: 1 }) });
+  return ops;
+}
+function clickSmc() {
+  const b = made.filter((e) => e.tagName === "button" && e.attrs["data-k"] === "SMC").pop();
+  if (!b) return null;
+  const before = prims.length;
+  b.listeners.click.forEach((fn) => fn());
+  return { added: prims.length - before, pressed: b.attrs["aria-pressed"] };
+}
+setTimeout(() => process.stdout.write(JSON.stringify({ prims: prims.map((x) => x.chart), draw: drawLast(), off: clickSmc(), added: added.map((a) => ({ chart: a.chart, type: a.type, pane: a.pane, n: a.data ? a.data.length : 0, lines: a.lines, title: a.opts.title || null, scale: a.scale || null,
   range: a.opts.autoscaleInfoProvider ? a.opts.autoscaleInfoProvider() : null })), toggled,
   mounted: hosts.map((h) => h.parentNode.on), errors,
   keys: made.filter((e) => e.className === "lwc-phasekey").map((k) => k.children.map((c) => c.children.length ? c.children.map((x) => x.textContent).join("") : c.textContent)) })), 50);
@@ -298,9 +318,13 @@ def _run_node(rows) -> dict:
         pytest.skip("node is not installed")
     candles = chartapi.candles_payload(rows, "BBCA")
     bpi = {"ok": True, "kind": "bpi", "band": 10, "series": {"bpi": [{"time": r[0].isoformat(), "value": 5.0, "side": "flat"} for r in rows[-30:]]}}
-    payloads = {"candles": candles, "ta": chartapi.ta_payload(rows, "BBCA"), "bpi": bpi}
-    out = subprocess.run([node, "-e", _NODE, str(STATIC / "js" / "chart.js"), json.dumps(payloads, default=str)],
-                         capture_output=True, text=True, timeout=30)
+    payloads = {"candles": candles, "ta": chartapi.ta_payload(rows, "BBCA"), "bpi": bpi, "smc": chartapi.smc_payload(rows, "BBCA")}
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump(payloads, f, default=str)
+    try:
+        out = subprocess.run([node, "-e", _NODE, str(STATIC / "js" / "chart.js"), f.name], capture_output=True, text=True, timeout=30)
+    finally:
+        os.unlink(f.name)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout) | {"payloads": payloads}
 
@@ -336,3 +360,61 @@ def test_chart_js_draws_the_ta_lines_and_rsi_pane_and_only_the_first_chart_touch
     # parts() shows/hides the page's SVGs and notes for 5 names; the first price chart draws twice (before and after its legend) = 10 calls.
     # The technical chart under it must not call it: with bpi on and retail/txchart/phase off it would undo what the top chart decided.
     assert len(res["toggled"]) == 10
+
+
+# ---- SMC-style drawings on /technical (vg.smc_view, 14 Dec 2026) ------------------------------------------------------------------------
+
+def _wave(n=400):
+    """A price that rises and falls (period ~157 sessions) on a rising line, so 50-session swings and breaks exist; open = previous close."""
+    import math
+
+    out, prev = [], 1000.0
+    for i in range(n):
+        d = D11 - timedelta(days=n - 1 - i)
+        c = round(1000 + 2 * i + 200 * math.sin(i / 25), 2)               # rising waves: each peak clears the last, so there are breaks
+        out.append((d, D(str(prev)), D(str(max(prev, c) + 5)), D(str(min(prev, c) - 5)), D(str(c)), D(1_000_000), D(1)))
+        prev = c
+    return out
+
+
+def test_smc_payload_and_route(client, monkeypatch):
+    out = chartapi.smc_payload(_wave(), "BBCA")
+    assert out["ok"] and out["swing"] == 50 and out["zones"]["premium"][1] == out["zones"]["top"] and out["breaks"]
+    assert chartapi.smc_payload(_daily(), "BBCA")["error"] == "no_data"           # a steady rise: no swing high inside the data
+    chartapi._CACHE.clear()
+    monkeypatch.setattr(chartapi, "load_daily", lambda t: _wave())
+    r = client.get("/api/chart/smc/BBCA")
+    assert r.status_code == 200 and r.json()["ok"] and r.json()["zones"] == out["zones"]
+    chartapi._CACHE.clear()
+
+
+def test_chart_js_draws_the_smc_primitive_only_where_the_page_asks_and_the_button_removes_it():
+    res = _run_node(_wave())
+    assert res["errors"] == [] and res["mounted"] == [True, True]
+    tech_charts = {a["chart"] for a in res["added"] if a["title"] == "RSI 14"}
+    assert res["prims"] and set(res["prims"]) <= tech_charts                     # the top chart (no data-src-smc) gets none
+    d = res["draw"]
+    smc = res["payloads"]["smc"]
+    assert {"Premium", "Equilibrium", "Discount"} <= set(d["text"])
+    assert d["text"].count("OB") == len(smc["blocks"]) and d["text"].count("FVG") == len(smc["gaps"])
+    assert sum(t in ("BOS", "CHoCH") for t in d["text"]) == len(smc["breaks"]) and d["stroke"] == len(smc["breaks"])
+    assert res["off"] == {"added": 0, "pressed": "false"}                       # the SMC button redraws without the primitive
+    assert any(k[0].startswith("SMC-style drawings (swing 50 traded sessions, Not tested)") for k in res["keys"])
+
+
+def test_technical_page_asks_for_the_smc_drawings_and_explains_them(tech, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _flow_raw())
+    r = tech.get("/technical?ticker=BBCA")
+    assert 'data-src-smc="/api/chart/smc/BBCA"' in r.text
+    i = r.text.index('id="smc-note"')
+    note = _text(r.text[i:r.text.index("</div>", i)])
+    for needle in ("SMC-style drawings", "Not tested", "Premium / Equilibrium / Discount", "Order block (OB)", "BOS / CHoCH", "Fair value gap (FVG)",
+                   "known only 50 sessions later", "showed no difference after costs", "they do not say what comes next"):
+        assert needle in note, needle
+    _no_forbidden(note)
+    assert 'href="/research#combined"' in r.text[i:r.text.index("</div>", i)]
+
+
+def test_stock_page_does_not_ask_for_the_smc_drawings(client, monkeypatch):
+    monkeypatch.setattr(stockmod, "load", lambda t: _flow_raw())
+    assert "data-src-smc" not in client.get("/stock/BBCA").text
