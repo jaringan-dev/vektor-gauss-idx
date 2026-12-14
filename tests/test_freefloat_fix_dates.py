@@ -36,6 +36,9 @@ class _Cur:
                                 key=lambda x: (x[1], x[0]))
         elif sql.startswith("SELECT path FROM raw_artifacts"):
             self._rows = [(p,) for p in self.db["artifacts"]]
+        elif sql.startswith("SELECT first_announced_at, announced_at FROM free_float_monthly"):
+            r = t.get(params)
+            self._rows = [(r["first"], r["at"])] if r else []
         elif sql.startswith("SELECT pdf_url"):
             self._rows = [(t[params]["url"],)]
         elif "INSERT INTO free_float_monthly" in sql:
@@ -62,7 +65,7 @@ class _Cur:
         return self._rows
 
     def fetchone(self):
-        return self._rows[0]
+        return self._rows[0] if self._rows else None
 
     def __enter__(self):
         return self
@@ -232,3 +235,22 @@ def test_an_archived_report_without_a_table_or_pdf_is_not_taken_as_the_first(rig
     add_pdf("ABCD-2", "a2.pdf", None, NOV)
     s = ff.fix_dates(apply=True)
     assert db["table"][("ABCD", NOV)]["first"] == datetime(2026, 12, 20, 10) and s["from_earlier"] == 0 and s["no_pdf"] == 0
+
+
+def test_recheck_moves_a_repaired_first_time_earlier_to_the_earliest_report_and_touches_nothing_else(rig):
+    # The 822 rows of the first run got the stored report's time; when that report is a late correction, the earlier one is the first.
+    db, add_pdf = rig
+    t = db["table"]
+    t[("AAAA", OCT)] = _row("A9", datetime(2026, 12, 1, 10))                                   # repaired: first = stored report
+    t[("BBBB", OCT)] = _row("B9", datetime(2026, 11, 20, 10), first=datetime(2026, 11, 5, 9))  # already earlier than any report found
+    t[("CCCC", OCT)] = _row("C1", datetime(2026, 10, 5, 9))                                     # not listed: early, but not rechecked
+    db["add_day"]("2026-11-09", "AAAA", "A1", "2026-11-09T10:00:00")
+    db["add_day"]("2026-11-10", "BBBB", "B1", "2026-11-10T10:00:00")
+    add_pdf("AAAA-A1", "a1.pdf", FIG, OCT)
+    add_pdf("BBBB-B1", "b1.pdf", FIG, OCT)
+    s = ff.fix_dates(apply=True, recheck=[("AAAA", OCT), ("BBBB", OCT), ("ZZZZ", OCT)])
+    assert t[("AAAA", OCT)]["first"] == datetime(2026, 11, 9, 10) and t[("BBBB", OCT)]["first"] == datetime(2026, 11, 5, 9)
+    assert t[("CCCC", OCT)]["first"] == datetime(2026, 10, 5, 9) and ("CCCC", OCT) in t           # the other steps did not run
+    assert s["rechecked"] == 2 and s["recheck_missing"] == ["ZZZZ 2026-10-31"]
+    assert s["recheck_moved"] == ["AAAA 2026-10-31: first 2026-12-01 10:00 -> 2026-11-09 10:00 (earliest report A1; stored report 2026-12-01)"]
+    assert db["logs"] == [("fix_free_float_dates", "ok", 1)]

@@ -200,6 +200,9 @@ def build_parser() -> argparse.ArgumentParser:
                               "row's own time; a row announced before its month end is re-read from its archived PDFs and moved (no IDX request; "
                               "reports only without --apply)")
     fxd.add_argument("--apply", action="store_true", help="write (the default runs inside a transaction that is rolled back)")
+    fxd.add_argument("--recheck", type=Path, default=None, metavar="FILE",
+                     help="only re-check these rows (lines 'TICKER YYYY-MM-DD'): move first_announced_at earlier to the earliest archived report "
+                          "of that month after its end, when there is one")
 
     rpi = sub.add_parser("reparse-insiders",
                          help="read the archived insider pages again with the current parser and add the rows insider_trades lacks (no feed request; "
@@ -757,7 +760,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "fix-free-float-dates":
         from . import freefloat as _ff
 
-        res = _ff.fix_dates(apply=args.apply)
+        keys = None
+        if args.recheck is not None:
+            keys = []
+            for line in args.recheck.read_text().split("\n"):
+                if line.strip():
+                    t, m = line.split()[:2]
+                    keys.append((t, date.fromisoformat(m)))
+        res = _ff.fix_dates(apply=args.apply, recheck=keys)
+        if keys is not None:
+            print(f"fix-free-float-dates --recheck: {res['rechecked']} rows checked, {len(res['recheck_moved'])} first times moved earlier to an "
+                  f"archived report of that month, {len(res['recheck_missing'])} not in the table; {res['unreadable']} unreadable files, "
+                  f"{res['errors']} errors; rows looking public on or before their month end: {res['remaining']}; "
+                  + ("written" if args.apply else "nothing written (use --apply)"))
+            for key in ("recheck_moved", "recheck_missing"):
+                for line in res[key]:
+                    print(f"  {key}: {line}")
+            return 0 if not res["errors"] else 1
         print(f"fix-free-float-dates: {len(res['borrowed'])} borrowed + {len(res['unmatched'])} unmatched first times moved after the month end ({res['from_earlier']} to an earlier archived report of that month, the rest to the stored report), {len(res['moved'])} misfiled rows moved, "
               f"{len(res['same_month'])} still the same month, {len(res['left'])} left; {res['unreadable']} unreadable files, {res['errors']} errors; "
               f"rows still looking public on or before their month end: {res['remaining']}; " + ("written" if args.apply else "nothing written (use --apply)"))

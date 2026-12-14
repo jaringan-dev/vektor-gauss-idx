@@ -537,7 +537,7 @@ def _stats() -> dict:
             "replaced_same": 0, "inserted": [], "replaced": [], "kept_newer": [], "no_table_list": [], "no_pdf_list": []}
 
 
-def fix_dates(*, apply: bool = False) -> dict:
+def fix_dates(*, apply: bool = False, recheck: list[tuple[str, date]] | None = None) -> dict:
     """Repair free_float_monthly rows that look public before their own report (14 Dec 2026: 1,096 rows with first_announced_at on or
     before month_end; engine._free_float would use such a month up to ~8 days before it was published). Two cases, nothing else:
 
@@ -552,6 +552,8 @@ def fix_dates(*, apply: bool = False) -> dict:
     2. `misfiled`: the row's own announcement is on or before its month_end. Its archived PDFs are read again with today's
        `report_period`; when that gives another month, the figures are stored there by `_store_figures` (strictly later rule) and the
        wrong-month row is deleted. A row that still gets the same month, or has no archived PDF / no table, is left and listed.
+    `recheck` [(ticker, month_end)] runs only this: the same earliest-report search for rows already repaired with the stored report's time
+    (the 822 rows of the first run, 14 Dec 2026); the first time moves earlier only when that report is earlier, never on or before the month end.
     No IDX request. Without `apply` everything is rolled back."""
     from . import artifacts
     from .config import CONFIG
@@ -560,7 +562,8 @@ def fix_dates(*, apply: bool = False) -> dict:
 
     root = artifacts.on_disk(CONFIG.artifact_dir / RAW_PDF_SOURCE)
     lists = artifacts.on_disk(CONFIG.artifact_dir / RAW_SOURCE)
-    stats = _stats() | {"borrowed": [], "unmatched": [], "moved": [], "same_month": [], "left": [], "remaining": None, "from_earlier": 0}
+    stats = _stats() | {"borrowed": [], "unmatched": [], "moved": [], "same_month": [], "left": [], "remaining": None, "from_earlier": 0,
+                        "rechecked": 0, "recheck_moved": [], "recheck_missing": []}
     days: dict[date, list[dict]] = {}
 
     def day_list(d: date) -> list[dict]:
@@ -591,6 +594,29 @@ def fix_dates(*, apply: bool = False) -> dict:
 
     with connect() as conn, conn.cursor() as cur:
         order = _download_order(cur)
+        if recheck is not None:
+            for t, m in recheck:
+                cur.execute("SELECT first_announced_at, announced_at FROM free_float_monthly WHERE ticker = %s AND month_end = %s", (t, m))
+                row = cur.fetchone()
+                if row is None:
+                    stats["recheck_missing"].append(f"{t} {m.isoformat()}")
+                    continue
+                first, at = row
+                stats["rechecked"] += 1
+                hit = earliest(t, m, at, order)
+                if hit is not None and hit["at"] < first:
+                    cur.execute("UPDATE free_float_monthly SET first_announced_at = %s WHERE ticker = %s AND month_end = %s", (hit["at"], t, m))
+                    stats["recheck_moved"].append(f"{t} {m.isoformat()}: first {first:%Y-%m-%d %H:%M} -> {hit['at']:%Y-%m-%d %H:%M} "
+                                                  f"(earliest report {hit['no']}; stored report {at:%Y-%m-%d})")
+            cur.execute("SELECT count(*) FROM free_float_monthly WHERE first_announced_at::date <= month_end")
+            stats["remaining"] = cur.fetchone()[0]
+            if apply:
+                _log(cur, "fix_free_float_dates", date.today(), "partial" if stats["errors"] else "ok", len(stats["recheck_moved"]),
+                     None if not stats["errors"] else stats["first_error"])
+                conn.commit()
+            else:
+                conn.rollback()
+            return stats
         cur.execute(
             "SELECT b.ticker, b.month_end, b.first_announced_at, b.announced_at, "
             "EXISTS (SELECT 1 FROM free_float_monthly o WHERE o.ticker = b.ticker AND o.month_end <> b.month_end "
