@@ -195,6 +195,12 @@ def build_parser() -> argparse.ArgumentParser:
     rpf.add_argument("end", type=date.fromisoformat, help="last announcement day (inclusive)")
     rpf.add_argument("--apply", action="store_true", help="write (the default runs inside a transaction that is rolled back)")
 
+    fxd = sub.add_parser("fix-free-float-dates",
+                         help="free_float_monthly rows that look public before their own report: a first time borrowed from another month becomes the "
+                              "row's own time; a row announced before its month end is re-read from its archived PDFs and moved (no IDX request; "
+                              "reports only without --apply)")
+    fxd.add_argument("--apply", action="store_true", help="write (the default runs inside a transaction that is rolled back)")
+
     rpi = sub.add_parser("reparse-insiders",
                          help="read the archived insider pages again with the current parser and add the rows insider_trades lacks (no feed request; "
                               "counts only without --apply)")
@@ -746,6 +752,18 @@ def main(argv: list[str] | None = None) -> int:
         note = _ff.run_status(res)[1]
         if note:
             print(f"  note: {note}")
+        return 0 if not res["errors"] else 1
+
+    if args.cmd == "fix-free-float-dates":
+        from . import freefloat as _ff
+
+        res = _ff.fix_dates(apply=args.apply)
+        print(f"fix-free-float-dates: {len(res['borrowed'])} first times set to the row's own announcement, {len(res['moved'])} misfiled rows moved, "
+              f"{len(res['same_month'])} still the same month, {len(res['left'])} left; {res['unreadable']} unreadable files, {res['errors']} errors; "
+              f"rows still looking public on or before their month end: {res['remaining']}; " + ("written" if args.apply else "nothing written (use --apply)"))
+        for key in ("borrowed", "moved", "same_month", "left"):
+            for line in res[key]:
+                print(f"  {key}: {line}")
         return 0 if not res["errors"] else 1
 
     if args.cmd == "reparse-insiders":

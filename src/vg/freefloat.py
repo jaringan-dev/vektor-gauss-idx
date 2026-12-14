@@ -493,6 +493,112 @@ def _f(x) -> str:
     return "?" if x is None else f"{float(x):g}"
 
 
+def _download_order(cur) -> dict[str, list[str]]:
+    """Archived LBRE PDF paths per announcement folder (`<ticker>-<no>` stem), in download order (raw_artifacts id)."""
+    cur.execute("SELECT path FROM raw_artifacts WHERE source = %s ORDER BY id", (RAW_PDF_SOURCE,))
+    order: dict[str, list[str]] = {}
+    for (path,) in cur.fetchall():
+        parts = str(path).replace("\\", "/").split("/")
+        if len(parts) >= 2:
+            order.setdefault(parts[-2], []).append(path)
+    return order
+
+
+def _archived_candidates(root, order: dict, a: dict, stats: dict) -> list | None:
+    """`pick_figures` candidates of one announcement read from its archived PDFs (as `collect` reads the downloads). None when nothing
+    is archived (counted in stats no_pdf / no_pdf_list); an unreadable file is counted and skipped."""
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{a['ticker']}-{a['no']}")[:120]
+    files = archived_files(root, stem, order.get(stem))
+    if not files:
+        stats["no_pdf"] += 1
+        stats["no_pdf_list"].append(f"{a['ticker']} {a['no']}")
+        return None
+    urls = a.get("urls") or []
+    urls = urls if len(urls) == len(files) else [None] * len(files)
+    cands: list = []
+    for f, u in zip(files, urls, strict=True):
+        try:
+            with open(f, "rb") as fh:
+                text = _pdf_text(fh.read())
+        except Exception as exc:  # noqa: BLE001 - a corrupt archived file: counted, the next file is tried
+            stats["unreadable"] += 1
+            _count_error(stats, f"read {a['ticker']}", exc)
+            continue
+        got = parse_lbre(text)
+        if got is not None:
+            cands.append((got, u, report_period(text, a["at"])))
+    return cands
+
+
+def _stats() -> dict:
+    return {"days": 0, "announcements": 0, "already": 0, "no_pdf": 0, "unreadable": 0, "stored": 0, "skipped": 0, "no_table": 0,
+            "inconsistent": 0, "errors": 0, "blocked": 0, "why": "", "first_error": "", "month_rejected": 0, "month_from_correction": 0,
+            "month_guessed": 0, "month_over_period": 0, "month_year_fixed": 0, "month_stale": 0,
+            "replaced_same": 0, "inserted": [], "replaced": [], "kept_newer": [], "no_table_list": [], "no_pdf_list": []}
+
+
+def fix_dates(*, apply: bool = False) -> dict:
+    """Repair free_float_monthly rows that look public before their own report (14 Dec 2026: 1,096 rows with first_announced_at on or
+    before month_end; engine._free_float would use such a month up to ~8 days before it was published). Two cases, nothing else:
+
+    1. `borrowed`: first_announced_at is the announcement time of ANOTHER stored month of the same ticker (the month rule before
+       d6c0765 filed a report under the wrong month; LEAST(first_announced_at) never moves later). Set to the row's own announced_at:
+       later or equal, never earlier, so the fix cannot leak.
+    2. `misfiled`: the row's own announcement is on or before its month_end. Its archived PDFs are read again with today's
+       `report_period`; when that gives another month, the figures are stored there by `_store_figures` (strictly later rule) and the
+       wrong-month row is deleted. A row that still gets the same month, or has no archived PDF / no table, is left and listed.
+    No IDX request. Without `apply` everything is rolled back."""
+    from . import artifacts
+    from .config import CONFIG
+    from .db import connect
+    from .engine import _log
+
+    root = artifacts.on_disk(CONFIG.artifact_dir / RAW_PDF_SOURCE)
+    stats = _stats() | {"borrowed": [], "moved": [], "same_month": [], "left": [], "remaining": None}
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT b.ticker, b.month_end, b.first_announced_at, b.announced_at FROM free_float_monthly b "
+            "WHERE b.first_announced_at::date <= b.month_end AND b.announced_at::date > b.month_end "
+            "AND EXISTS (SELECT 1 FROM free_float_monthly o WHERE o.ticker = b.ticker AND o.month_end <> b.month_end "
+            "            AND o.announced_at = b.first_announced_at) ORDER BY 2, 1")
+        for t, m, first, at in cur.fetchall():
+            cur.execute("UPDATE free_float_monthly SET first_announced_at = announced_at WHERE ticker = %s AND month_end = %s", (t, m))
+            stats["borrowed"].append(f"{t} {m.isoformat()}: first {first:%Y-%m-%d %H:%M} -> {at:%Y-%m-%d %H:%M}")
+        cur.execute("SELECT ticker, month_end, no_pengumuman, announced_at, is_correction FROM free_float_monthly "
+                    "WHERE announced_at::date <= month_end ORDER BY 2, 1")
+        early = cur.fetchall()
+        order = _download_order(cur) if early else {}
+        for t, m, no, at, corr in early:
+            a = {"ticker": t, "no": no, "at": at, "urls": [], "correction": corr}
+            cands = _archived_candidates(root, order, a, stats)
+            best = pick_figures(cands) if cands else None
+            if best is None:
+                stats["left"].append(f"{t} {m.isoformat()} {no}: " + ("no archived PDF" if cands is None else "no table"))
+                continue
+            month = best[2][0] or report_month(at)
+            if month == m:
+                stats["same_month"].append(f"{t} {m.isoformat()} {no} ({best[2][1]})")
+                continue
+            # the archived files gave no URL: keep the stored one (same announcement)
+            cur.execute("SELECT pdf_url FROM free_float_monthly WHERE ticker = %s AND month_end = %s", (t, m))
+            url = cur.fetchone()[0]
+            if not _store_figures(conn, cur, a, (best[0], url, best[2]), stats, strictly_later=True):
+                stats["left"].append(f"{t} {m.isoformat()} {no}: not stored")
+                continue
+            cur.execute("DELETE FROM free_float_monthly WHERE ticker = %s AND month_end = %s AND no_pengumuman = %s", (t, m, no))
+            stats["moved"].append(f"{t} {no} ({at:%Y-%m-%d}): {m.isoformat()} -> {a['month'].isoformat()}"
+                                  + ("" if a.get("written", True) else "; that month keeps its later report"))
+        cur.execute("SELECT count(*) FROM free_float_monthly WHERE first_announced_at::date <= month_end")
+        stats["remaining"] = cur.fetchone()[0]
+        if apply:
+            _log(cur, "fix_free_float_dates", date.today(), "partial" if stats["errors"] else "ok",
+                 len(stats["borrowed"]) + len(stats["moved"]), None if not stats["errors"] else stats["first_error"])
+            conn.commit()
+        else:
+            conn.rollback()
+    return stats
+
+
 def reparse_archive(start: date, end: date, *, apply: bool = False) -> dict:
     """Store the LBRE announcements of `start`..`end` (announcement days, inclusive) that are NOT in free_float_monthly yet, read
     from the raw archive only: the day lists (idx_lbre/<day>/*.json) and the PDFs (idx_lbre_pdf/<ticker>-<no>/*.pdf). No request
@@ -510,10 +616,7 @@ def reparse_archive(start: date, end: date, *, apply: bool = False) -> dict:
 
     lists = artifacts.on_disk(CONFIG.artifact_dir / RAW_SOURCE)
     root = artifacts.on_disk(CONFIG.artifact_dir / RAW_PDF_SOURCE)
-    stats = {"days": 0, "announcements": 0, "already": 0, "no_pdf": 0, "unreadable": 0, "stored": 0, "skipped": 0, "no_table": 0,
-             "inconsistent": 0, "errors": 0, "blocked": 0, "why": "", "first_error": "", "month_rejected": 0, "month_from_correction": 0,
-             "month_guessed": 0, "month_over_period": 0, "month_year_fixed": 0, "month_stale": 0,
-             "replaced_same": 0, "inserted": [], "replaced": [], "kept_newer": [], "no_table_list": [], "no_pdf_list": []}
+    stats = _stats()
     anns: dict[tuple[str, str], dict] = {}
     day = start
     while day <= end:
@@ -530,36 +633,15 @@ def reparse_archive(start: date, end: date, *, apply: bool = False) -> dict:
         rows = cur.fetchall()
         have = {(r[0], r[2]) for r in rows}
         month_row = {(r[0], r[1]): r[2:] for r in rows}         # what each month holds now: (no, at, pct, shares, holders)
-        cur.execute("SELECT path FROM raw_artifacts WHERE source = %s ORDER BY id", (RAW_PDF_SOURCE,))
-        order: dict[str, list[str]] = {}
-        for (path,) in cur.fetchall():
-            parts = str(path).replace("\\", "/").split("/")
-            if len(parts) >= 2:
-                order.setdefault(parts[-2], []).append(path)
+        order = _download_order(cur)
         for a in sorted(anns.values(), key=lambda x: (x["at"], x["ticker"], x["no"])):
             key = (a["ticker"], a["no"])
             if key in have:
                 stats["already"] += 1
                 continue
-            stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{a['ticker']}-{a['no']}")[:120]
-            files = archived_files(root, stem, order.get(stem))
-            if not files:
-                stats["no_pdf"] += 1
-                stats["no_pdf_list"].append(f"{a['ticker']} {a['no']}")
+            cands = _archived_candidates(root, order, a, stats)
+            if cands is None:
                 continue
-            urls = a["urls"] if len(a["urls"]) == len(files) else [None] * len(files)
-            cands: list = []
-            for f, u in zip(files, urls, strict=True):
-                try:
-                    with open(f, "rb") as fh:
-                        text = _pdf_text(fh.read())
-                except Exception as exc:  # noqa: BLE001 - a corrupt archived file: counted, the next file is tried
-                    stats["unreadable"] += 1
-                    _count_error(stats, f"read {a['ticker']}", exc)
-                    continue
-                got = parse_lbre(text)
-                if got is not None:
-                    cands.append((got, u, report_period(text, a["at"])))
             best = pick_figures(cands)
             if not _store_figures(conn, cur, a, best, stats, strictly_later=True):
                 if not cands:
