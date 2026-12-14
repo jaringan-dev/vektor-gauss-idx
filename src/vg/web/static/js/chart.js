@@ -210,7 +210,7 @@
       });
       var rsiS = chart.addSeries(LW.LineSeries, { color: alpha(p.fg, 0.9), lineWidth: 2, title: "RSI 14", lastValueVisible: false, priceLineVisible: false,
                                                    crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 0, minMove: 1 },
-                                                   autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 100 } }; } }, pane);
+                                                   autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 100 }, margins: { above: 6, below: 6 } }; } }, pane);   // 0-100 and nothing beyond
       rsiS.setData(d.ta.series.rsi.map(function (r) { (maps.ta[r.time] = maps.ta[r.time] || {}).rsi = r.value; return { time: r.time, value: r.value }; }));
       [RSI_LOW, RSI_HIGH].forEach(function (v) {
         rsiS.createPriceLine({ price: v, color: alpha(p.muted, 0.8), lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: true, title: "" });
@@ -453,7 +453,8 @@
     var head = document.createElement("span");
     head.textContent = "Lines (traded sessions only): ";
     el.appendChild(head);
-    TA_LINES.filter(function (ln) { return ln[0] !== "bb_lo"; }).forEach(function (ln) {
+    var d = ctx.data.ta;
+    TA_LINES.filter(function (ln) { return ln[0] !== "bb_lo" && d.series[ln[0]] && d.series[ln[0]].length; }).forEach(function (ln) {   // only the lines drawn: a short history has no SMA 200
       var item = document.createElement("span"), sw = document.createElement("i");
       item.className = "lwc-phaseitem";
       sw.setAttribute("aria-hidden", "true");

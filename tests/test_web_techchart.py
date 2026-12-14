@@ -224,13 +224,14 @@ def test_menu_lists_the_page_under_stocks(tech, monkeypatch):
 _NODE = r"""
 const fs = require("fs");
 const payloads = JSON.parse(process.argv[2]);
-const added = [], toggled = [];
+const added = [], toggled = [], made = [];
 function el(tag) {
   const e = { tagName: tag, style: {}, children: [], className: "", textContent: "", hidden: true, attrs: {}, listeners: {},
               appendChild(c) { this.children.push(c); return c; }, removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
               get firstChild() { return this.children[0] || null; }, setAttribute(k, v) { this.attrs[k] = String(v); }, querySelectorAll() { return []; },
               addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }, closest() { return null; } };
   e.classList = { add() {}, toggle() {} };
+  made.push(e);
   return e;
 }
 function host(name, extra) {
@@ -270,22 +271,35 @@ const hook = ".catch(function () { host.hidden = true; })";
 if (!src.includes(hook)) throw new Error("mount() changed: update the harness hook");
 eval(src.replace(hook, ".catch(function (e) { errors.push(String(e && e.stack)); host.hidden = true; })"));   // a draw failure must fail the test, not hide the chart
 setTimeout(() => process.stdout.write(JSON.stringify({ added: added.map((a) => ({ chart: a.chart, type: a.type, pane: a.pane, n: a.data ? a.data.length : 0, lines: a.lines, title: a.opts.title || null })), toggled,
-  mounted: hosts.map((h) => h.parentNode.on), errors })), 50);
+  mounted: hosts.map((h) => h.parentNode.on), errors,
+  keys: made.filter((e) => e.className === "lwc-phasekey").map((k) => k.children.map((c) => c.children.length ? c.children.map((x) => x.textContent).join("") : c.textContent)) })), 50);
 """
 
 
-def test_chart_js_draws_the_ta_lines_and_rsi_pane_and_only_the_first_chart_touches_the_svgs():
+def _run_node(rows) -> dict:
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    rows = _daily()
     candles = chartapi.candles_payload(rows, "BBCA")
     bpi = {"ok": True, "kind": "bpi", "band": 10, "series": {"bpi": [{"time": r[0].isoformat(), "value": 5.0, "side": "flat"} for r in rows[-30:]]}}
     payloads = {"candles": candles, "ta": chartapi.ta_payload(rows, "BBCA"), "bpi": bpi}
     out = subprocess.run([node, "-e", _NODE, str(STATIC / "js" / "chart.js"), json.dumps(payloads, default=str)],
                          capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
-    res = json.loads(out.stdout)
+    return json.loads(out.stdout) | {"payloads": payloads}
+
+
+def test_chart_key_names_only_the_lines_that_are_drawn():
+    """Seen in Chrome 14 Dec 2026: a stock with 100 traded sessions had "SMA 200" in the key but no such line."""
+    full = _run_node(_daily())["keys"][-1]
+    assert "SMA 200" in full and "SMA 20" in full and "Bollinger 20/2 (dotted)" in full
+    short = _run_node(_daily(n=120))["keys"][-1]
+    assert "SMA 200" not in short and "SMA 50" in short and "Bollinger 20/2 (dotted)" in short
+
+
+def test_chart_js_draws_the_ta_lines_and_rsi_pane_and_only_the_first_chart_touches_the_svgs():
+    res = _run_node(_daily())
+    payloads = res["payloads"]
     assert res["errors"] == [] and res["mounted"] == [True, True]
     charts = {}
     for a in res["added"]:
