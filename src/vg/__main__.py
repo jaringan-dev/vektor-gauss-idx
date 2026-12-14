@@ -737,7 +737,7 @@ def main(argv: list[str] | None = None) -> int:
 
         res = _ff.reparse_archive(args.start, args.end, apply=args.apply)
         print(f"reparse-free-float {args.start}..{args.end}: {res['days']} archived days, {res['announcements']} announcements, {res['already']} already stored; "
-              f"{len(res['inserted'])} new months, {len(res['replaced'])} replace an earlier report, {len(res['kept_newer'])} older than what is stored; "
+              f"{len(res['inserted'])} new months, {len(res['replaced'])} replace an earlier report ({res['replaced_same']} with the same figures), {len(res['kept_newer'])} not later than what is stored; "
               f"{res['no_table']} no table, {res['no_pdf']} no archived PDF, {res['unreadable']} unreadable files, {res['errors']} errors; "
               + ("written" if args.apply else "nothing written (use --apply)"))
         for key in ("inserted", "replaced", "kept_newer", "no_table_list", "no_pdf_list"):

@@ -305,11 +305,12 @@ def _pdf_text(blob: bytes) -> str:
         return "\n".join((pg.extract_text() or "") for pg in doc.pages)
 
 
-def _store_figures(conn, cur, a: dict, best, stats: dict) -> bool:
+def _store_figures(conn, cur, a: dict, best, stats: dict, *, strictly_later: bool = False) -> bool:
     """Store one announcement's chosen figures (`pick_figures` result, or None) in free_float_monthly; the rules of `collect`, shared with
     `reparse_archive`. A correction replaces the month's figures only when it was announced later, and the month keeps its FIRST announcement
     time. Counts into `stats`. True when the row was stored, as `collect` always counted it (a["written"] says whether the database row
-    changed: False when a later announcement for that month was already stored)."""
+    changed: False when a later announcement for that month was already stored). `strictly_later` (reparse_archive): an announcement made at the
+    SAME time as the stored one does not replace it either; `collect` keeps its rule (the later-processed of two same-time reports wins)."""
     fig, url, found = best if best else (None, None, (None, "none"))
     if fig is None:
         stats["no_table"] += 1
@@ -341,7 +342,7 @@ def _store_figures(conn, cur, a: dict, best, stats: dict) -> bool:
                     no_pengumuman = EXCLUDED.no_pengumuman, announced_at = EXCLUDED.announced_at, pdf_url = EXCLUDED.pdf_url,
                     fetched_at = now(),
                     first_announced_at = LEAST(free_float_monthly.first_announced_at, EXCLUDED.first_announced_at)
-                WHERE free_float_monthly.announced_at <= EXCLUDED.announced_at
+                WHERE free_float_monthly.announced_at """ + ("<" if strictly_later else "<=") + """ EXCLUDED.announced_at
                 """,
                 {"t": a["ticker"], "m": month, "ff": fig.free_float_shares, "ls": fig.listed_shares,
                  "pc": fig.free_float_pct, "pff": fig.prev_free_float_shares, "pls": fig.prev_listed_shares,
@@ -488,6 +489,10 @@ def archived_files(root, stem: str, order: list[str] | None = None) -> list:
     return files
 
 
+def _f(x) -> str:
+    return "?" if x is None else f"{float(x):g}"
+
+
 def reparse_archive(start: date, end: date, *, apply: bool = False) -> dict:
     """Store the LBRE announcements of `start`..`end` (announcement days, inclusive) that are NOT in free_float_monthly yet, read
     from the raw archive only: the day lists (idx_lbre/<day>/*.json) and the PDFs (idx_lbre_pdf/<ticker>-<no>/*.pdf). No request
@@ -508,7 +513,7 @@ def reparse_archive(start: date, end: date, *, apply: bool = False) -> dict:
     stats = {"days": 0, "announcements": 0, "already": 0, "no_pdf": 0, "unreadable": 0, "stored": 0, "skipped": 0, "no_table": 0,
              "inconsistent": 0, "errors": 0, "blocked": 0, "why": "", "first_error": "", "month_rejected": 0, "month_from_correction": 0,
              "month_guessed": 0, "month_over_period": 0, "month_year_fixed": 0, "month_stale": 0,
-             "inserted": [], "replaced": [], "kept_newer": [], "no_table_list": [], "no_pdf_list": []}
+             "replaced_same": 0, "inserted": [], "replaced": [], "kept_newer": [], "no_table_list": [], "no_pdf_list": []}
     anns: dict[tuple[str, str], dict] = {}
     day = start
     while day <= end:
@@ -521,10 +526,10 @@ def reparse_archive(start: date, end: date, *, apply: bool = False) -> dict:
         day += timedelta(days=1)
     stats["announcements"] = len(anns)
     with connect() as conn, conn.cursor() as cur:
-        cur.execute("SELECT ticker, month_end, no_pengumuman, announced_at FROM free_float_monthly")
+        cur.execute("SELECT ticker, month_end, no_pengumuman, announced_at, free_float_pct, free_float_shares, holders FROM free_float_monthly")
         rows = cur.fetchall()
-        have = {(t, n) for t, _m, n, _at in rows}
-        month_row = {(t, m): (n, at) for t, m, n, at in rows}          # what each month holds now: inserted vs replaced vs kept
+        have = {(r[0], r[2]) for r in rows}
+        month_row = {(r[0], r[1]): r[2:] for r in rows}         # what each month holds now: (no, at, pct, shares, holders)
         cur.execute("SELECT path FROM raw_artifacts WHERE source = %s ORDER BY id", (RAW_PDF_SOURCE,))
         order: dict[str, list[str]] = {}
         for (path,) in cur.fetchall():
@@ -555,7 +560,8 @@ def reparse_archive(start: date, end: date, *, apply: bool = False) -> dict:
                 got = parse_lbre(text)
                 if got is not None:
                     cands.append((got, u, report_period(text, a["at"])))
-            if not _store_figures(conn, cur, a, pick_figures(cands), stats):
+            best = pick_figures(cands)
+            if not _store_figures(conn, cur, a, best, stats, strictly_later=True):
                 if not cands:
                     stats["no_table_list"].append(f"{a['ticker']} {a['no']}")
                 continue
@@ -563,13 +569,19 @@ def reparse_archive(start: date, end: date, *, apply: bool = False) -> dict:
             prev = month_row.get((a["ticker"], a["month"]))
             line = f"{a['ticker']} {a['month'].isoformat()} {a['no']} ({a['at']:%Y-%m-%d})"
             if not a.get("written", True):
-                stats["kept_newer"].append(f"{line}; the month keeps {prev[0]} ({prev[1]:%Y-%m-%d})" if prev else line)
+                stats["kept_newer"].append(f"{line}; the month keeps {prev[0]} ({prev[1]:%Y-%m-%d %H:%M}), same time or later" if prev else line)
             elif prev:
-                stats["replaced"].append(f"{line}; was {prev[0]} ({prev[1]:%Y-%m-%d})")
+                fig = best[0]
+                same = (prev[2] is not None and float(prev[2]) == fig.free_float_pct and prev[3] is not None
+                        and float(prev[3]) == fig.free_float_shares and prev[4] == fig.holders)
+                stats["replaced_same"] += same
+                stats["replaced"].append(f"{line}; was {prev[0]} ({prev[1]:%Y-%m-%d}); "
+                                         + ("same figures" if same else f"free float {_f(prev[2])}% -> {fig.free_float_pct:g}%, holders {prev[4]} -> {fig.holders}"))
             else:
                 stats["inserted"].append(line)
             if a.get("written", True):
-                month_row[(a["ticker"], a["month"])] = (a["no"], a["at"])
+                fig = best[0]
+                month_row[(a["ticker"], a["month"])] = (a["no"], a["at"], fig.free_float_pct, fig.free_float_shares, fig.holders)
         if apply:
             status, note = run_status(stats)
             _log(cur, "reparse_free_float", end, status, len(stats["inserted"]) + len(stats["replaced"]), note)   # rows that changed
