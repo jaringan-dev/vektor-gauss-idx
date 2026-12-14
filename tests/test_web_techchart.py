@@ -275,7 +275,8 @@ global.LightweightCharts = {
   createChart: () => { const id = chartN++; const ts = { fitContent() {}, setVisibleRange() {}, getVisibleRange: () => null, subscribeVisibleTimeRangeChange() {} };
     return {
     addSeries: (type, opts, pane) => { const a = { chart: id, type, opts, pane: pane || 0, lines: [] }; added.push(a);
-      return { setData(rows) { a.data = rows; }, applyOptions() {}, createPriceLine(o) { a.lines.push(o.price); }, priceScale: () => ({ applyOptions() {} }) }; },
+      return { setData(rows) { a.data = rows; }, applyOptions() {}, createPriceLine(o) { a.lines.push(o.price); },
+               priceScale: () => ({ applyOptions(o) { a.scale = Object.assign(a.scale || {}, o); } }) }; },
     panes: () => [0, 1, 2, 3, 4].map(() => ({ setStretchFactor() {} })), subscribeCrosshairMove() {}, timeScale: () => ts, priceScale: () => ({ applyOptions() {} }),
     applyOptions() {}, remove() {} }; },
 };
@@ -284,7 +285,8 @@ const src = fs.readFileSync(process.argv[1], "utf8");
 const hook = ".catch(function () { host.hidden = true; })";
 if (!src.includes(hook)) throw new Error("mount() changed: update the harness hook");
 eval(src.replace(hook, ".catch(function (e) { errors.push(String(e && e.stack)); host.hidden = true; })"));   // a draw failure must fail the test, not hide the chart
-setTimeout(() => process.stdout.write(JSON.stringify({ added: added.map((a) => ({ chart: a.chart, type: a.type, pane: a.pane, n: a.data ? a.data.length : 0, lines: a.lines, title: a.opts.title || null })), toggled,
+setTimeout(() => process.stdout.write(JSON.stringify({ added: added.map((a) => ({ chart: a.chart, type: a.type, pane: a.pane, n: a.data ? a.data.length : 0, lines: a.lines, title: a.opts.title || null, scale: a.scale || null,
+  range: a.opts.autoscaleInfoProvider ? a.opts.autoscaleInfoProvider() : null })), toggled,
   mounted: hosts.map((h) => h.parentNode.on), errors,
   keys: made.filter((e) => e.className === "lwc-phasekey").map((k) => k.children.map((c) => c.children.length ? c.children.map((x) => x.textContent).join("") : c.textContent)) })), 50);
 """
@@ -325,6 +327,9 @@ def test_chart_js_draws_the_ta_lines_and_rsi_pane_and_only_the_first_chart_touch
     ta = payloads["ta"]["series"]
     rsi = next(a for a in s if a["title"] == "RSI 14")
     assert rsi["pane"] == 1 and sorted(rsi["lines"]) == [30, 70] and rsi["n"] == len(ta["rsi"])
+    # 0-100 with almost no room around it: the library's default 20% top margin labelled the axis 120 (live /technical, 14 Dec 2026)
+    assert rsi["range"]["priceRange"] == {"minValue": 0, "maxValue": 100}
+    assert rsi["scale"] and rsi["scale"]["scaleMargins"]["top"] <= 0.05 and rsi["scale"]["scaleMargins"]["bottom"] <= 0.05
     over = [a["n"] for a in s if a["type"] == "Line" and a["pane"] == 0]
     assert sorted(over) == sorted(len(ta[k]) for k in ("sma20", "sma50", "sma200", "bb_up", "bb_lo"))
     assert next(a for a in s if a["title"] == "BPI")["pane"] == 2                   # the BPI pane moves under the RSI pane

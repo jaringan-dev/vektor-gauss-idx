@@ -70,6 +70,7 @@
   }
 
   function fmt(n, max) { return Number(n).toLocaleString("en-US", { maximumFractionDigits: max === undefined ? 2 : max }); }
+  function taFmt(n) { return fmt(n, Math.abs(n) >= 100 ? 0 : 2); }         // the averages and band in the legend: whole rupiah like the tables, cents only for prices under 100
   function compact(n) { return Number(n).toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 }); }
   function money(n) { return (n < 0 ? "-" : "+") + compact(Math.abs(n)); }          // rupiah, signed, short: +123.4B
   function iso(d) { return d.toISOString().slice(0, 10); }
@@ -210,7 +211,9 @@
       });
       var rsiS = chart.addSeries(LW.LineSeries, { color: alpha(p.fg, 0.9), lineWidth: 2, title: "RSI 14", lastValueVisible: false, priceLineVisible: false,
                                                    crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 0, minMove: 1 },
-                                                   autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 100 }, margins: { above: 6, below: 6 } }; } }, pane);   // 0-100 and nothing beyond
+                                                   autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 100 } }; } }, pane);
+      // 0-100 and nothing beyond: the pane's scale otherwise keeps the library's default margins (20% above), and the axis labelled 120 (seen live, 14 Dec 2026)
+      rsiS.priceScale().applyOptions({ scaleMargins: { top: 0.04, bottom: 0.04 } });
       rsiS.setData(d.ta.series.rsi.map(function (r) { (maps.ta[r.time] = maps.ta[r.time] || {}).rsi = r.value; return { time: r.time, value: r.value }; }));
       [RSI_LOW, RSI_HIGH].forEach(function (v) {
         rsiS.createPriceLine({ price: v, color: alpha(p.muted, 0.8), lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: true, title: "" });
@@ -382,8 +385,8 @@
       if (tx !== null && maps.tx[tx] !== undefined) line += "  Brokers (running net from the left edge" + (tx !== t ? ", as of " + tx : "") + ") " + txLines.map(function (ln) { return ln.label + " " + (maps.tx[tx][ln.key] === undefined ? "n/a" : money(maps.tx[tx][ln.key])); }).join(" · ");
       if (maps.pat[t] !== undefined) line += "  Patterns " + maps.pat[t];
       var ta = maps.ta[t];
-      if (ta) line += TA_LINES.filter(function (ln) { return !ln[3] && ta[ln[0]] !== undefined; }).map(function (ln) { return "  " + ln[1] + " " + fmt(ta[ln[0]]); }).join("")
-                      + (ta.bb_up !== undefined ? "  Bollinger " + fmt(ta.bb_lo) + " to " + fmt(ta.bb_up) : "") + (ta.rsi !== undefined ? "  RSI " + fmt(ta.rsi, 0) : "");
+      if (ta) line += TA_LINES.filter(function (ln) { return !ln[3] && ta[ln[0]] !== undefined; }).map(function (ln) { return "  " + ln[1] + " " + taFmt(ta[ln[0]]); }).join("")
+                      + (ta.bb_up !== undefined ? "  Bollinger " + taFmt(ta.bb_lo) + " to " + taFmt(ta.bb_up) : "") + (ta.rsi !== undefined ? "  RSI " + fmt(ta.rsi, 0) : "");
       ctx.legend.textContent = line;
     }
     function showNewest() { show(newest === null ? "" : candles[newest].time, newest === null ? null : candles[newest]); }
