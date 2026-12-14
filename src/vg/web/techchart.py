@@ -74,29 +74,33 @@ def load_market(latest: date | None = None) -> dict:
         cur.execute(
             """
             WITH r AS (
-              SELECT ticker, volume, row_number() OVER (PARTITION BY ticker ORDER BY session_date DESC) AS k
+              SELECT ticker, session_date, volume, row_number() OVER (PARTITION BY ticker ORDER BY session_date DESC) AS k
               FROM price_bars WHERE session_date <= %(d)s AND session_date > %(d)s::date - 800),
             t AS (
               SELECT ticker, count(*) FILTER (WHERE volume > 0) AS traded,
-                     count(*) FILTER (WHERE k <= %(w)s) AS win, count(*) FILTER (WHERE k <= %(w)s AND volume > 0) AS win_traded
+                     count(*) FILTER (WHERE k <= %(w)s) AS win, count(*) FILTER (WHERE k <= %(w)s AND volume > 0) AS win_traded,
+                     max(session_date) FILTER (WHERE volume > 0) AS last_traded
               FROM r GROUP BY ticker),
-            today AS (SELECT ticker FROM price_bars WHERE session_date = %(d)s AND volume > 0),
-            brk AS (SELECT DISTINCT ticker FROM signal_components WHERE session_date > %(d)s::date - %(bd)s AND session_date <= %(d)s
-                    AND bpi3 IS NOT NULL)
+            m AS (SELECT min(session_date) AS cut FROM (SELECT DISTINCT session_date FROM price_bars WHERE session_date <= %(d)s
+                                                        ORDER BY session_date DESC LIMIT %(idle)s) z),
+            c AS (SELECT t.*, (last_traded IS NULL OR last_traded < m.cut) AS idle FROM t, m),
+            brk AS (SELECT DISTINCT ticker FROM signal_components WHERE session_date = %(d)s AND bpi3 IS NOT NULL)
             SELECT count(*),
-                   count(*) FILTER (WHERE ticker IN (SELECT ticker FROM today)),
+                   count(*) FILTER (WHERE last_traded = %(d)s),
                    count(*) FILTER (WHERE traded >= %(full)s),
                    count(*) FILTER (WHERE traded >= 50 AND traded < %(full)s),
                    count(*) FILTER (WHERE traded >= 20 AND traded < 50),
-                   count(*) FILTER (WHERE traded < 20),
-                   count(*) FILTER (WHERE win > 0 AND win_traded::float / win < %(thin)s AND traded > 0),
+                   count(*) FILTER (WHERE traded > 0 AND traded < 20),
+                   count(*) FILTER (WHERE traded = 0),
+                   count(*) FILTER (WHERE idle),
+                   count(*) FILTER (WHERE NOT idle AND win > 0 AND win_traded::float / win < %(thin)s),
                    count(*) FILTER (WHERE ticker IN (SELECT ticker FROM brk))
-            FROM t
+            FROM c
             """,
-            {"d": d, "w": techflow.FREQ_WINDOW, "full": techflow.FULL_HISTORY, "thin": techflow.THIN_SHARE, "bd": techflow.BROKER_RECENT_DAYS})
-        n, traded_today, full, partial, short, tiny, thin, broker = cur.fetchone()
+            {"d": d, "w": techflow.FREQ_WINDOW, "full": techflow.FULL_HISTORY, "thin": techflow.THIN_SHARE, "idle": techflow.IDLE_SESSIONS})
+        n, traded_today, full, partial, short, tiny, never, idle, thin, broker = cur.fetchone()
     return {"asof": d, "stocks": n, "traded_today": traded_today, "full": full, "partial": partial, "short": short, "tiny": tiny,
-            "thin": thin, "broker": broker, "liquid_idr": LIQUID_VALUE_IDR, "lookback": CONFIG.broker_liquid_lookback}
+            "never": never, "idle": idle, "thin": thin, "broker": broker, "liquid_idr": LIQUID_VALUE_IDR, "lookback": CONFIG.broker_liquid_lookback}
 
 
 def market_view(m: dict | None) -> dict | None:
@@ -108,9 +112,11 @@ def market_view(m: dict | None) -> dict | None:
         {"k": f"{full}+ traded sessions: every reading", "n": m["full"]},
         {"k": f"50 to {full - 1}: no SMA {full}", "n": m["partial"]},
         {"k": "20 to 49: no SMA 50 or SMA 200", "n": m["short"]},
-        {"k": "Fewer than 20: most readings unavailable", "n": m["tiny"]},
-        {"k": f"Thin trading: traded on fewer than {techflow.THIN_SHARE * 100:.0f}% of the last {techflow.FREQ_WINDOW} sessions", "n": m["thin"]},
-        {"k": f"Broker table in the last {techflow.BROKER_RECENT_DAYS} days (BPI, foreign-based and retail brokers)", "n": m["broker"]},
+        {"k": "1 to 19: most readings unavailable", "n": m["tiny"]},
+        {"k": "No trades at all in the stored period", "n": m.get("never", 0)},
+        {"k": f"No trades in the last {techflow.IDLE_SESSIONS} sessions (suspended or untraded)", "n": m.get("idle", 0)},
+        {"k": f"Thin trading: still trading, but on fewer than {techflow.THIN_SHARE * 100:.0f}% of its last {techflow.FREQ_WINDOW} sessions", "n": m["thin"]},
+        {"k": "Broker table on the latest session (BPI, foreign-based and retail brokers)", "n": m["broker"]},
     ]
     return {"asof": m["asof"].isoformat() if hasattr(m["asof"], "isoformat") else str(m["asof"]), "stocks": m["stocks"],
             "traded_today": m["traded_today"], "rows": rows, "liquid": f"Rp{m['liquid_idr'] / 1e9:g}B", "lookback": m["lookback"]}

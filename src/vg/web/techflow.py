@@ -28,7 +28,7 @@ NA = "N/A"
 # CONFIG.broker_liquid_lookback sessions). The panel says which case a stock is in, instead of leaving N/A to explain itself.
 FREQ_WINDOW = 120                    # market sessions over which the share of sessions with trades is counted
 THIN_SHARE = 0.60                    # traded on fewer than this share of those sessions: "thin trading"
-BROKER_RECENT_DAYS = 14              # calendar days: a BPI this recent means the stock is in the broker pass
+IDLE_SESSIONS = 10                   # this many price sessions in a row without trades: "no recent trades" (suspended or untraded), not "thin"
 FULL_HISTORY = max(technical.MA_PERIODS)
 
 
@@ -214,29 +214,40 @@ def sentences(s: dict, fl: dict, cost: float | None) -> list[str]:
     return out
 
 
-def coverage(sessions: int, freq: tuple[int, int] | None, scoring, latest, *, liquid_idr: float, lookback: int) -> dict:
-    """How complete the readings of one stock can be, in words. `sessions` = traded sessions loaded for the readings; `freq` = (market sessions,
-    sessions with trades) over the last FREQ_WINDOW market sessions, None when unknown; `scoring` = the stock's scoring rows (session_date, bpi3, ...)
-    newest first; `latest` = the newest price session. Pure."""
+def coverage(sessions: int, freq: tuple | None, scoring, latest, last_traded=None, *, liquid_idr: float, lookback: int) -> dict:
+    """How complete the readings of one stock can be, in words. `sessions` = traded sessions loaded for the readings; `freq` = (sessions, sessions
+    with trades, sessions after the last trade) over the stock's last FREQ_WINDOW price sessions, None when unknown; `scoring` = the stock's scored
+    rows (session_date, bpi3, ...) newest first; `latest` = the newest price session; `last_traded` = the newest session with trades. Pure.
+
+    Checked on the VPS data of 11 Dec 2026: a stock that stopped trading (ADHI: zero-volume bars every day after 21 Aug) is not "thin", it has no
+    recent trades, and a broker table from two weeks earlier (LPPF: 27 Nov) does not fill today's broker rows. Both are named as such."""
     notes: list[str] = []
     missing = [f"SMA {n}" for n in technical.MA_PERIODS if sessions < n]
     if missing:
         notes.append(f"History: {sessions} traded sessions, so {', '.join(missing)} cannot be computed yet (each needs that many traded sessions).")
-    thin = False
+    idle = thin = False
     if freq and freq[0]:
-        share = freq[1] / freq[0]
-        thin = share < THIN_SHARE
-        if thin:
-            weeks = round(technical.VOL_N / max(share, 1e-9) / 5)
-            notes.append(f"Thin trading: traded on {share * 100:.0f}% of the last {freq[0]} market sessions. The readings count traded sessions only, "
-                         f"so 20 sessions here cover about {weeks} weeks rather than 4.")
-    broker = any(r[1] is not None and latest is not None and (latest - r[0]).days <= BROKER_RECENT_DAYS for r in (scoring or []))
+        idle = len(freq) > 2 and freq[2] >= IDLE_SESSIONS
+        if idle:
+            since = f"since {last_traded}" if last_traded else f"in the last {freq[0]} sessions"
+            notes.append(f"No recent trades: no trades {since} ({freq[2]} price sessions without trades, which happens when a stock is suspended or "
+                         "nobody trades it). The readings stop at the last session with trades.")
+        else:
+            share = freq[1] / freq[0]
+            thin = share < THIN_SHARE
+            if thin:
+                weeks = round(technical.VOL_N / max(share, 1e-9) / 5)
+                notes.append(f"Thin trading: traded on {share * 100:.0f}% of the last {freq[0]} market sessions. The readings count traded sessions only, "
+                             f"so 20 sessions here cover about {weeks} weeks rather than 4.")
+    rows = [r for r in (scoring or []) if r[1] is not None]
+    broker = bool(rows) and rows[0][0] == latest
     if not broker:
+        newest = f"the newest broker table for this stock is from {rows[0][0]}" if rows else "this stock has no broker table"
         notes.append(f"Broker data: the evening broker pass covers stocks that traded more than Rp{liquid_idr / 1e9:g}B on at least one of the last "
-                     f"{lookback} sessions; this stock has no recent broker table, so the BPI, foreign-based and retail rows are empty. "
+                     f"{lookback} sessions; {newest}, so the BPI, foreign-based and retail rows for the latest session are empty. "
                      "IDX foreign flow comes from another source and is shown when IDX publishes it.")
-    level = "Thin trading" if thin else "Full data" if not notes else "Partial data"
-    return {"level": level, "notes": notes, "broker": broker, "thin": thin, "history_ok": not missing}
+    level = "No recent trades" if idle else "Thin trading" if thin else "Full data" if not notes else "Partial data"
+    return {"level": level, "notes": notes, "broker": broker, "thin": thin, "idle": idle, "history_ok": not missing}
 
 
 def view(chart_rows, raw: dict, cost: float | None) -> dict | None:
@@ -251,6 +262,6 @@ def view(chart_rows, raw: dict, cost: float | None) -> dict | None:
         "stale": bool(latest and s["asof"] != latest), "sessions": s["sessions"], "close": fmt.price(s["close"]),
         "trend": technical.trend_state(s), "tech": technical_rows(s), "flow": flow_rows(fl, cost, s["close"]),
         "lines": sentences(s, fl, cost),
-        "coverage": coverage(s["sessions"], raw.get("ta_freq"), raw.get("scoring"), latest, liquid_idr=LIQUID_VALUE_IDR,
+        "coverage": coverage(s["sessions"], raw.get("ta_freq"), raw.get("scoring"), raw.get("latest"), s["asof"], liquid_idr=LIQUID_VALUE_IDR,
                              lookback=CONFIG.broker_liquid_lookback),
     }

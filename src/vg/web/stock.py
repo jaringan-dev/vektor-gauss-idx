@@ -219,9 +219,11 @@ def load(ticker: str) -> dict | None:
             "WHERE b.ticker = %s AND b.close > 0 AND b.high > 0 AND b.low > 0 AND b.volume > 0 ORDER BY b.session_date DESC LIMIT %s",
             (ticker, TA_SESSIONS))
         ta_bars = cur.fetchall()[::-1]
-        cur.execute(                                     # how often the stock traded: (market sessions, sessions with trades) over the last FREQ_WINDOW
-            "SELECT count(*), count(*) FILTER (WHERE volume > 0) FROM "
-            "(SELECT volume FROM price_bars WHERE ticker = %s ORDER BY session_date DESC LIMIT %s) x", (ticker, techflow.FREQ_WINDOW))
+        cur.execute(                                     # how often the stock traded over its last FREQ_WINDOW price sessions: (sessions, with trades, after the last trade)
+            "WITH x AS (SELECT session_date, volume FROM price_bars WHERE ticker = %s ORDER BY session_date DESC LIMIT %s) "
+            "SELECT count(*), count(*) FILTER (WHERE volume > 0), "
+            "count(*) FILTER (WHERE session_date > COALESCE((SELECT max(session_date) FROM x WHERE volume > 0), '-infinity'::date)) FROM x",
+            (ticker, techflow.FREQ_WINDOW))
         ta_freq = tuple(cur.fetchone())
         holders1 = []
         try:                                             # shareholders above 1% (holders1pct.py); absent table (init-db not run yet) = no panel

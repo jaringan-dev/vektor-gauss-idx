@@ -37,13 +37,22 @@ def _no_forbidden(text: str) -> None:
 
 # ---- coverage --------------------------------------------------------------------------------------------------------------------------
 
-def _cov(sessions=340, freq=(120, 118), scoring=((D11, 0.1),), latest=D11):
-    return techflow.coverage(sessions, freq, list(scoring), latest, liquid_idr=5e9, lookback=20)
+def _cov(sessions=340, freq=(120, 118, 0), scoring=((D11, 0.1),), latest=D11, last_traded=D11):
+    return techflow.coverage(sessions, freq, list(scoring), latest, last_traded, liquid_idr=5e9, lookback=20)
 
 
 def test_full_data_has_no_notes():
     c = _cov()
-    assert c == {"level": "Full data", "notes": [], "broker": True, "thin": False, "history_ok": True}
+    assert c == {"level": "Full data", "notes": [], "broker": True, "thin": False, "idle": False, "history_ok": True}
+
+
+def test_a_stock_that_stopped_trading_is_named_so_not_thin():
+    """ADHI on the VPS, 11 Dec 2026: zero-volume bars every day after 21 Aug; the first version called it thin trading (34%)."""
+    c = _cov(freq=(120, 41, 79), last_traded=date(2026, 8, 21))
+    assert c["level"] == "No recent trades" and c["idle"] and not c["thin"]
+    assert "no trades since 2026-08-21 (79 price sessions without trades" in c["notes"][0]
+    assert not any(n.startswith("Thin trading") for n in c["notes"])
+    assert _cov(freq=(120, 110, 9))["level"] == "Full data" and _cov(freq=(120, 110, 10))["idle"]     # 10 sessions is the line
 
 
 def test_short_history_names_the_readings_it_cannot_compute():
@@ -61,18 +70,21 @@ def test_thin_trading_says_how_long_twenty_sessions_last():
     assert not _cov(freq=None)["thin"] and not _cov(freq=(0, 0))["thin"]                   # unknown frequency: no claim
 
 
-def test_no_recent_broker_table_explains_the_empty_rows():
-    for scoring in ([], [(D11, None)], [(D11 - timedelta(days=15), 0.1)]):                # none, null BPI, too old
+def test_no_broker_table_on_the_latest_session_explains_the_empty_rows():
+    for scoring in ([], [(D11, None)]):                                                      # none, or a scored row without a BPI
         c = _cov(scoring=scoring)
         assert not c["broker"] and c["level"] == "Partial data", scoring
-        assert "more than Rp5B on at least one of the last 20 sessions" in c["notes"][0]
-    assert _cov(scoring=[(D11 - timedelta(days=14), 0.1)])["broker"]
+        assert "more than Rp5B on at least one of the last 20 sessions; this stock has no broker table" in c["notes"][0]
+    # LPPF on the VPS, 11 Dec 2026: the newest table is from 27 Nov. The first version counted it (within 14 days) and said "Full data".
+    c = _cov(scoring=[(D11, None), (date(2026, 11, 27), 0.095)])
+    assert not c["broker"] and "the newest broker table for this stock is from 2026-11-27" in c["notes"][0]
+    assert _cov(scoring=[(D11, 0.1), (date(2026, 11, 27), 0.095)])["broker"]
 
 
 def test_view_carries_the_coverage_with_the_shared_constants(monkeypatch):
     monkeypatch.setattr(techflow, "LIQUID_VALUE_IDR", 7e9)
     raw = _flow_raw()
-    raw["ta_freq"] = (120, 40)
+    raw["ta_freq"] = (120, 40, 0)
     raw["scoring"] = []
     c = techflow.view(raw["ta_bars"], raw, None)["coverage"]
     assert c["thin"] and not c["broker"] and "Rp7B" in " ".join(c["notes"])
@@ -130,7 +142,7 @@ def test_api_route_serves_the_ta_kind(client, monkeypatch):
 
 def test_stock_panel_has_the_chart_the_coverage_line_and_the_page_link(client, monkeypatch):
     raw = _flow_raw()
-    raw["ta_freq"] = (120, 119)
+    raw["ta_freq"] = (120, 119, 0)
     monkeypatch.setattr(stockmod, "load", lambda t: raw)
     p = _panel(client.get("/stock/BBCA").text)
     assert 'data-lwc="candles"' in p and 'data-src-ta="/api/chart/ta/BBCA"' in p
@@ -140,18 +152,18 @@ def test_stock_panel_has_the_chart_the_coverage_line_and_the_page_link(client, m
 
 def test_stock_panel_says_why_rows_are_empty_for_a_thin_stock_without_broker_tables(client, monkeypatch):
     raw = _flow_raw()
-    raw["ta_freq"], raw["scoring"], raw["ta_bars"] = (120, 50), [], _ta_bars(n=120)
+    raw["ta_freq"], raw["scoring"], raw["ta_bars"] = (120, 50, 0), [], _ta_bars(n=120)
     monkeypatch.setattr(stockmod, "load", lambda t: raw)
     t = _text(_panel(client.get("/stock/BBCA").text))
     for needle in ("Data coverage: Thin trading.", "SMA 200 cannot be computed yet", "traded on 42% of the last 120 market sessions",
-                   "no recent broker table"):
+                   "this stock has no broker table"):
         assert needle in t, needle
     _no_forbidden(t)
 
 
 # ---- /technical ------------------------------------------------------------------------------------------------------------------------
 
-_MARKET = {"asof": D11, "stocks": 967, "traded_today": 834, "full": 826, "partial": 55, "short": 2, "tiny": 84, "thin": 43, "broker": 515,
+_MARKET = {"asof": D11, "stocks": 981, "traded_today": 834, "full": 872, "partial": 32, "short": 3, "tiny": 5, "never": 69, "idle": 124, "thin": 41, "broker": 344,
            "liquid_idr": 5e9, "lookback": 20}
 
 
@@ -175,8 +187,10 @@ def test_technical_page_shows_chart_readings_per_session_and_market_coverage(tec
     t = _text(r.text)
     assert 'data-src-ta="/api/chart/ta/BBCA"' in r.text and 'data-src-bpi="/api/chart/bpi/BBCA"' in r.text
     for needle in ("Not tested", "Data coverage: Full data.", "Price (technical)", "Transactions (latest session)", "The last 20 traded sessions",
-                   "Are all stocks covered?", "Of 967 stocks", "834 traded on 2026-12-11", "200+ traded sessions: every reading 826",
-                   "Thin trading: traded on fewer than 60% of the last 120 sessions 43", "more than Rp5B on at least one of the last 20 sessions"):
+                   "Are all stocks covered?", "Of 981 stocks", "834 traded on 2026-12-11", "200+ traded sessions: every reading 872",
+                   "No trades at all in the stored period 69", "No trades in the last 10 sessions (suspended or untraded) 124",
+                   "Thin trading: still trading, but on fewer than 60% of its last 120 sessions 41",
+                   "Broker table on the latest session (BPI, foreign-based and retail brokers) 344", "more than Rp5B on at least one of the last 20 sessions"):
         assert needle in t, needle
     rows = re.findall(r"<tr><td class=\"key\" style=\"text-align:left\">(\d{4}-\d\d-\d\d)</td>", r.text)
     assert len(rows) == 20 and rows[0] == LATEST.isoformat() and rows == sorted(rows, reverse=True)

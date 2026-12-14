@@ -4,7 +4,7 @@
 {% macro tf_coverage(c) -%}
 {% if c %}<div class="tf-coverage" data-coverage="{{ c.level }}">
   <p class="note"><b>Data coverage: {{ c.level }}.</b>{% if not c.notes %} Every reading has the history it needs, the stock traded on most sessions,
-    and broker tables exist for the latest sessions.{% endif %}</p>
+    and a broker table exists for the latest session.{% endif %}</p>
   {% if c.notes %}<ul class="note">{% for n in c.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
 </div>{% endif %}
 {%- endmacro %}
