@@ -20,6 +20,10 @@
   var BPI_COLOR = "#84cc16";                                             // the BPI line over the candles on /transaction-chart (lime green: not the candles' green (--pos) and not one of the broker groups' colours)
   var BPI_COLOR_LIGHT = "#4d7c0f";                                       // the same hue, darker, on a light panel: #84cc16 on white is 1.8:1 (a line needs 3:1, the label's white text 4.5:1)
   var AVG_N = 5;                                                         // sessions in the average line of the BPI and retail panes
+  var RSI_LOW = 30, RSI_HIGH = 70;                                       // techflow.RSI_LOW / RSI_HIGH: the conventional bands, named only
+  // [series key, legend name, colour (null = muted from the theme), dotted]: the panel's moving averages (technical.MA_PERIODS) and the Bollinger band
+  var TA_LINES = [["sma20", "SMA 20", "#e0a100", false], ["sma50", "SMA 50", "#4f7cff", false], ["sma200", "SMA 200", "#a66cff", false],
+                  ["bb_up", "Bollinger upper", null, true], ["bb_lo", "Bollinger lower", null, true]];
 
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function palette() {                                                   // canvas cannot use var(): resolve the theme's own variables
@@ -162,15 +166,16 @@
     var hasBpi = daily && ok(d.bpi, "bpi"), hasFlow = daily && ok(d.flow, "flow"), hasRet = daily && ok(d.retail, "retail"), hasPat = daily && ok(d.patterns, "patterns");
     var hasTx = daily && ok(d.txchart, "txchart");
     var hasPhase = daily && ok(d.phase, "phase") && ctx.phaseOn !== false;   // the quadrant bands behind the candles (the button can switch them off)
+    var hasTa = daily && ok(d.ta, "rsi") && ctx.taOn !== false;              // the "Technical × transactions" lines: SMAs and Bollinger over the candles, RSI in a pane
     var bpiOver = hasBpi && host.hasAttribute("data-bpi-over");           // /transaction-chart only: the BPI is a line over the candles (a scale of its own), not a pane under them
-    var panesN = 1 + (hasBpi && !bpiOver ? 1 : 0) + (hasRet ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);          // the broker lines (hasTx) share the candle pane: no pane of their own
+    var panesN = 1 + (hasTa ? 1 : 0) + (hasBpi && !bpiOver ? 1 : 0) + (hasRet ? 1 : 0) + (hasFlow ? 1 : 0) + (hasPat ? 1 : 0);          // the broker lines (hasTx) share the candle pane: no pane of their own
     host.style.height = Math.round(((Number(host.getAttribute("data-base-h")) || 330) + 120 * (panesN - 1)) * (window.matchMedia && window.matchMedia("(max-width:640px)").matches ? 0.85 : 1)) + "px";
 
     var chart = LW.createChart(host, Object.assign({ autoSize: true }, chartOptions(p, intra)));
 
     layoutTables(host);
     if (hasTx) chart.applyOptions({ leftPriceScale: { visible: true, borderColor: p.border, scaleMargins: { top: 0.08, bottom: 0.12 } } });   // the brokers' running net has a scale of its own, on the left
-    var maps = { bpi: {}, bpiAvg: {}, ret: {}, retAvg: {}, retRange: {}, flow: {}, pat: {}, cum: {}, vol: {}, tx: {}, txDays: [], phase: {} };
+    var maps = { bpi: {}, bpiAvg: {}, ret: {}, retAvg: {}, retRange: {}, flow: {}, pat: {}, cum: {}, vol: {}, tx: {}, txDays: [], phase: {}, ta: {} };
     if (hasPhase) {                                                      // one full-height column per drawn day on a hidden scale of its own, added BEFORE the candles so it is painted behind them
       var phs = chart.addSeries(LW.HistogramSeries, { priceScaleId: "phase", lastValueVisible: false, priceLineVisible: false, base: 0,
                                                        autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 1 } }; } }, 0);
@@ -196,6 +201,22 @@
 
     d.candles.series.volume.forEach(function (r) { maps.vol[r.time] = r.value; });
     var pane = 1, stretch = [6], cum = null;
+    if (hasTa) {                                                         // lines over the candles on the price scale, then the RSI pane under them
+      TA_LINES.forEach(function (ln) {
+        var rows = d.ta.series[ln[0]] || [];
+        var s = chart.addSeries(LW.LineSeries, { color: ln[2] || alpha(p.muted, 0.9), lineWidth: ln[3] ? 1 : 2, lineStyle: ln[3] ? LW.LineStyle.Dotted : LW.LineStyle.Solid,
+                                                  lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }, 0);
+        s.setData(rows.map(function (r) { (maps.ta[r.time] = maps.ta[r.time] || {})[ln[0]] = r.value; return { time: r.time, value: r.value }; }));
+      });
+      var rsiS = chart.addSeries(LW.LineSeries, { color: alpha(p.fg, 0.9), lineWidth: 2, title: "RSI 14", lastValueVisible: false, priceLineVisible: false,
+                                                   crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 0, minMove: 1 },
+                                                   autoscaleInfoProvider: function () { return { priceRange: { minValue: 0, maxValue: 100 } }; } }, pane);
+      rsiS.setData(d.ta.series.rsi.map(function (r) { (maps.ta[r.time] = maps.ta[r.time] || {}).rsi = r.value; return { time: r.time, value: r.value }; }));
+      [RSI_LOW, RSI_HIGH].forEach(function (v) {
+        rsiS.createPriceLine({ price: v, color: alpha(p.muted, 0.8), lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: true, title: "" });
+      });
+      pane++; stretch.push(2);
+    }
     if (hasBpi && !bpiOver) {
       var bs = chart.addSeries(LW.HistogramSeries, { priceFormat: { type: "price", precision: 1, minMove: 0.1 }, title: "BPI", lastValueVisible: false, priceLineVisible: false }, pane);
       var brows = d.bpi.series.bpi;
@@ -360,6 +381,9 @@
       var tx = lastOnOrBefore(maps.txDays, t);                           // a day without a complete broker table (or newer than the last one): show the last day that has one, and say which
       if (tx !== null && maps.tx[tx] !== undefined) line += "  Brokers (running net from the left edge" + (tx !== t ? ", as of " + tx : "") + ") " + txLines.map(function (ln) { return ln.label + " " + (maps.tx[tx][ln.key] === undefined ? "n/a" : money(maps.tx[tx][ln.key])); }).join(" · ");
       if (maps.pat[t] !== undefined) line += "  Patterns " + maps.pat[t];
+      var ta = maps.ta[t];
+      if (ta) line += TA_LINES.filter(function (ln) { return !ln[3] && ta[ln[0]] !== undefined; }).map(function (ln) { return "  " + ln[1] + " " + fmt(ta[ln[0]]); }).join("")
+                      + (ta.bb_up !== undefined ? "  Bollinger " + fmt(ta.bb_lo) + " to " + fmt(ta.bb_up) : "") + (ta.rsi !== undefined ? "  RSI " + fmt(ta.rsi, 0) : "");
       ctx.legend.textContent = line;
     }
     function showNewest() { show(newest === null ? "" : candles[newest].time, newest === null ? null : candles[newest]); }
@@ -385,8 +409,9 @@
     updateTx();
     showNewest();
     if (ctx.bpiUpdate) { ctx.bpiUpdate(); window.requestAnimationFrame(ctx.bpiUpdate); }   // once now, once after the scales have settled
-    parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx, phase: hasPhase });
+    if (ctx.primary) parts({ bpi: hasBpi, flow: hasFlow, retail: hasRet, txchart: hasTx, phase: hasPhase });   // a second price chart on the page (the technical panel) leaves the SVGs and notes to the first
     phaseKey(ctx, p, hasPhase);
+    taKey(ctx, p, hasTa);
     if (ctx.phaseSeg) ctx.phaseSeg.firstChild.disabled = !daily;           // the bands are for daily candles
   }
 
@@ -415,6 +440,34 @@
     el.hidden = false;
   }
 
+  function taKey(ctx, p, on) {                                           // "Lines: [swatch] SMA 20 ...": the words carry the meaning, the colour only helps
+    var el = ctx.taKeyEl;
+    if (!on) { if (el) el.hidden = true; return; }
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "lwc-phasekey";
+      ctx.host.parentNode.insertBefore(el, ctx.host.nextSibling);
+      ctx.taKeyEl = el;
+    }
+    while (el.firstChild) el.removeChild(el.firstChild);
+    var head = document.createElement("span");
+    head.textContent = "Lines (traded sessions only): ";
+    el.appendChild(head);
+    TA_LINES.filter(function (ln) { return ln[0] !== "bb_lo"; }).forEach(function (ln) {
+      var item = document.createElement("span"), sw = document.createElement("i");
+      item.className = "lwc-phaseitem";
+      sw.setAttribute("aria-hidden", "true");
+      sw.style.background = ln[2] || alpha(p.muted, 0.9);
+      item.appendChild(sw);
+      item.appendChild(document.createTextNode(ln[3] ? "Bollinger 20/2 (dotted)" : ln[1]));
+      el.appendChild(item);
+    });
+    var rsi = document.createElement("span");
+    rsi.textContent = "RSI 14 in the pane below, dotted lines at " + RSI_LOW + " and " + RSI_HIGH;
+    el.appendChild(rsi);
+    el.hidden = false;
+  }
+
   function setRange(ctx, k, press_) {
     ctx.range = k;
     try {
@@ -424,7 +477,7 @@
     if (press_ !== false && ctx.rangeSeg) press(ctx.rangeSeg, k);
   }
 
-  var PANES = ["bpi", "flow", "retail", "txchart", "patterns", "phase"];                          // the extra panes the page can point at (data-src-<name>)
+  var PANES = ["bpi", "flow", "retail", "txchart", "patterns", "phase", "ta"];                          // the extra panes the page can point at (data-src-<name>)
   function getJson(url) {
     return fetch(url, { credentials: "same-origin" }).then(function (r) { return r.json(); }).catch(function () { return null; });
   }
@@ -443,9 +496,10 @@
     });
   }
 
+  var stockMounts = 0;
   function mountStock(host) {
     var ctx = { host: host, src: host.getAttribute("data-src"), interval: "1d", range: "6M", data: {}, chart: null, legend: null,
-                extra: {} };
+                extra: {}, primary: stockMounts++ === 0 };
     PANES.forEach(function (k) { ctx.extra[k] = host.getAttribute("data-src-" + k); });
     PANES.forEach(function (k) { if (ctx.extra[k] && ctx.extra[k].charAt(0) !== "/") ctx.extra[k] = null; });   // same-origin paths only
     host.hidden = false;                                                 // a hidden node has no size; the chart needs one to draw
@@ -470,6 +524,14 @@
           build(ctx, false);                                             // not 'fresh': the range on screen is kept
         });
         tools.appendChild(ctx.phaseSeg);
+      }
+      if (ok(ctx.data.ta, "rsi")) {                                      // one button: the technical lines and the RSI pane on or off (on by default)
+        ctx.taSeg = group("Technical lines", [{ k: "Indicators" }], "Indicators", function () {
+          ctx.taOn = ctx.taOn === false;
+          ctx.taSeg.firstChild.setAttribute("aria-pressed", ctx.taOn === false ? "false" : "true");
+          build(ctx, false);
+        });
+        tools.appendChild(ctx.taSeg);
       }
       ctx.legend = document.createElement("div");                        // above the chart (not over it): it must never cover the price axis
       ctx.legend.className = "lwc-legend";

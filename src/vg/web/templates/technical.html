@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from "_macros.html" import db_error, disclaimer, chart_lwc, term %}
+{% from "_technical.html" import tf_coverage %}
+{% block title %}Technical × transactions — Vektor Gauss{% endblock %}
+{% block subtitle %}Technical × transactions{% endblock %}
+
+{% block content %}
+  {% if error %}
+    {{ db_error(error) }}
+  {% else %}
+    <div class="answer"><span class="q">What do the classic chart readings of {{ v.ticker }} show, next to its foreign flow and broker concentration?</span>
+      Moving averages, the Bollinger band and RSI over the candles, with IDX foreign flow and the BPI under them. It describes what happened; it does not say what comes next.
+      <span class="badge probation">Not tested</span></div>
+
+    <div class="panel">
+      <form method="get" action="/technical" class="filterbar" aria-label="Choose a stock">
+        <label for="ta-ticker">Stock</label>
+        <input id="ta-ticker" name="ticker" value="{{ v.ticker }}" maxlength="4" size="6" autocomplete="off" spellcheck="false">
+        <button type="submit" class="menu-btn">Show</button>
+      </form>
+    </div>
+
+    {% set tf = v.tf %}
+    <div class="panel" id="technical">
+      <h2>{{ v.ticker }}{% if tf %}: readings up to {{ tf.asof }} ({{ tf.sessions }} traded sessions loaded){% endif %}</h2>
+      {% if not v.found %}
+        <p class="note">No stored prices for {{ v.ticker }}.</p>
+      {% elif not tf %}
+        <p class="note">{{ v.ticker }} has no traded session in the stored prices, so there is nothing to compute.</p>
+      {% else %}
+        {{ tf_coverage(tf.coverage) }}
+        {% if tf.stale %}<p class="note"><b>The latest price session has no trades, so the readings stop at {{ tf.asof }}.</b></p>{% endif %}
+        {{ chart_lwc('candles', '/api/chart/candles/' ~ v.ticker, '', none, 'Candlestick chart of ' ~ v.ticker ~ ' with SMA 20, 50 and 200 and the Bollinger band over it, RSI 14 in a pane below, then IDX foreign flow and BPI. The tables below list the same readings.',
+           none, none, {'ta': '/api/chart/ta/' ~ v.ticker, 'flow': '/api/chart/flow/' ~ v.ticker, 'bpi': '/api/chart/bpi/' ~ v.ticker}, none, 560) }}
+        <p class="note">The lines count traded sessions only (a session without trades is skipped), the same way as the readings in the tables. The Indicators button switches the lines and the RSI pane off.</p>
+
+        <div class="bmap-grid two">
+          <section aria-labelledby="tf-tech-h">
+            <h3 class="subhead" id="tf-tech-h">Price (technical)</h3>
+            <table class="cards" aria-label="Technical readings">
+              <thead><tr><th scope="col" style="text-align:left">Reading</th><th scope="col">Value</th><th scope="col">Close vs</th><th scope="col" style="text-align:left">Description</th></tr></thead>
+              <tbody>{% for r in tf.tech %}
+                <tr><td class="key" style="text-align:left">{% if r.term %}{{ term(r.term, r.k) }}{% else %}{{ r.k }}{% endif %}</td>
+                  <td data-label="Value">{{ r.v }}</td>
+                  <td data-label="Close vs"{% if r.d %} class="{{ r.d.c }}"{% endif %}>{{ r.d.t if r.d else '' }}</td>
+                  <td data-label="Description" style="text-align:left" class="note">{{ r.note }}</td></tr>{% endfor %}
+              </tbody>
+            </table>
+          </section>
+          <section aria-labelledby="tf-flow-h">
+            <h3 class="subhead" id="tf-flow-h">Transactions (latest session)</h3>
+            <table class="cards" aria-label="Transaction readings">
+              <thead><tr><th scope="col" style="text-align:left">Measure</th><th scope="col">Value</th><th scope="col" style="text-align:left">Description</th></tr></thead>
+              <tbody>{% for r in tf.flow %}
+                <tr><td class="key" style="text-align:left">{{ term(r.term, r.k) }}</td>
+                  <td data-label="Value" class="{{ r.c }}">{{ r.v }}</td>
+                  <td data-label="Description" style="text-align:left" class="note">{{ r.note }}</td></tr>{% endfor %}
+              </tbody>
+            </table>
+          </section>
+        </div>
+        {% if tf.lines %}
+        <h3 class="subhead" style="margin-top:12px">Side by side</h3>
+        <ul>{% for l in tf.lines %}<li>{{ l }}</li>{% endfor %}</ul>
+        {% endif %}
+
+        {% if v.rows %}
+        <h3 class="subhead" style="margin-top:12px" id="tf-days-h">The last {{ v.rows|length }} traded sessions</h3>
+        <table class="cards" aria-label="Readings per traded session" data-tf-days>
+          <thead><tr><th scope="col" style="text-align:left">Session</th><th scope="col">Close</th><th scope="col">SMA 20</th><th scope="col">SMA 50</th><th scope="col">RSI 14</th>
+            <th scope="col">IDX foreign flow</th><th scope="col">BPI (top 3)</th></tr></thead>
+          <tbody>{% for r in v.rows %}
+            <tr><td class="key" style="text-align:left">{{ r.d }}</td><td data-label="Close">{{ r.close }}</td><td data-label="SMA 20">{{ r.sma20 }}</td>
+              <td data-label="SMA 50">{{ r.sma50 }}</td><td data-label="RSI 14">{{ r.rsi }}</td>
+              <td data-label="IDX foreign flow" class="{{ r.flow_c }}">{{ r.flow }}</td><td data-label="BPI (top 3)" class="{{ r.bpi_c }}">{{ r.bpi }}</td></tr>{% endfor %}
+          </tbody>
+        </table>
+        <p class="note">IDX foreign flow and BPI cover the last {{ v.flow_sessions }} price sessions stored for the stock page; an older session shows N/A.</p>
+        {% endif %}
+        <p class="note" style="margin-top:10px">IDX's foreign flow counts the investor's domicile; the broker figures count where the broker is based, so the two
+          can point in opposite directions on the same day.{% if not public_mode() %} Combinations of these readings with foreign flow or buyer concentration
+          were tested on past data in <a href="/research#combined">Combined tests</a>.{% endif %}</p>
+        <script src="{{ static_url('js/lightweight-charts.standalone.production.js') }}" defer></script>
+        <script src="{{ static_url('js/chart.js') }}" defer></script>
+        <p class="wide-note">See also <a href="/stock/{{ v.ticker }}#technical">the {{ v.ticker }} page</a> and <a href="/transaction-chart?ticker={{ v.ticker }}">its transaction chart</a>.</p>
+      {% endif %}
+    </div>
+
+    {% if v.market %}{% set m = v.market %}
+    <div class="panel" id="coverage-all">
+      <h2>Are all stocks covered? Data per stock on {{ m.asof }}</h2>
+      <p class="note">The formulas are the same for every stock; the data behind them is not. Of {{ m.stocks }} stocks with stored prices in the last two
+        years or so, {{ m.traded_today }} traded on {{ m.asof }}. Each stock page and this page say which case applies to that stock.</p>
+      <table class="cards" aria-label="Stocks per kind of data">
+        <thead><tr><th scope="col" style="text-align:left">Kind of data</th><th scope="col">Stocks</th></tr></thead>
+        <tbody>{% for r in m.rows %}<tr><td class="key" style="text-align:left">{{ r.k }}</td><td data-label="Stocks">{{ r.n }}</td></tr>{% endfor %}</tbody>
+      </table>
+      <p class="note">History counts traded sessions. The evening broker pass covers stocks that traded more than {{ m.liquid }} on at least one of the last
+        {{ m.lookback }} sessions, so a stock outside it has no BPI and no foreign-based or retail broker figures; IDX foreign flow comes from another source.</p>
+    </div>
+    {% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block footer %}
+  <p>Prices are split/bonus-adjusted. Readings: SMA = simple moving average of closes; Bollinger 20/2 = the 20-session average ± 2 standard deviations; RSI 14 = Wilder's relative strength index.
+     None of them, alone or together, is used as a signal on this site.</p>
+  {{ disclaimer() }}
+  <p class="note">Interactive charts: TradingView Lightweight Charts™, Copyright © 2025 TradingView, Inc., Apache-2.0
+    (<a href="/static/vendor/lightweight-charts/NOTICE">notice</a>, <a href="/static/vendor/lightweight-charts/LICENSE">licence</a>).
+    The TradingView logo on each chart links to tradingview.com.</p>
+{% endblock %}

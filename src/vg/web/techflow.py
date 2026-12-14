@@ -13,6 +13,8 @@ when they disagree.
 from __future__ import annotations
 
 from .. import technical
+from ..config import CONFIG
+from ..engine import LIQUID_VALUE_IDR
 from . import fmt
 
 RSI_HIGH, RSI_LOW = 70.0, 30.0       # the conventional RSI bands, used here only to name the range a value is in
@@ -20,6 +22,14 @@ SQUEEZE_RANK = 0.20                  # Bollinger width among the narrowest 20% o
 VOLUME_HIGH, VOLUME_LOW = 1.5, 0.5   # today's volume against the 20-session average: named "high" / "low" outside these
 RECENT = 5                           # sessions of BPI counted in the transaction column
 NA = "N/A"
+# Data coverage (14 Dec 2026, owner's question "are all stocks compatible with the formulas?"). On 11 Dec 2026: 826 of 967 stocks had the 200
+# traded sessions every reading needs, 55 had 50-199, 86 fewer than 50; 43 traded on fewer than 60% of the sessions; broker tables existed for 344
+# of the 834 stocks that traded (the evening broker pass covers stocks that cleared engine.LIQUID_VALUE_IDR on one of the last
+# CONFIG.broker_liquid_lookback sessions). The panel says which case a stock is in, instead of leaving N/A to explain itself.
+FREQ_WINDOW = 120                    # market sessions over which the share of sessions with trades is counted
+THIN_SHARE = 0.60                    # traded on fewer than this share of those sessions: "thin trading"
+BROKER_RECENT_DAYS = 14              # calendar days: a BPI this recent means the stock is in the broker pass
+FULL_HISTORY = max(technical.MA_PERIODS)
 
 
 def _f(v) -> float | None:
@@ -204,6 +214,31 @@ def sentences(s: dict, fl: dict, cost: float | None) -> list[str]:
     return out
 
 
+def coverage(sessions: int, freq: tuple[int, int] | None, scoring, latest, *, liquid_idr: float, lookback: int) -> dict:
+    """How complete the readings of one stock can be, in words. `sessions` = traded sessions loaded for the readings; `freq` = (market sessions,
+    sessions with trades) over the last FREQ_WINDOW market sessions, None when unknown; `scoring` = the stock's scoring rows (session_date, bpi3, ...)
+    newest first; `latest` = the newest price session. Pure."""
+    notes: list[str] = []
+    missing = [f"SMA {n}" for n in technical.MA_PERIODS if sessions < n]
+    if missing:
+        notes.append(f"History: {sessions} traded sessions, so {', '.join(missing)} cannot be computed yet (each needs that many traded sessions).")
+    thin = False
+    if freq and freq[0]:
+        share = freq[1] / freq[0]
+        thin = share < THIN_SHARE
+        if thin:
+            weeks = round(technical.VOL_N / max(share, 1e-9) / 5)
+            notes.append(f"Thin trading: traded on {share * 100:.0f}% of the last {freq[0]} market sessions. The readings count traded sessions only, "
+                         f"so 20 sessions here cover about {weeks} weeks rather than 4.")
+    broker = any(r[1] is not None and latest is not None and (latest - r[0]).days <= BROKER_RECENT_DAYS for r in (scoring or []))
+    if not broker:
+        notes.append(f"Broker data: the evening broker pass covers stocks that traded more than Rp{liquid_idr / 1e9:g}B on at least one of the last "
+                     f"{lookback} sessions; this stock has no recent broker table, so the BPI, foreign-based and retail rows are empty. "
+                     "IDX foreign flow comes from another source and is shown when IDX publishes it.")
+    level = "Thin trading" if thin else "Full data" if not notes else "Partial data"
+    return {"level": level, "notes": notes, "broker": broker, "thin": thin, "history_ok": not missing}
+
+
 def view(chart_rows, raw: dict, cost: float | None) -> dict | None:
     """The panel, or None when the stock has no traded session in the rows."""
     s = technical.snapshot(ta_rows(chart_rows))
@@ -216,4 +251,6 @@ def view(chart_rows, raw: dict, cost: float | None) -> dict | None:
         "stale": bool(latest and s["asof"] != latest), "sessions": s["sessions"], "close": fmt.price(s["close"]),
         "trend": technical.trend_state(s), "tech": technical_rows(s), "flow": flow_rows(fl, cost, s["close"]),
         "lines": sentences(s, fl, cost),
+        "coverage": coverage(s["sessions"], raw.get("ta_freq"), raw.get("scoring"), latest, liquid_idr=LIQUID_VALUE_IDR,
+                             lookback=CONFIG.broker_liquid_lookback),
     }

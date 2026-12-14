@@ -1,6 +1,6 @@
 """JSON series for the interactive charts (TradingView Lightweight Charts, `static/js/chart.js`). Stored rows only, no feed call.
 
-`GET /api/chart/{kind}/{ticker}` (kind: candles, bpi, flow, retail, txchart, patterns, phase) answers `{"ok": true, "series": {...}, ...}` in the library's own
+`GET /api/chart/{kind}/{ticker}` (kind: candles, bpi, flow, retail, txchart, patterns, phase, ta) answers `{"ok": true, "series": {...}, ...}` in the library's own
 format; candles takes `?interval=1d|1w|15m|1h`. The page keeps the server-built SVG as the fallback (no JavaScript, library failed to load, this route failed), so this route follows
 the contract of `/api/running-trade/tape`: it never answers 500; every failure is HTTP 200 with `{"ok": false, "error": ...}` and the page
 simply keeps the picture it already has. Colours are not sent: the client reads them from the theme.
@@ -38,7 +38,7 @@ INTRADAY = {"15m": 15, "1h": 60}          # bucket length in minutes
 INTRADAY_SESSIONS = 20                    # how many of the newest sessions with open/close an intraday chart carries
 MINUTE_FROM, MINUTE_TO = 9 * 60, 16 * 60  # regular session, minutes since 00:00 exchange time (the closing auction trades at 16:00)
 SHARES_PER_LOT = 100
-KINDS = ("candles", "bpi", "flow", "retail", "txchart", "patterns", "phase")
+KINDS = ("candles", "bpi", "flow", "retail", "txchart", "patterns", "phase", "ta")
 _CACHE = TTLCache(ttl_seconds=300, serve_stale=True, max_entries=512, wait_on_new_version=True)    # daily bars change once a day, after the EOD
 # The data-version token (app._data_version: newest run_log id), set by the app when it mounts this router. Without it the charts on
 # /stock kept the bars from before the evening run on the first visit after it while the page around them was new (audit 6 Dec 2026).
@@ -140,6 +140,29 @@ def bpi_payload(levels: list[tuple], values: list[tuple], ticker: str) -> dict:
     if len(pts) < 5:
         return {"ok": False, "error": "no_data", "kind": "bpi", "ticker": ticker, "interval": "1d", "series": {}}
     return {"ok": True, "kind": "bpi", "ticker": ticker, "interval": "1d", "band": BPI_BAND, "asof": pts[-1]["time"], "series": {"bpi": pts}}
+
+
+TA_LINES = ("sma20", "sma50", "sma200", "bb_up", "bb_lo", "rsi")
+
+
+def ta_payload(rows: list[tuple], ticker: str) -> dict:
+    """Pure. The chart lines of the "Technical × transactions" panel (techflow.py): SMA 20/50/200, Bollinger 20/2 upper and lower, RSI 14, per
+    TRADED session, from the same split-adjusted rows as the candles (session_date, open, high, low, close, volume, split_factor). The readings count
+    traded sessions only (technical.traded), as the panel does; a day before a measure has enough history is absent from that line."""
+    from .. import technical
+    from .techflow import ta_rows
+
+    bars = technical.traded(ta_rows(sorted({r[0]: r for r in rows}.values(), key=lambda r: r[0])))
+    if len(bars) < technical.BB_N:
+        return {"ok": False, "error": "no_data", "kind": "ta", "ticker": ticker, "interval": "1d", "series": {}}
+    days = [b[0].isoformat() for b in bars]
+    closes = [b[4] for b in bars]
+    _mid, up, lo, _w = technical.bollinger(closes)
+    cols = {f"sma{n}": technical.sma(closes, n) for n in technical.MA_PERIODS} | {"bb_up": up, "bb_lo": lo, "rsi": technical.rsi(closes)}
+    series = {k: [{"time": d, "value": round(v, 4 if k != "rsi" else 2)} for d, v in zip(days, vals, strict=True) if v is not None]
+              for k, vals in cols.items()}
+    return {"ok": True, "kind": "ta", "ticker": ticker, "interval": "1d", "adjusted": True, "asof": days[-1], "sessions": len(bars),
+            "series": series}
 
 
 def flow_payload(rows: list[tuple], ticker: str) -> dict:
@@ -321,6 +344,8 @@ def build(kind: str, ticker: str, interval: str) -> dict:
         return txchart_payload(load_txchart(ticker), ticker)
     if kind == "phase":
         return phase_payload(load_phase(ticker), ticker)
+    if kind == "ta":
+        return ta_payload(load_daily(ticker), ticker)
     return patterns_payload(load_patterns(ticker), ticker)
 
 

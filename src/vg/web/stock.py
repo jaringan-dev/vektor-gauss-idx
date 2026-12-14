@@ -219,6 +219,10 @@ def load(ticker: str) -> dict | None:
             "WHERE b.ticker = %s AND b.close > 0 AND b.high > 0 AND b.low > 0 AND b.volume > 0 ORDER BY b.session_date DESC LIMIT %s",
             (ticker, TA_SESSIONS))
         ta_bars = cur.fetchall()[::-1]
+        cur.execute(                                     # how often the stock traded: (market sessions, sessions with trades) over the last FREQ_WINDOW
+            "SELECT count(*), count(*) FILTER (WHERE volume > 0) FROM "
+            "(SELECT volume FROM price_bars WHERE ticker = %s ORDER BY session_date DESC LIMIT %s) x", (ticker, techflow.FREQ_WINDOW))
+        ta_freq = tuple(cur.fetchone())
         holders1 = []
         try:                                             # shareholders above 1% (holders1pct.py); absent table (init-db not run yet) = no panel
             cur.execute("SAVEPOINT h1")
@@ -239,7 +243,7 @@ def load(ticker: str) -> dict | None:
                 "ORDER BY pb.value DESC LIMIT %s", (latest, meta[1], ticker, PEERS_MAX))
             peers = cur.fetchall()
     events = load_events(ticker)
-    return {"events": events, "company": company_raw, "range_rows": range_rows, "ta_bars": ta_bars, "peers": peers, "holders1": holders1, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
+    return {"events": events, "company": company_raw, "range_rows": range_rows, "ta_bars": ta_bars, "ta_freq": ta_freq, "peers": peers, "holders1": holders1, "zone_bars": zone_bars, "zone_days": zone_days, "zone_ladder": zone_ladder, "bpi5": bpi_row[0] if bpi_row else None,
             "chart_bars": chart_bars, "chart_flow": chart_flow, "chart_brokers": chart_brokers,
             "bpi_levels": bpi_levels, "bpi_values": bpi_values, "research": research_verdicts(flagged_today),
             "bmap_day": bmap_day, "bmap_rows": bmap_rows,
@@ -247,6 +251,13 @@ def load(ticker: str) -> dict | None:
             "levels_day": lvl_day, "ownership": own, "corp": corp, "latest": latest, "scoring": scoring, "scoring_live": scoring_live, "edge": edge_rows,
             "own_series": own_series, "holders": holders,
             "disclosures": {"rows": disc_rows, "total": disc_total, "filings": disc_filings}}
+
+
+def technical_view(raw: dict) -> dict | None:
+    """The "Technical × transactions" panel (techflow.view) from the stock page's raw rows; also used by /technical (techchart.py)."""
+    days = raw.get("zone_days") or []                        # the same 10-session buyer cost the Price zones panel shows
+    cost10 = zones.broker_cost(raw.get("zone_ladder") or [], {d[0]: d[5] for d in days}, 10) if days else None
+    return techflow.view(raw.get("ta_bars"), raw, cost10)
 
 
 def research_verdicts(tags: list[str]) -> dict[str, str] | None:
@@ -980,9 +991,7 @@ def build_view(raw: dict, track: dict | None = None, *, balance: float | None = 
 
     groups = group_series(raw)
     charts_view = _build_charts(raw, zv["levels"] if zv else None, groups)
-    days = raw.get("zone_days") or []                        # the same 10-session buyer cost the Price zones panel shows
-    cost10 = zones.broker_cost(raw.get("zone_ladder") or [], {d[0]: d[5] for d in days}, 10) if days else None
-    tf = techflow.view(raw.get("ta_bars"), raw, cost10)
+    tf = technical_view(raw)
     reading = broker_reading(raw, tags_today)
     h5 = edge.HORIZONS.index(5)
     edge_h5 = {t: edge.row_view(t, d)["cells"][h5] for t, d in (raw.get("edge") or {}).items()}

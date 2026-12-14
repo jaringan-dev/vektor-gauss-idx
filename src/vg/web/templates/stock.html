@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import term, th, tag_chip, verdict, chart, chart_lwc, range_key, db_error, disclaimer, hsc_badge %}
 {% from "_txchart.html" import txchart_body %}
+{% from "_technical.html" import tf_coverage %}
 {% block title %}{{ ticker }} — Vektor Gauss{% endblock %}
 
 {% block head_extra %}
@@ -496,6 +497,10 @@
         on this site. Sessions without trades are skipped.{% if not public_mode() %} A few combinations (an RSI low, a breakout or a
         chart-structure event, each with foreign flow or buyer concentration) were tested on past data with rules fixed in advance; the
         results are in <a href="/research#combined">Combined tests</a>.{% endif %}{% if tf.stale %} <b>The latest price session has no trades, so the readings stop at {{ tf.asof }}.</b>{% endif %}</p>
+      {{ tf_coverage(tf.coverage) }}
+      {{ chart_lwc('candles', '/api/chart/candles/' ~ ticker, '', none, 'Price with moving averages, Bollinger band and RSI, with foreign flow and BPI', none, none,
+         {'ta': '/api/chart/ta/' ~ ticker, 'flow': ('/api/chart/flow/' ~ ticker) if v.charts.flow else none, 'bpi': ('/api/chart/bpi/' ~ ticker) if v.charts.bpi else none}) }}
+      <p class="note"><a href="/technical?ticker={{ ticker }}">Open the full page</a>: longer ranges, the readings per session and how many stocks have each kind of data.</p>
       <div class="bmap-grid two">
         <section aria-labelledby="tf-tech-h">
           <h3 class="subhead" id="tf-tech-h">Price (technical)</h3>

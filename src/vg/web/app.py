@@ -31,6 +31,7 @@ from . import charts, coverage as cov
 from . import edge, eodlog, freshness, fmt, glossary, home as homemod, groups as groupsmod, indices as indicesmod, listing, market as marketmod, movers as moversmod, riskview, rotation as rotmod, runlog, tradingcal, upcoming as upcomingmod, watchlist as watchlistmod
 from . import balance as balancemod, chartapi, inventory as inventorymod, lbreprogress, runtrade as runtrademod, retailflow as retailflowmod, seasonal as seasonalmod, stalker as stalkermod, tape as tapemod
 from . import txchart as txchartmod
+from . import techchart as techchartmod
 from . import combined_tests as combinedmod
 from . import dominant as dominantmod
 from . import insider as insidermod
@@ -116,6 +117,8 @@ _NAV = [
          "desc": "Stocks where one broker bought, or sold, more than half of the session's traded value"},
         {"key": "inventory", "label": "Broker inventory", "href": "/inventory", "icon": "📦", "desc": "The running net position of the top brokers in one stock"},
         {"key": "txchart", "label": "Transaction chart", "href": "/transaction-chart", "icon": "📊", "desc": "The running net of foreign, retail and institution brokers in one stock"},
+        {"key": "technical", "label": "Technical × transactions", "href": "/technical", "icon": "📈",
+         "desc": "Moving averages, Bollinger band and RSI of one stock next to its foreign flow and BPI, and how complete its data is"},
         {"key": "retail_flow", "label": "Retail flow", "href": "/retail-flow", "icon": "👥", "desc": "Where retail-app brokers bought or sold over 15 sessions"},
         {"key": "insider", "label": "Insider filings", "href": "/insider", "icon": "🧾", "desc": "Ownership changes reported by directors, commissioners and 5%+ holders, every stock"},
     ]},
@@ -141,7 +144,7 @@ _TOP_NAV = [
 # active_page (the sidebar key) -> top-bar section. A route can override it with ctx["section"] (the stock page does).
 _SECTION = {"home": "screener", "screener": "screener", "movers": "screener", "ranking": "screener", "runtrade": "screener",
             "rotation": "screener", "calendar": "screener", "indices": "screener", "market": "screener", "groups": "screener",
-            "balance": "stock", "seasonality": "stock", "stalker": "stock", "dominant": "stock", "inventory": "stock", "txchart": "stock", "insider": "stock",
+            "balance": "stock", "seasonality": "stock", "stalker": "stock", "dominant": "stock", "inventory": "stock", "txchart": "stock", "technical": "stock", "insider": "stock",
             "tracker": "eval", "risk": "eval", "research": "eval", "health": "system", "coverage": "system"}
 
 
@@ -1010,6 +1013,19 @@ def transaction_chart(ticker: str = "", range_: str = Query("", alias="range")) 
         raw, _w, _h = _ANALYSIS_CACHE.get_or_compute(("txchart", t, r), lambda: txchartmod.load(t, r), version=_data_version())
         return txchartmod.build_view(raw, t, r)
     return _analysis({"active_page": "txchart", "error": None, "v": None}, "txchart.html", work)
+
+
+@app.get("/technical", response_class=HTMLResponse)
+def technical_page(ticker: str = "") -> HTMLResponse:
+    """The "Technical × transactions" readings of one stock on a page of their own (techchart.py): the /stock panel's numbers, the chart, and coverage."""
+    t = techchartmod.clean_ticker(ticker)
+
+    def work():
+        raw, _w, _h = _STOCK_CACHE.get_or_compute(("stock", t), lambda: stockmod.load(t), version=_data_version())
+        v = techchartmod.build_view(raw, t)
+        market, _w, _h = _ANALYSIS_CACHE.get_or_compute(("tech-market",), techchartmod.load_market, version=_data_version())
+        return {"ticker": t, "tf": None, "rows": []} | (v or {}) | {"found": raw is not None, "market": techchartmod.market_view(market)}
+    return _analysis({"active_page": "technical", "error": None, "v": None}, "technical.html", work)
 
 
 def _counts(n_days: int) -> tuple[list, dict]:
