@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import random
 import time
 from datetime import date, datetime
@@ -42,6 +43,8 @@ from .base import (
     PriceFetchResult,
     PriceSource,
 )
+
+_log = logging.getLogger(__name__)
 
 _STOCK_PATH = "/primary/TradingSummary/GetStockSummary"
 _INDEX_PATH = "/primary/TradingSummary/GetIndexSummary"
@@ -167,8 +170,25 @@ def _try_browser(warmup_url: str, api_url: str, params: dict[str, str], headers:
         return None, f"browser: {type(exc).__name__}: {exc}"
     if not ok(status, content_type, body):
         return None, f"browser: HTTP {status}, content-type {content_type!r}"
+    if not _browser_preferred:  # once per process, as a warning so it reaches eod.log: this is the proof the fallback ran
+        _log.warning("IDX fallback: curl_cffi was challenged by Cloudflare; headless Chrome got through (%s). "
+                     "The rest of this run goes through the browser.", api_url)
     _browser_preferred = True
     return body, ""
+
+
+def browser_preferred() -> bool:
+    """True once headless Chrome has got through in this process (VG_IDX_BROWSER=1): callers then skip the request curl_cffi would lose."""
+    return CONFIG.idx_browser and _browser_preferred
+
+
+def fallback_get(warmup_url: str, url: str, headers: dict[str, str], ok) -> tuple[bytes | None, str]:
+    """GET `url` through headless Chrome (the page `warmup_url` is loaded first). `ok(status, content_type, body)` decides success.
+    (body, "") on success; (None, reason) on failure, with reason "" when VG_IDX_BROWSER is off. For sources with their own curl_cffi
+    client (hsc, holders1pct) that were challenged."""
+    if not CONFIG.idx_browser:
+        return None, ""
+    return _try_browser(warmup_url, url, {}, headers, ok)
 
 
 def _fetch_curl_cffi(warmup_url: str, api_url: str, params: dict[str, str],

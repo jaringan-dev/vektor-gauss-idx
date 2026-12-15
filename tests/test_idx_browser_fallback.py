@@ -101,3 +101,80 @@ def test_find_chrome_reports_a_missing_binary(monkeypatch):
     monkeypatch.setattr(browser_fetch.shutil, "which", lambda name: None)
     with pytest.raises(browser_fetch.BrowserUnavailable, match="no Chrome/Chromium"):
         browser_fetch.find_chrome()
+
+
+# ---- sources with their own curl_cffi client: hsc page, holders1pct page + workbook (15 Dec 2026) ---------------------------------------
+
+import logging  # noqa: E402
+import types  # noqa: E402
+
+from vg.sources import hsc as hsc_src  # noqa: E402
+from vg.sources import holders1pct as h1  # noqa: E402
+
+PAGE_OK = b"<html>window.__NUXT__=...</html>"
+
+
+def _fake_curl_get(status, body):
+    return lambda *a, **k: types.SimpleNamespace(status_code=status, content=body)
+
+
+def _wire_browser(monkeypatch, browser, *, enabled=True):
+    calls = []
+
+    def fake(warmup_url, url, params, headers):
+        calls.append((warmup_url, url, dict(headers)))
+        if isinstance(browser, Exception):
+            raise browser
+        return browser
+
+    monkeypatch.setattr(browser_fetch, "get", fake)
+    monkeypatch.setattr(CONFIG, "idx_browser", enabled)
+    return calls
+
+
+def test_hsc_page_challenged_then_read_through_the_browser(monkeypatch):
+    import curl_cffi.requests as cr
+    monkeypatch.setattr(cr, "get", _fake_curl_get(403, b"<title>Just a moment...</title> cf-chl"))
+    monkeypatch.setattr(hsc_src, "parse_page", lambda text: ["row"])
+    calls = _wire_browser(monkeypatch, (200, "text/html", PAGE_OK))
+    res = hsc_src.IdxHscPageSource()._attempt()
+    assert res.status == "ok" and res.raw_bytes == PAGE_OK and res.rows == ["row"]
+    assert calls[0][1] == hsc_src.URL
+
+
+def test_hsc_page_stays_blocked_with_the_reason_when_the_browser_is_off_or_fails(monkeypatch):
+    import curl_cffi.requests as cr
+    monkeypatch.setattr(cr, "get", _fake_curl_get(403, b"cf-chl"))
+    _wire_browser(monkeypatch, (403, "text/html", b"cf-chl"), enabled=False)
+    off = hsc_src.IdxHscPageSource()._attempt()
+    assert off.status == "blocked" and "browser" not in off.detail
+    _wire_browser(monkeypatch, browser_fetch.BrowserUnavailable("no Chrome"), enabled=True)
+    on = hsc_src.IdxHscPageSource()._attempt()
+    assert on.status == "blocked" and "browser: BrowserUnavailable: no Chrome" in on.detail
+
+
+def test_holders_workbook_challenged_then_fetched_through_the_browser(monkeypatch):
+    xlsx = b"PK\x03\x04 workbook bytes"
+    src = h1.IdxHolders1pctSource()
+    src._session = types.SimpleNamespace(get=lambda url, headers=None: types.SimpleNamespace(status_code=403, content=b"cf-chl"))
+    calls = _wire_browser(monkeypatch, (200, "application/octet-stream", xlsx))
+    res = src.fetch_workbook("https://www.idx.co.id/Media/x/2026-satu-persen.xlsx")
+    assert res.status == "ok" and res.raw_bytes == xlsx
+    assert calls[0][0] == h1.PAGE_URL and calls[0][1].endswith("satu-persen.xlsx")
+
+
+def test_holders_page_listing_uses_the_browser_and_keeps_failure_reason(monkeypatch):
+    src = h1.IdxHolders1pctSource()
+    src._session = types.SimpleNamespace(get=lambda url, headers=None: types.SimpleNamespace(status_code=403, content=b"cf-chl"))
+    _wire_browser(monkeypatch, browser_fetch.BrowserUnavailable("no Chrome"))
+    res = src._attempt()
+    assert res.status == "blocked" and "browser: BrowserUnavailable: no Chrome" in res.detail
+
+
+def test_first_browser_success_is_logged_once_as_a_warning(monkeypatch, caplog):
+    _wire(monkeypatch, curl=CHALLENGE, browser=JSON_OK)
+    with caplog.at_level(logging.WARNING, logger="vg.sources.idx"):
+        idx._idx_get("https://www.idx.co.id", idx._STOCK_PATH, PARAMS)
+        idx._idx_get("https://www.idx.co.id", idx._STOCK_PATH, PARAMS)
+    msgs = [r.getMessage() for r in caplog.records if "IDX fallback" in r.getMessage()]
+    assert len(msgs) == 1 and "headless Chrome got through" in msgs[0]

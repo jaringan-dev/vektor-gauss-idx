@@ -192,17 +192,32 @@ class IdxHolders1pctSource:
         self._sleep = sleep
         self._session = None
 
-    def _get(self, url: str, accept: str):
+    def _get(self, url: str, accept: str, ok) -> tuple[int, bytes, str]:
+        """(status, body, note). `ok(status, body)` says the answer is the real page/file; if it is not (a Cloudflare challenge) and
+        VG_IDX_BROWSER=1, the same URL is fetched through headless Chrome. `note` carries why Chrome failed, for the error detail."""
         from curl_cffi import requests
 
         from ..config import CONFIG
         from . import idx
 
+        browser_headers = {"Accept": accept}
+        note = ""
+        if idx.browser_preferred():     # Chrome already got through in this process: do not draw another 403 first
+            body, why = idx.fallback_get(PAGE_URL, url, browser_headers, lambda s, c, b: ok(s, b))
+            if body is not None:
+                return 200, body, ""
+            note = f"; {why}" if why else ""
         if self._session is None:
             self._session = requests.Session(impersonate=idx._IMPERSONATE, timeout=CONFIG.http_timeout, proxies=idx._proxies())
         headers = dict(idx._PAGE_HEADERS)
         headers.update({"Accept": accept, "Referer": PAGE_URL})
-        return self._session.get(url, headers=headers)
+        r = self._session.get(url, headers=headers)
+        if not ok(r.status_code, r.content) and (r.status_code in (403, 503) or b"cf-chl" in r.content):
+            body, why = idx.fallback_get(PAGE_URL, url, browser_headers, lambda s, c, b: ok(s, b))
+            if body is not None:
+                return 200, body, ""
+            note = f"; {why}" if why else note
+        return r.status_code, r.content, note
 
     def fetch(self) -> ListingResult:
         res = self._attempt()
@@ -216,26 +231,26 @@ class IdxHolders1pctSource:
 
     def _attempt(self) -> ListingResult:
         try:
-            r = self._get(PAGE_URL, "text/html,application/xhtml+xml,*/*;q=0.8")
-            raw = r.content
+            status, raw, note = self._get(PAGE_URL, "text/html,application/xhtml+xml,*/*;q=0.8",
+                                          lambda s, b: s == 200 and b"window.__NUXT__" in b)
         except Exception as exc:  # noqa: BLE001
             return ListingResult("error", self.name, self.tier, detail=f"{type(exc).__name__}: {exc}")
-        if r.status_code != 200 or b"window.__NUXT__" not in raw:
-            blocked = r.status_code in (403, 503) or b"cf-chl" in raw
+        if status != 200 or b"window.__NUXT__" not in raw:
+            blocked = status in (403, 503) or b"cf-chl" in raw
             return ListingResult("blocked" if blocked else "error", self.name, self.tier, raw_bytes=raw or None,
-                                 detail=f"HTTP {r.status_code}, no page state")
+                                 detail=f"HTTP {status}, no page state{note}")
         files = parse_listing(raw.decode("utf-8", "replace"))
         return ListingResult("ok" if files else "no_data", self.name, self.tier, files=files, raw_bytes=raw,
                              detail="" if files else "page read, but no 1% files listed (layout changed?)")
 
     def fetch_workbook(self, url: str) -> WorkbookResult:
         try:
-            r = self._get(url, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*")
+            status, body, note = self._get(url, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*",
+                                           lambda s, b: s == 200 and b[:2] == b"PK")
         except Exception as exc:  # noqa: BLE001
             return WorkbookResult("error", self.name, self.tier, detail=f"{type(exc).__name__}: {exc}")
-        body = r.content
-        if r.status_code == 200 and body[:2] == b"PK":
+        if status == 200 and body[:2] == b"PK":
             return WorkbookResult("ok", self.name, self.tier, raw_bytes=body)
-        blocked = r.status_code in (403, 503) or b"cf-chl" in body
+        blocked = status in (403, 503) or b"cf-chl" in body
         return WorkbookResult("blocked" if blocked else "error", self.name, self.tier, raw_bytes=body or None,
-                              detail=f"HTTP {r.status_code}, {len(body)} bytes, not a workbook")
+                              detail=f"HTTP {status}, {len(body)} bytes, not a workbook{note}")

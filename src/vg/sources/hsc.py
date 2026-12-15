@@ -150,21 +150,40 @@ class IdxHscPageSource:
         return res
 
     def _attempt(self) -> HscFetchResult:
-        try:
-            from curl_cffi import requests
+        from . import idx      # same browser profile, page headers and VG_IDX_PROXY as every other IDX call
 
-            from ..config import CONFIG
-            from . import idx      # same browser profile, page headers and VG_IDX_PROXY as every other IDX call
+        def has_state(status: int, content_type: str, body: bytes) -> bool:
+            return status == 200 and b"window.__NUXT__" in body
 
-            r = requests.get(URL, impersonate=idx._IMPERSONATE, headers=idx._PAGE_HEADERS, timeout=CONFIG.http_timeout,
-                             proxies=idx._proxies())
-            raw = r.content
-        except Exception as exc:  # noqa: BLE001
-            return HscFetchResult("error", self.name, self.tier, detail=f"{type(exc).__name__}: {exc}")
-        if r.status_code != 200 or b"window.__NUXT__" not in raw:
-            blocked = r.status_code in (403, 503) or b"cf-chl" in raw
+        accept = idx._PAGE_HEADERS["Accept"]
+        status, raw, note = 0, b"", ""
+        if idx.browser_preferred():     # Chrome already got through in this process: do not draw another 403 first
+            body, why = idx.fallback_get(URL, URL, {"Accept": accept}, has_state)
+            if body is not None:
+                status, raw = 200, body
+            elif why:
+                note = f"; {why}"
+        if not raw:
+            try:
+                from curl_cffi import requests
+
+                from ..config import CONFIG
+
+                r = requests.get(URL, impersonate=idx._IMPERSONATE, headers=idx._PAGE_HEADERS, timeout=CONFIG.http_timeout,
+                                 proxies=idx._proxies())
+                status, raw = r.status_code, r.content
+            except Exception as exc:  # noqa: BLE001
+                return HscFetchResult("error", self.name, self.tier, detail=f"{type(exc).__name__}: {exc}")
+            if not has_state(status, "", raw) and (status in (403, 503) or b"cf-chl" in raw):
+                body, why = idx.fallback_get(URL, URL, {"Accept": accept}, has_state)   # challenged: try the real browser once
+                if body is not None:
+                    status, raw = 200, body
+                elif why:
+                    note = f"; {why}"
+        if status != 200 or b"window.__NUXT__" not in raw:
+            blocked = status in (403, 503) or b"cf-chl" in raw
             return HscFetchResult("blocked" if blocked else "error", self.name, self.tier, raw_bytes=raw or None,
-                                  detail=f"HTTP {r.status_code}, no page state")
+                                  detail=f"HTTP {status}, no page state{note}")
         rows = parse_page(raw.decode("utf-8", "replace"))
         return HscFetchResult("ok" if rows else "no_data", self.name, self.tier, rows=rows, raw_bytes=raw,
                               detail="" if rows else "page read, but no HSC rows found (layout changed?)")
