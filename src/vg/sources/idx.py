@@ -33,6 +33,7 @@ except ImportError:  # pragma: no cover
     curl_requests = None
 
 from ..config import CONFIG
+from . import browser_fetch
 from .base import (
     IndexBar,
     IndexFetchResult,
@@ -141,10 +142,33 @@ def _proxies() -> dict[str, str] | None:
     return {"http": p, "https": p} if p else None
 
 
+# Set once headless Chrome (VG_IDX_BROWSER=1) got through after curl_cffi was challenged: later calls in this process go
+# straight to the browser instead of drawing another 403 from Cloudflare first.
+_browser_preferred = False
+_BROWSER_HEADERS = ("Accept", "Accept-Language", "X-Requested-With")  # fetch() in a page sets User-Agent/Referer itself
+
+
 def reset_session() -> None:
     """Drop the shared browser-like session: the next request builds a fresh one and warms it up again (a long run renews its cookies this way)."""
     global _cffi_session, _cffi_warm
     _cffi_session, _cffi_warm = None, False
+    if _browser_preferred:
+        browser_fetch.get_browser().forget_warmup()
+
+
+def _try_browser(warmup_url: str, api_url: str, params: dict[str, str], headers: dict[str, str], ok) -> tuple[bytes | None, str]:
+    """Fetch through headless Chrome. (body, "") on success, (None, reason) otherwise: the reason goes into the raised error."""
+    global _browser_preferred
+    try:
+        status, content_type, body = browser_fetch.get(
+            warmup_url, api_url, params, {k: v for k, v in headers.items() if k in _BROWSER_HEADERS}
+        )
+    except Exception as exc:  # noqa: BLE001 — Chrome missing/crashed/never passed the challenge: reported, not hidden
+        return None, f"browser: {type(exc).__name__}: {exc}"
+    if not ok(status, content_type, body):
+        return None, f"browser: HTTP {status}, content-type {content_type!r}"
+    _browser_preferred = True
+    return body, ""
 
 
 def _fetch_curl_cffi(warmup_url: str, api_url: str, params: dict[str, str],
@@ -184,6 +208,12 @@ def _idx_get(base_url: str, path: str, params: dict[str, str], *, max_retries: i
     }
     fetch = _fetch_curl_cffi if curl_requests is not None else _fetch_httpx
     last_detail = "no attempts made"
+    browser_tried, browser_note = False, ""  # browser_note: why Chrome failed, kept in the final error
+    if CONFIG.idx_browser and _browser_preferred:
+        body, detail = _try_browser(warmup_url, api_url, params, api_headers, _is_json_ok)
+        if body is not None:
+            return body
+        last_detail, browser_tried, browser_note = detail, True, f"; {detail}"
     for attempt in range(max_retries):
         try:
             status, content_type, body = fetch(
@@ -194,7 +224,14 @@ def _idx_get(base_url: str, path: str, params: dict[str, str], *, max_retries: i
         else:
             if _is_json_ok(status, content_type, body):
                 return body
-            last_detail = f"HTTP {status}, content-type {content_type!r} (Cloudflare challenge/block)"
+            last_detail = f"HTTP {status}, content-type {content_type!r} (Cloudflare challenge/block){browser_note}"
+            if CONFIG.idx_browser and not browser_tried:  # challenged: try the real browser once instead of repeating the 403
+                browser_tried = True
+                body, detail = _try_browser(warmup_url, api_url, params, api_headers, _is_json_ok)
+                if body is not None:
+                    return body
+                browser_note = f"; {detail}"
+                last_detail += browser_note
         _cffi_warm = False  # force a re-warm on the next attempt
         if attempt < max_retries - 1:
             time.sleep(2**attempt + random.uniform(0, 1))
@@ -224,15 +261,32 @@ def idx_fetch_file(url: str, *, max_retries: int = 3) -> bytes:
     }
     fetch = _fetch_curl_cffi if curl_requests is not None else _fetch_httpx
     last_detail = "no attempts made"
+    browser_tried, browser_note = False, ""  # browser_note: why Chrome failed, kept in the final error
+
+    def is_pdf(status: int, content_type: str, body: bytes) -> bool:
+        return status == 200 and (body[:5] == b"%PDF-" or "pdf" in content_type.lower())
+
+    if CONFIG.idx_browser and _browser_preferred:
+        body, detail = _try_browser(warmup_url, url, {}, headers, is_pdf)
+        if body is not None:
+            return body
+        last_detail, browser_tried, browser_note = detail, True, f"; {detail}"
     for attempt in range(max_retries):
         try:
             status, content_type, body = fetch(warmup_url, url, {}, headers, warm=attempt > 0)
         except Exception as exc:  # noqa: BLE001 — transport errors vary by backend
             last_detail = f"{type(exc).__name__}: {exc}"
         else:
-            if status == 200 and (body[:5] == b"%PDF-" or "pdf" in content_type.lower()):
+            if is_pdf(status, content_type, body):
                 return body
-            last_detail = f"HTTP {status}, content-type {content_type!r} (not a PDF)"
+            last_detail = f"HTTP {status}, content-type {content_type!r} (not a PDF){browser_note}"
+            if CONFIG.idx_browser and not browser_tried:
+                browser_tried = True
+                body, detail = _try_browser(warmup_url, url, {}, headers, is_pdf)
+                if body is not None:
+                    return body
+                browser_note = f"; {detail}"
+                last_detail += browser_note
         _cffi_warm = False
         if attempt < max_retries - 1:
             time.sleep(2**attempt + random.uniform(0, 1))

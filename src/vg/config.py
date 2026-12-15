@@ -111,6 +111,11 @@ class Settings(BaseSettings):
     # Proxy for www.idx.co.id ONLY (hybrid VPS: IDX's Cloudflare blocks datacenter IPs, so the VPS sends IDX requests out through
     # the home PC, e.g. socks5h://127.0.0.1:1080 opened by `ssh -R 1080`). Blank = direct. Every other source stays direct.
     idx_proxy: str = ""
+    # Fallback for IDX's Cloudflare challenge (14 Dec 2026: curl_cffi got "Just a moment..." from the home IP while Chrome passed).
+    # VG_IDX_BROWSER=1: when curl_cffi is challenged, fetch through headless Chrome (src/vg/sources/browser_fetch.py). Needs Chrome
+    # on the machine that runs the collector; off by default. VG_CHROME_PATH = binary name/path, blank = auto-detect.
+    idx_browser: bool = False
+    chrome_path: str = ""
     # VG data feed (Phase 1.5, Tier 3): broker summary + Cloudflare-free price history.
     # Endpoint + key live in .env only, never in source.
     feed_base_url: str = ""
