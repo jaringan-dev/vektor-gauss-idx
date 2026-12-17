@@ -1,0 +1,11 @@
+[Unit]
+Description=Vektor Gauss: pull the VPS backup (DB dump + raw archive) to this PC
+
+[Service]
+Type=oneshot
+Environment=VG_PULL_DIR=/run/media/thinkpad/DATA/vg-backups
+Environment=VG_PULL_ARCHIVE_DIR=/run/media/thinkpad/E89AED2E9AECFA48/vg-backups/artifacts
+ExecStart=/bin/bash %h/Documents/GitHub/vektor-gauss-idx/scripts/pull_weekly.sh --if-due
+StandardOutput=append:%h/.local/state/vg/pull_weekly.log
+StandardError=append:%h/.local/state/vg/pull_weekly.log
+Nice=10

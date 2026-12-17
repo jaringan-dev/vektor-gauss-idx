@@ -1,0 +1,10 @@
+[Unit]
+Description=Vektor Gauss: daily check for a due weekly backup pull (acts only when the last good pull is 6+ days old)
+
+[Timer]
+# 23:30 WIB: after the EOD and its reruns (until 22:59), outside the market hours. Persistent: a PC that was off at 23:30 runs it at the next start.
+OnCalendar=*-*-* 23:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
