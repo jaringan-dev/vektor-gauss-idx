@@ -99,6 +99,14 @@ class IdxAccessBlocked(RuntimeError):
     """Raised when IDX/Cloudflare rejects the request (403 or challenge HTML)."""
 
 
+def relay_down(text: str | None) -> bool:
+    """True when an error says the home relay itself could not be reached (curl error 7: connection to the local SOCKS port refused),
+    not that IDX or Cloudflare turned a request away. Every later request in the same run would fail the same way. The same wording
+    is matched in SQL by status._RELAY_DOWN_SQL; keep the two in step."""
+    t = (text or "").lower()
+    return "over proxy" in t and ("failed to connect" in t or "could not connect" in t)
+
+
 def _to_decimal(v) -> Decimal | None:
     if v is None or v == "":
         return None

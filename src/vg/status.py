@@ -98,6 +98,10 @@ def _recovered_note(f: dict) -> str:
     return f"; {n} earlier failure{'s were' if n != 1 else ' was'} recovered by a later run ({top})"
 
 
+# Same wording as sources.idx.relay_down(): curl error 7 on the local SOCKS port of VG_IDX_PROXY.
+_RELAY_DOWN_SQL = ("error ILIKE '%over proxy%' AND (error ILIKE '%failed to connect%' OR error ILIKE '%could not connect%')")
+
+
 def build_checks(f: dict) -> list[Check]:
     now: datetime = f["now"]
     out: list[Check] = []
@@ -113,6 +117,10 @@ def build_checks(f: dict) -> list[Check]:
         out.append(Check(WARN, "Collector errors", f"{n_failed} failed runs in the last 24 h ({top}){_recovered_note(f)}"))
     else:
         out.append(Check(OK, "Collector errors", f"{n_failed} failed run{'s' if n_failed != 1 else ''} in the last 24 h{_recovered_note(f)}"))
+    if f.get("relay_down_24h"):
+        top = ", ".join(f"{k} ×{v}" for k, v in sorted(f["relay_down_24h"].items(), key=lambda kv: -kv[1])[:3])
+        out.append(Check(BAD, "Home relay", f"IDX steps could not connect through the home relay in the last 24 h ({top}); "
+                                            "not a Cloudflare block, the data is missing until the relay is back (is the home PC on? Task VektorGauss-Relay)"))
     if f.get("source_blocked_24h"):
         top = ", ".join(f"{k} ×{v}" for k, v in sorted(f["source_blocked_24h"].items(), key=lambda kv: -kv[1])[:3])
         out.append(Check(WARN, "Source blocked", f"a data source refused the request in the last 24 h ({top}); the quality gate is not involved"))
@@ -341,6 +349,25 @@ def _run_log_facts(now: datetime) -> dict:
                         "AND phase = ANY(%s) AND status IN ('error', 'ok')", (sorted(failed),))
             recovered = resolve_failures(cur.fetchall())
         failed = {p: n - recovered.get(p, 0) for p, n in failed.items() if n - recovered.get(p, 0) > 0}
+        relay_down: dict[str, int] = {}                         # failures that only say the home relay was unreachable (curl error 7): not a source refusal
+        cur.execute("SELECT phase, status, count(*), max(started_at) FROM run_log WHERE started_at > now() - interval '24 hours' "
+                    f"AND status IN ('error', 'blocked') AND {_RELAY_DOWN_SQL} GROUP BY 1, 2")
+        relay_rows = cur.fetchall()
+        last_relay: dict[str, datetime] = {}
+        for phase, status, n, last in relay_rows:
+            bucket = source_blocked if status == "blocked" and phase != "quality_gate" else failed
+            if bucket.get(phase):
+                bucket[phase] = max(0, bucket[phase] - n)
+                if not bucket[phase]:
+                    del bucket[phase]
+            relay_down[phase] = relay_down.get(phase, 0) + n
+            last_relay[phase] = max(last, last_relay.get(phase, last))
+        if relay_down:                                          # a later ok run of the same job means the relay came back and healed it
+            cur.execute("SELECT phase, max(started_at) FROM run_log WHERE started_at > now() - interval '24 hours' "
+                        "AND status = 'ok' AND phase = ANY(%s) GROUP BY 1", (sorted(relay_down),))
+            for phase, ok_at in cur.fetchall():
+                if ok_at > last_relay[phase]:
+                    del relay_down[phase]
         cur.execute("SELECT phase, status, rows_affected, error, started_at FROM run_log WHERE phase = 'broker_deep' "
                     "ORDER BY started_at DESC LIMIT 1")
         row = cur.fetchone()
@@ -352,7 +379,7 @@ def _run_log_facts(now: datetime) -> dict:
         cur.execute("SELECT name, computed_at FROM analysis_snapshot WHERE name IN ('risk_eval_v1', 'research_v1', 'edge_inference_v1')")
         snaps = {n: t.isoformat() for n, t in cur.fetchall()}
     return {"failed_24h": failed, "recovered_24h": recovered, "blocked_24h": blocked,
-            "source_blocked_24h": source_blocked, "last_deep": last_deep, "recent_runs": recent, "snapshots": snaps}
+            "source_blocked_24h": source_blocked, "relay_down_24h": relay_down, "last_deep": last_deep, "recent_runs": recent, "snapshots": snaps}
 
 
 def _disk_fact() -> tuple[float, float, str]:

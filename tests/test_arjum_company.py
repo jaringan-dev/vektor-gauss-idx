@@ -327,7 +327,7 @@ def test_a_blocked_financials_run_stops_at_once_and_keeps_what_it_got(monkeypatc
 
 
 def test_the_daily_cap_limits_how_many_requests_a_run_makes(monkeypatch, archive):
-    monkeypatch.delenv("VG_COMPANY_DAILY_CAP", raising=False)
+    monkeypatch.setenv("VG_COMPANY_DAILY_CAP", "1000")   # pinned: the default cap itself changes on CAP_UNTIL (17 Dec 2026), the test is about the budget arithmetic
     _db(monkeypatch, [("FROM price_bars", [(t,) for t in "ABCDEFGH"]), ("FROM financial_statements", []), ("feed_call_log", [(997,)])])
     n = []
     monkeypatch.setattr(ac.ArjumFinancialsSource, "fetch",

@@ -52,7 +52,7 @@ from .sources.base import (
     DoneByPriceResult,
     PriceBar,
 )
-from .sources.idx import IdxAccessBlocked, IdxIndexSummarySource, IdxStockSummarySource
+from .sources.idx import IdxAccessBlocked, IdxIndexSummarySource, IdxStockSummarySource, relay_down
 from .sources.ksei import KseiCaScheduleSource, KseiOwnershipSource
 from .sources.trading_halt import IdxTradingHaltSource, TradingHaltEvent, TradingHaltFetchResult
 
@@ -206,6 +206,8 @@ def collect_price_range(start: date, end: date) -> list[CollectOutcome]:
     while d <= end:
         if d.weekday() < 5:  # Mon-Fri
             out.append(collect_price_day(d))
+            if out[-1].status == "blocked" and relay_down(out[-1].detail):
+                break   # the home relay is down: every later day would fail the same way and add a failed run each
             time.sleep(CONFIG.request_delay_seconds)
         d += timedelta(days=1)
     return out
@@ -417,6 +419,8 @@ def collect_index_range(start: date, end: date) -> list[CollectOutcome]:
     while d <= end:
         if d.weekday() < 5:
             out.append(collect_index_day(d))
+            if out[-1].status == "blocked" and relay_down(out[-1].detail):
+                break   # the home relay is down: every later day would fail the same way and add a failed run each
             time.sleep(CONFIG.request_delay_seconds)
         d += timedelta(days=1)
     return out
