@@ -164,7 +164,7 @@ def test_a_rerun_of_an_earlier_day_does_not_collect_what_is_stored_under_todays_
 def test_the_crontab_runs_both_scripts():
     lines = [ln for ln in (ROOT / "deploy" / "vps" / "crontab").read_text(encoding="utf-8").splitlines() if not ln.startswith("#")]
     assert any(ln.startswith("35 18 * * 1-5") and "scripts/relay_check.sh" in ln for ln in lines)
-    assert any(ln.startswith("*/10 0-6,19-22 * * *") and "scripts/eod_retry.sh" in ln for ln in lines)
+    assert any(ln.startswith("*/10 * * * *") and "scripts/eod_retry.sh" in ln for ln in lines)   # every hour: the script itself limits reruns to 19:00-22:59 and 00:30-06:59
 
 
 @pytest.mark.parametrize("name", ["_relay.sh", "relay_check.sh", "eod_retry.sh"])
