@@ -12,8 +12,8 @@ VG_HOME=/home/ubuntu/vektor-gauss
 # 0 */4 * * *   /bin/bash $VG_HOME/scripts/monitor_eod_progress.sh >> /home/ubuntu/monitor_progress.log 2>&1
 # 18:35 weekdays: Telegram warning when the home relay is not connected yet (silent on holidays)
 35 18 * * 1-5 /bin/bash $VG_HOME/scripts/relay_check.sh >> /home/ubuntu/relay_check.log 2>&1
-# Evening and early morning: run the EOD again when it ran without the relay and the relay is connected now (the script limits the hours itself)
-*/10 0-6,19-22 * * * /bin/bash $VG_HOME/scripts/eod_retry.sh >> /home/ubuntu/eod_retry.log 2>&1
+# Run the EOD again when it ran without the relay and the relay is connected now; log a line while it waits; outside the rerun hours (19:00-22:59, 00:30-06:59) only report. The script limits the hours itself
+*/10 * * * * /bin/bash $VG_HOME/scripts/eod_retry.sh >> /home/ubuntu/eod_retry.log 2>&1
 # 18:50 Sundays: weekly jobs (backup if due, /risk-test and /research refresh) that used to ride on the Sunday EOD
 50 18 * * 7   /bin/bash $VG_HOME/scripts/weekly.sh >> /home/ubuntu/weekly.log 2>&1
 # 08:00 morning status to Telegram (+ the weekly backup when it is due)

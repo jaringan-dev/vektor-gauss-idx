@@ -96,6 +96,36 @@ def test_does_not_rerun_while_the_relay_is_down_or_the_eod_holds_its_lock(box):
     assert _eod_log(tmp) == ""
 
 
+def test_leaves_a_line_in_its_log_once_an_hour_while_the_relay_stays_down(box):
+    tmp, env, server = box
+    server.close()
+    first = _run("eod_retry.sh", env, VG_NOW="2026-12-08 21:00 +0700")
+    assert "relay still down: 2026-12-08 has no IDX prices" in first.stdout
+    assert _run("eod_retry.sh", env, VG_NOW="2026-12-08 21:10 +0700").stdout == ""
+    assert "relay still down" in _run("eod_retry.sh", env, VG_NOW="2026-12-09 01:00 +0700").stdout
+    assert _eod_log(tmp) == ""
+    assert _run("eod_retry.sh", env, VG_NOW="2026-12-08 21:00 +0700", STORED_RC="0").stdout == ""   # nothing missing: stays silent
+
+
+def test_after_the_rerun_hours_it_only_reports_the_missing_session_once_and_never_runs_it(box):
+    tmp, env, _ = box
+    for now in ("2026-12-09 07:00 +0700", "2026-12-09 12:00 +0700", "2026-12-09 18:20 +0700"):
+        r = _run("eod_retry.sh", env, VG_NOW=now)
+        assert r.returncode == 0, r.stderr
+        assert _eod_log(tmp) == ""                                                      # no EOD rerun: the forward-test signals were frozen at 08:00
+    first = _run("eod_retry.sh", env, VG_NOW="2026-12-10 07:30 +0700")
+    assert "2026-12-09 has no IDX prices and the rerun hours are over: not running" in first.stdout
+    assert _run("eod_retry.sh", env, VG_NOW="2026-12-10 07:40 +0700").stdout == ""      # once per session
+    assert (tmp / "state" / "eod-retry-late-2026-12-09").exists()
+
+
+def test_after_the_rerun_hours_a_dead_relay_or_stored_prices_stay_silent(box):
+    tmp, env, server = box
+    assert _run("eod_retry.sh", env, VG_NOW="2026-12-09 12:00 +0700", STORED_RC="0").stdout == ""
+    server.close()
+    assert _run("eod_retry.sh", env, VG_NOW="2026-12-09 12:00 +0700").stdout == ""
+
+
 def test_gives_up_after_two_attempts_for_one_session(box):
     tmp, env, _ = box
     for minute in ("00", "10", "20", "30"):
